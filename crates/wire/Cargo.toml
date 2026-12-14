@@ -1,0 +1,11 @@
+[package]
+name="relayleaf-wire"
+version="0.2.0"
+edition="2024"
+[dependencies]
+iroh.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+base64 = "0.22"
+hex = "0.4"

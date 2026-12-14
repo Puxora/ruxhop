@@ -1,0 +1,232 @@
+//! One framed control stream per authenticated QUIC connection, followed by the declared file bytes.
+use anyhow::{Context, Result, ensure};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use iroh::{
+    EndpointId, SecretKey, Signature,
+    endpoint::{Connection, RecvStream, SendStream},
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::{collections::BTreeSet, net::SocketAddr};
+
+pub const ALPN: &[u8] = b"relayleaf/v1";
+pub const MAX_HEADER: usize = 64 * 1024;
+pub const MAX_FILE: u64 = 128 * 1024 * 1024 * 1024;
+pub const WEB_LIMIT: u64 = 96 * 1024 * 1024;
+const DOMAIN: &[u8] = b"Relayleaf/roster/1\0";
+pub const PREFIX: &str = "relayleaf:1:";
+
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub hints: Vec<SocketAddr>,
+}
+pub fn local(addr: &SocketAddr) -> bool {
+    addr.port() > 1023 && private_ip(addr.ip())
+}
+pub fn private_ip(ip: std::net::IpAddr) -> bool {
+    match ip.to_canonical() {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local(),
+        std::net::IpAddr::V6(ip) => ip.is_unique_local(),
+    }
+}
+pub fn valid_name(n: &str) -> bool {
+    !n.trim().is_empty()
+        && n.len() <= 96
+        && !n
+            .chars()
+            .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+}
+impl Member {
+    pub fn check(&self) -> Result<()> {
+        let id: EndpointId = self.id.parse()?;
+        ensure!(self.id == id.to_string() && valid_name(&self.name), "name");
+        ensure!(
+            matches!(self.kind.as_str(), "desktop" | "phone" | "web" | "laptop"),
+            "device"
+        );
+        ensure!(
+            self.hints.len() <= 8 && self.hints.iter().all(local),
+            "address"
+        );
+        Ok(())
+    }
+}
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Group {
+    pub owner: String,
+    pub version: u64,
+    pub members: Vec<Member>,
+    pub signature: String,
+}
+impl Group {
+    fn body(&self) -> Result<Vec<u8>> {
+        let mut data = DOMAIN.to_vec();
+        serde_json::to_writer(&mut data, &(&self.owner, self.version, &self.members))?;
+        Ok(data)
+    }
+    pub fn sign(&mut self, key: &SecretKey) -> Result<()> {
+        ensure!(key.public().to_string() == self.owner, "owner");
+        self.version = self.version.checked_add(1).context("version")?;
+        self.signature = hex::encode(key.sign(&self.body()?).to_bytes());
+        self.check(&self.owner)
+    }
+    pub fn check(&self, owner: &str) -> Result<()> {
+        ensure!(
+            owner == self.owner && self.version > 0 && self.members.len() <= 48,
+            "owner"
+        );
+        let mut seen = BTreeSet::new();
+        for member in &self.members {
+            member.check()?;
+            ensure!(member.kind != "web" && seen.insert(&member.id), "duplicate");
+        }
+        ensure!(self.member(owner).is_some(), "owner");
+        let mut b = [0u8; 64];
+        hex::decode_to_slice(&self.signature, &mut b)?;
+        owner
+            .parse::<EndpointId>()?
+            .verify(&self.body()?, &Signature::from_bytes(&b))?;
+        Ok(())
+    }
+    pub fn member(&self, id: &str) -> Option<&Member> {
+        self.members.iter().find(|m| m.id == id)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ticket {
+    pub owner: String,
+    pub nonce: String,
+    pub hints: Vec<SocketAddr>,
+}
+impl Ticket {
+    pub fn encode(&self) -> Result<String> {
+        Ok(format!("{PREFIX}{}", B64.encode(serde_json::to_vec(self)?)))
+    }
+    pub fn decode(input: &str) -> Result<Self> {
+        ensure!(input.len() <= 2048, "invite");
+        let value = input.trim().strip_prefix(PREFIX).context("invite")?;
+        let t: Self = serde_json::from_slice(&B64.decode(value)?)?;
+        let _: EndpointId = t.owner.parse()?;
+        ensure!(
+            t.nonce.len() == 48
+                && t.nonce.bytes().all(|c| c.is_ascii_hexdigit())
+                && t.hints.len() <= 8
+                && t.hints.iter().all(local),
+            "invite"
+        );
+        Ok(t)
+    }
+}
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct FileInfo {
+    pub name: String,
+    pub size: u64,
+    pub hash: String,
+}
+impl FileInfo {
+    pub fn check(&self) -> Result<()> {
+        let n = &self.name;
+        ensure!(
+            n.len() <= 190
+                && !n.trim().is_empty()
+                && !n.starts_with('.')
+                && !n.ends_with(['.', ' '])
+                && !n.chars().any(|c| c.is_control()
+                    || r#"\/:*?"<>|"#.contains(c)
+                    || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')),
+            "filename"
+        );
+        let base = n
+            .split('.')
+            .next()
+            .unwrap_or("")
+            .trim_end()
+            .to_ascii_uppercase();
+        ensure!(
+            !matches!(
+                base.as_str(),
+                "NUL" | "AUX" | "PRN" | "CON" | "CONIN$" | "CONOUT$"
+            ) && !(base.chars().count() == 4
+                && (base.starts_with("COM") || base.starts_with("LPT"))
+                && base.ends_with(|c: char| c.is_ascii_digit() || "¹²³".contains(c))),
+            "filename"
+        );
+        ensure!(
+            self.size <= MAX_FILE
+                && self.hash.len() == 64
+                && self.hash.bytes().all(|c| c.is_ascii_hexdigit()),
+            "file"
+        );
+        Ok(())
+    }
+}
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Request {
+    Join { nonce: String, member: Member },
+    Sync { group: Option<Group> },
+    Offer { file: FileInfo },
+}
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Reply {
+    Group { group: Group },
+    Guest { owner: Member },
+    Pong,
+    Denied,
+    Ready { offset: u64 },
+    Saved,
+}
+pub fn match_code(c: &Connection) -> Result<String> {
+    let mut b = [0; 8];
+    c.export_keying_material(&mut b, b"EXPORTER-Relayleaf-pair-v1", ALPN)
+        .map_err(|_| anyhow::anyhow!("channel"))?;
+    Ok(format!("{:06}", u64::from_be_bytes(b) % 1_000_000))
+}
+pub async fn write<T: Serialize>(s: &mut SendStream, value: &T) -> Result<()> {
+    let b = serde_json::to_vec(value)?;
+    ensure!(b.len() <= MAX_HEADER, "header");
+    s.write_all(&(b.len() as u32).to_be_bytes()).await?;
+    s.write_all(&b).await?;
+    Ok(())
+}
+pub async fn read<T: DeserializeOwned>(r: &mut RecvStream) -> Result<T> {
+    let mut len = [0; 4];
+    r.read_exact(&mut len).await?;
+    let n = u32::from_be_bytes(len) as usize;
+    ensure!(n > 0 && n <= MAX_HEADER, "header");
+    let mut b = vec![0; n];
+    r.read_exact(&mut b).await?;
+    Ok(serde_json::from_slice(&b)?)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_unsafe_names() {
+        for n in [
+            "../x",
+            "CON.log",
+            "a:b",
+            "foo\\bar",
+            ".hidden",
+            "file.",
+            "COM1",
+            "nul .jpg",
+            "c\u{202e}p",
+        ] {
+            assert!(
+                FileInfo {
+                    name: n.into(),
+                    size: 8,
+                    hash: "a".repeat(64)
+                }
+                .check()
+                .is_err()
+            );
+        }
+    }
+}

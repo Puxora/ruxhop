@@ -1,0 +1,36 @@
+{
+  "name": "relayleaf",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "build": "vue-tsc --noEmit && vite build && node scripts/installable.mjs",
+    "test:web": "node --experimental-strip-types --test tests/relay-transport.test.mjs",
+    "desktop": "tauri dev",
+    "package": "tauri build --no-bundle",
+    "preview": "vite preview",
+    "predev": "node scripts/wasm.mjs --if-missing",
+    "prebuild": "node scripts/wasm.mjs --if-missing",
+    "wasm": "node scripts/wasm.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "jsqr": "^1.4.0",
+    "lucide-vue-next": "^0.468.0",
+    "qrcode": "^1.5.4",
+    "vue": "^3.5.0",
+    "vue-i18n": "^11.0.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "@types/qrcode": "^1.5.5",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "autoprefixer": "^10.4.0",
+    "postcss": "^8.4.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "~5.9.3",
+    "vite": "^7.0.0",
+    "vue-tsc": "^3.0.0"
+  }
+}

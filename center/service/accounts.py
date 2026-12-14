@@ -1,0 +1,166 @@
+from secrets import token_hex
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy.exc import IntegrityError
+
+from constants.limits import (
+    CLOCK_WINDOW,
+    MAX_DEVICES,
+    ONLINE_WINDOW,
+    QR_LIFETIME,
+    TEMPORARY_LIFETIME,
+)
+from config.settings import settings
+from core.errors import Problem
+from model.tables import Account, Device, Grant
+from repository.directory import transaction
+from schema.requests import Login, Redeem, Member, Rename, Remove, Username
+from utils.security import now, verify, check_password, digest, hasher
+
+ACTIONS = {
+    "/v1/auth/login": Login,
+    "/v1/auth/redeem": Redeem,
+    "/v1/grant/create": Member,
+    "/v1/device/list": Member,
+    "/v1/device/rename": Rename,
+    "/v1/device/remove": Remove,
+}
+
+
+def provision(username, password, reset=False):
+    TypeAdapter(Username).validate_python(username)
+    if not 12 <= len(password) <= 256:
+        raise Problem(422, "密码长度须为 12 到 256 个字符")
+    encoded = hasher.hash(password)
+    with transaction() as store:
+        existing = store.get_account(username, lock=True)
+        if reset:
+            if not existing:
+                raise Problem(404, "账号不存在")
+            store.clear_account(username)
+            existing.password_hash = encoded
+        elif existing:
+            raise Problem(409, "账号已存在")
+        else:
+            store.save(Account(username=username, password_hash=encoded))
+
+
+def enroll(store, key, cmd, at, encoded):
+    if isinstance(cmd, Login):
+        username = cmd.username
+    else:
+        username = store.consume(digest(cmd.token), at)
+    account = store.get_account(username, lock=True) if username else None
+    if not account or (isinstance(cmd, Login) and encoded != account.password_hash):
+        raise Problem(401, "凭证无效或已过期")
+    previous = store.get_device(key)
+    if previous:
+        if previous.username != username:
+            raise Problem(409, "设备已绑定其他账号")
+        store.forget(previous)
+    if len(store.list_devices(username)) >= MAX_DEVICES:
+        raise Problem(409, "设备数已达上限")
+    me = Device(
+        id=key,
+        username=username,
+        name=cmd.name,
+        kind=cmd.kind,
+        registration=token_hex(16),
+        last=at,
+        until=0 if cmd.remember else at + TEMPORARY_LIFETIME,
+    )
+    store.save(me)
+    return me
+
+
+def member(store, key, cmd, at):
+    device = store.get_device(key)
+    if device:
+        store.get_account(device.username, lock=True)
+        device = store.get_device(key)
+    if (
+        not device
+        or device.registration != cmd.registration
+        or (device.until and device.until <= at)
+    ):
+        raise Problem(403, "这台设备的授权已失效，请重新登录")
+    device.last = at
+    return device
+
+
+def roster(store, me, at):
+    expiry = at + settings.lease_seconds
+    if me.until:
+        expiry = min(expiry, me.until)
+    return {
+        "account": me.username,
+        "registration": me.registration,
+        "expires": expiry,
+        "temporary": bool(me.until),
+        "members": [
+            {
+                "id": m.id,
+                "kind": m.kind,
+                "name": m.name,
+                "last": m.last,
+                "until": m.until,
+                "online": at - m.last < ONLINE_WINDOW,
+            }
+            for m in store.list_devices(me.username)
+        ],
+    }
+
+
+def execute(store, key, cmd, path, at, encoded):
+    if not store.register_nonce(cmd.nonce, at, cmd.time + CLOCK_WINDOW + 1):
+        raise Problem(409, "该请求已处理")
+    if isinstance(cmd, (Login, Redeem)):
+        return roster(store, enroll(store, key, cmd, at, encoded), at)
+    me = member(store, key, cmd, at)
+    if path == "/v1/grant/create":
+        if me.until:
+            raise Problem(401, "请在常用设备上授权")
+        token = token_hex(32)
+        store.new_grant(
+            Grant(
+                digest=digest(token),
+                username=me.username,
+                issuer=key,
+                until=at + QR_LIFETIME,
+            )
+        )
+        return {"token": token, "expires": at + QR_LIFETIME}
+    if isinstance(cmd, Remove):
+        other = store.get_device(cmd.target)
+        if not other or other.username != me.username or (me.until and other.id != key):
+            raise Problem(404, "设备不存在或无权管理")
+        if isinstance(cmd, Rename):
+            other.name = cmd.name
+        else:
+            store.forget(other)
+            if key == cmd.target:
+                return {}
+    return roster(store, me, at)
+
+
+def dispatch(packet, path):
+    if not verify(packet, path):
+        raise Problem(401, "设备签名无效")
+    try:
+        cmd = ACTIONS[path].model_validate_json(packet.body)
+    except ValidationError:
+        raise Problem(422, "请检查账号、密码长度和设备名称") from None
+    at = now()
+    if abs(at - cmd.time) > CLOCK_WINDOW:
+        raise Problem(408, "请校准设备时间")
+    encoded = None
+    if isinstance(cmd, Login):
+        with transaction() as store:
+            account = store.get_account(cmd.username)
+            encoded = account.password_hash if account else None
+        if not check_password(encoded, cmd.password.get_secret_value()):
+            raise Problem(401, "账号或密码无效")
+    try:
+        with transaction() as store:
+            return execute(store, packet.id, cmd, path, at, encoded)
+    except IntegrityError:
+        raise Problem(409, "设备或请求已存在") from None

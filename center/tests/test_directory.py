@@ -1,0 +1,123 @@
+import json
+from secrets import token_hex
+from types import SimpleNamespace
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+
+import repository.directory as repo
+from main import app
+from service.accounts import provision
+from utils.security import now
+
+
+@pytest.fixture
+def hub(tmp_path, monkeypatch):
+    engine = create_engine("sqlite:///" + str(tmp_path / "test.db"))
+    monkeypatch.setattr(repo, "engine", engine)
+    monkeypatch.setattr(app, "middleware_stack", None)
+    with TestClient(app) as client:
+        for user in ("test", "other"):
+            provision(user, "example-test-password")
+        yield client
+    engine.dispose()
+
+
+class Client:
+    def __init__(self, hub):
+        self.hub = hub
+        self.key = Ed25519PrivateKey.generate()
+        self.id = self.key.public_key().public_bytes_raw().hex()
+        self.registration = None
+
+    def packet(self, path, **params):
+        params = {"time": now(), "nonce": token_hex(16), **params}
+        if self.registration and not path.startswith("/v1/auth"):
+            params["registration"] = self.registration
+        body = json.dumps(params)
+        signature = self.key.sign(f"Relayleaf/center/1\0{path}\0{body}".encode()).hex()
+        return {"body": body, "id": self.id, "signature": signature}
+
+    def call(self, path, code=0, **params):
+        response = self.hub.post(path, json=self.packet(path, **params))
+        result = response.json()
+        assert set(result) == {"code", "message", "data"}
+        assert result["code"] == code, result["message"]
+        assert response.headers["cache-control"] == "no-store"
+        if code == 0 and path.startswith("/v1/auth"):
+            self.registration = result["data"]["registration"]
+        return SimpleNamespace(**result["data"])
+
+    def login(self, name, username="test", **extra):
+        return self.call(
+            "/v1/auth/login",
+            username=username,
+            password="example-test-password",
+            name=name,
+            kind="desktop",
+            **extra,
+        )
+
+
+def test_sync_equal_rights_and_remove(hub):
+    a, b, c, d = (Client(hub) for _ in range(4))
+    for peer, name in zip((a, b, c), "ABC"):
+        peer.login(name)
+    grant = b.call("/v1/grant/create")
+    d.call("/v1/auth/redeem", token=grant.token, name="D", kind="web")
+    members = c.call("/v1/device/list").members
+    assert {m["name"] for m in members} == set("ABCD")
+    assert all("registration" not in m and "password" not in m for m in members)
+    d.call("/v1/device/rename", target=c.id, name="工作站")
+    assert "工作站" in {m["name"] for m in c.call("/v1/device/list").members}
+    c.call("/v1/device/remove", target=d.id)
+    d.call("/v1/device/list", 403)
+    Client(hub).call("/v1/auth/redeem", 401, token=grant.token, name="late", kind="web")
+    assert len(b.call("/v1/device/list").members) == 3
+
+
+def test_isolation_reset_and_temporary(hub):
+    a, b, c = [Client(hub) for _ in range(3)]
+    a.login("A")
+    b.login("B", "other")
+    a.call("/v1/device/remove", 404, target=b.id)
+    c.login("C", remember=False)
+    c.call("/v1/grant/create", 401)
+    c.call("/v1/device/remove", 404, target=a.id)
+    grant = a.call("/v1/grant/create")
+    provision("test", "different-long-password", reset=True)
+    a.call("/v1/device/list", 403)
+    c.call("/v1/auth/redeem", 401, token=grant.token, name="again", kind="web")
+    assert len(b.call("/v1/device/list").members) == 1
+    a.login("A", code=401)
+
+
+def test_signatures_replay_and_errors(hub):
+    a = Client(hub)
+    a.login("A")
+    path = "/v1/device/list"
+    packet = a.packet(path)
+    assert hub.post(path, json=packet).status_code == 200
+    assert hub.post(path, json=packet).status_code == 409
+    assert hub.post("/v1/grant/create", json=packet).status_code == 401
+    assert (
+        hub.post(path, json={**packet, "body": packet["body"] + " "}).status_code == 401
+    )
+    a.call(path, 408, time=now() - 300)
+    assert hub.post(path, json={"password": "test-only"}).json()["code"] == 422
+    assert hub.post(path, content=b"0" * 8200).status_code == 413
+    assert hub.post("/v1/auth/register", json={}).status_code in (404, 405)
+
+
+def test_expiry_and_revoked_issuer(hub, monkeypatch):
+    a, b, c = [Client(hub) for _ in range(3)]
+    a.login("A")
+    b.login("B")
+    first = a.call("/v1/grant/create").token
+    b.call("/v1/device/remove", target=a.id)
+    c.call("/v1/auth/redeem", 401, token=first, name="C", kind="web")
+    second = b.call("/v1/grant/create").token
+    later = now() + 150
+    monkeypatch.setattr("service.accounts.now", lambda: later)
+    c.call("/v1/auth/redeem", 401, time=later, token=second, name="C", kind="web")

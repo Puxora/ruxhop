@@ -1,0 +1,331 @@
+use crate::Engine;
+use anyhow::{Context, Result, ensure};
+use relayleaf_wire::{Group, Member, Ticket, valid_name};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio::sync::oneshot;
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+pub fn token() -> String {
+    hex::encode(rand::random::<[u8; 16]>())
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Disk {
+    pub center: Option<crate::directory::Directory>,
+    pub center_auto: HashSet<String>,
+    pub group: Option<Group>,
+    pub revoked: bool,
+    pub auto: HashSet<String>,
+    pub alias: HashMap<String, String>,
+    pub recent: Vec<Job>,
+    pub last: HashMap<String, u64>,
+}
+impl Disk {
+    pub fn load(dir: &Path) -> Result<Self> {
+        fs::create_dir_all(dir)?;
+        let path = dir.join("devices.json");
+        if !path.try_exists()? {
+            return Ok(Self::default());
+        }
+        let disk: Self = serde_json::from_slice(&fs::read(path)?)?;
+        if let Some(g) = &disk.group {
+            g.check(&g.owner)?
+        }
+        Ok(disk)
+    }
+    pub fn save(&self, dir: &Path) -> Result<()> {
+        let temp = tempfile::NamedTempFile::new_in(dir)?;
+        serde_json::to_writer(temp.as_file(), self)?;
+        temp.as_file().sync_all()?;
+        temp.persist(dir.join("devices.json"))?;
+        Ok(())
+    }
+    pub fn edit(&mut self, dir: &Path, f: impl FnOnce(&mut Disk) -> Result<()>) -> Result<()> {
+        let mut copy = self.clone();
+        f(&mut copy)?;
+        copy.save(dir)?;
+        *self = copy;
+        Ok(())
+    }
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Job {
+    pub id: String,
+    pub peer: String,
+    pub name: String,
+    pub size: u64,
+    pub done: u64,
+    pub incoming: bool,
+    pub status: String,
+    pub time: u64,
+}
+pub struct Pending {
+    pub details: Value,
+    pub answer: oneshot::Sender<bool>,
+}
+pub struct Invite {
+    pub ticket: Ticket,
+    pub until: u64,
+    pub locator: String,
+}
+#[derive(Default)]
+pub struct State {
+    pub disconnected: bool,
+    pub disk: Disk,
+    pub pending: HashMap<String, Pending>,
+    pub jobs: HashMap<String, Job>,
+    pub cancelled: HashSet<String>,
+    pub receiving: HashSet<String>,
+    pub guests: HashMap<String, (Member, u64)>,
+    pub active: HashMap<String, (&'static str, u64)>,
+    pub invite: Option<Invite>,
+    pub joining: Option<String>,
+    pub error: Option<String>,
+}
+impl State {
+    pub fn member(&self, id: &str) -> Option<&Member> {
+        if let Some((m, t)) = self.guests.get(id)
+            && *t > now()
+        {
+            return Some(m);
+        }
+        if let Some(c) = &self.disk.center {
+            return c.entry(id).map(|e| &e.device);
+        }
+        self.disk.group.as_ref()?.member(id)
+    }
+    pub fn online(&mut self, peer: &str, route: &'static str) {
+        self.active.insert(peer.into(), (route, now()));
+        self.disk.last.insert(peer.to_owned(), now());
+    }
+    pub fn trusted(&self, me: &str, peer: &str) -> bool {
+        self.authorized() && me != peer && self.member(me).is_some() && self.member(peer).is_some()
+    }
+}
+// A peer can cancel while its approval dialog is still open.
+struct PendingGuard<'a>(&'a Engine, String);
+impl Drop for PendingGuard<'_> {
+    fn drop(&mut self) {
+        self.0.lock().pending.remove(&self.1);
+    }
+}
+impl Engine {
+    pub fn view(&self) -> Value {
+        let s = self.lock();
+        let me = self.id();
+        let center = s.disk.center.as_ref();
+        let group = s.disk.group.as_ref().filter(|_| center.is_none());
+        let revoked =
+            center.is_none() && (s.disk.revoked || group.is_some() && s.member(&me).is_none());
+        let mut devices = Vec::new();
+        if !revoked && center.is_none_or(|c| !c.blocked) {
+            for m in s.members().chain(
+                s.guests
+                    .values()
+                    .filter(|(_, end)| *end > now())
+                    .map(|(m, _)| m),
+            ) {
+                if m.id == me {
+                    continue;
+                }
+                let route = s
+                    .active
+                    .get(&m.id)
+                    .filter(|(_, at)| now().saturating_sub(*at) < 42)
+                    .map(|(r, _)| *r);
+                devices.push(json!({"id":m.id,"kind":m.kind,"name":s.display(m),"guest":s.guests.contains_key(&m.id),
+                    "auto":s.auto_receive(&m.id),"last":center.and_then(|c| c.entry(&m.id)).map(|e|e.last).or_else(||s.disk.last.get(&m.id).copied()),"route":route}));
+            }
+        }
+        let invite = s.invite.as_ref().filter(|i| i.until > now()).map(|i| {
+            json!({
+                "ticket":i.ticket.encode().ok(),"until":i.until,"code":i.locator
+            })
+        });
+        let mut jobs: Vec<_> = s.jobs.values().collect();
+        jobs.sort_by_key(|j| std::cmp::Reverse(j.time));
+        json!({"id":me,"me":s.member(&me).map(|m|&m.name),"owner":group.map(|g|&g.owner),"revoked":revoked,
+            "center":center.map(|c|json!({"url":c.url,"account":c.account,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
+            "internet":self.internet,"devices":devices,"invite":invite,"joining":s.joining,
+            "requests":s.pending.values().map(|p|&p.details).collect::<Vec<_>>(),
+            "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox})
+    }
+    pub fn create(&self, name: &str, kind: &str) -> Result<()> {
+        let mut s = self.lock();
+        ensure!(
+            s.disk.center.is_none() && s.disk.group.is_none() && s.joining.is_none(),
+            "bound"
+        );
+        let me = self.describe(name, kind)?;
+        let mut g = Group {
+            owner: self.id(),
+            version: 0,
+            members: vec![me],
+            signature: String::new(),
+        };
+        g.sign(self.ep.secret_key())?;
+        s.disk.edit(&self.dir, |d| {
+            d.group = Some(g);
+            Ok(())
+        })
+    }
+    pub fn invite(&self) -> Result<()> {
+        let mut s = self.lock();
+        ensure!(s.can_invite(&self.id()), "owner");
+        ensure!(
+            !s.pending.values().any(|p| p.details["type"] == "join"),
+            "busy"
+        );
+        let ticket = Ticket {
+            owner: self.id(),
+            nonce: hex::encode(rand::random::<[u8; 24]>()),
+            hints: self.local_hints(),
+        };
+        let locator = format!("{:06}", rand::random_range(0..1_000_000));
+        s.invite = Some(Invite {
+            ticket,
+            until: now() + 300,
+            locator,
+        });
+        Ok(())
+    }
+    pub fn answer(&self, id: &str, yes: bool) -> Result<()> {
+        let p = self.lock().pending.remove(id).context("expired")?;
+        p.answer.send(yes).map_err(|_| anyhow::anyhow!("expired"))
+    }
+    pub fn revoke(&self, peer: &str) -> Result<()> {
+        let mut s = self.lock();
+        ensure!(self.id() != peer, "owner");
+        ensure!(s.can_invite(&self.id()), "owner");
+        if s.guests.remove(peer).is_some() {
+            s.active.remove(peer);
+            return Ok(());
+        }
+        ensure!(s.disk.center.is_none(), "owner");
+        s.disk.edit(&self.dir, |d| {
+            let g = d.group.as_mut().context("no_group")?;
+            ensure!(g.member(peer).is_some(), "unknown");
+            g.members.retain(|m| m.id != peer);
+            d.auto.remove(peer);
+            d.alias.remove(peer);
+            g.sign(self.ep.secret_key())
+        })?;
+        s.active.remove(peer);
+        self.wake.notify_one();
+        Ok(())
+    }
+    pub fn apply_group(&self, g: Group) -> Result<()> {
+        let mut s = self.lock();
+        ensure!(s.disk.center.is_none(), "foreign");
+        let current = s.disk.group.as_ref().context("no_group")?;
+        ensure!(current.owner == g.owner, "foreign");
+        if current.version >= g.version {
+            return Ok(());
+        }
+        g.check(&current.owner)?;
+        s.disk.edit(&self.dir, |d| {
+            d.auto.retain(|k| g.member(k).is_some());
+            d.alias.retain(|k, _| g.member(k).is_some());
+            d.group = Some(g);
+            Ok(())
+        })?;
+        self.wake.notify_one();
+        Ok(())
+    }
+    pub fn preference(&self, peer: &str, name: &str, auto: bool) -> Result<()> {
+        let mut s = self.lock();
+        ensure!(
+            s.member(peer).is_some_and(|m| m.kind != "web") && valid_name(name),
+            "name"
+        );
+        s.disk.edit(&self.dir, |d| {
+            let allowed = if d.center.is_some() {
+                &mut d.center_auto
+            } else {
+                d.alias.insert(peer.into(), name.trim().into());
+                &mut d.auto
+            };
+            if auto {
+                allowed.insert(peer.into());
+            } else {
+                allowed.remove(peer);
+            }
+            Ok(())
+        })
+    }
+    pub fn clear_history(&self) -> Result<()> {
+        self.lock().disk.edit(&self.dir, |d| {
+            d.recent.clear();
+            Ok(())
+        })
+    }
+    pub fn progress(&self, id: &str, done: u64, status: &str) -> Result<()> {
+        let mut s = self.lock();
+        let j = s.jobs.get(id).context("cancelled")?;
+        ensure!(
+            !s.cancelled.contains(id) && s.trusted(&self.id(), &j.peer),
+            "cancelled"
+        );
+        if let Some(j) = s.jobs.get_mut(id) {
+            j.done = done;
+            j.status = status.into();
+        }
+        Ok(())
+    }
+    pub fn complete(&self, id: &str, result: &Result<()>) {
+        let mut s = self.lock();
+        let stopped = s.cancelled.remove(id);
+        if let Some(mut j) = s.jobs.remove(id) {
+            j.status = match result {
+                Ok(()) => {
+                    j.done = j.size;
+                    "done"
+                }
+                Err(_) if stopped => "cancelled",
+                Err(e) if e.to_string() == "denied" => "denied",
+                Err(_) => "failed",
+            }
+            .into();
+            s.disk.recent.insert(0, j);
+            s.disk.recent.truncate(80);
+            if s.disk.save(&self.dir).is_err() {
+                s.error = Some("save".into())
+            }
+        }
+    }
+    pub async fn ask(&self, mut details: Value) -> bool {
+        let id = token();
+        let (tx, rx) = oneshot::channel();
+        details["id"] = json!(id);
+        details["until"] = json!(now() + 100);
+        {
+            let mut s = self.lock();
+            if s.pending.len() >= 8 {
+                return false;
+            }
+            s.pending.insert(
+                id.clone(),
+                Pending {
+                    details,
+                    answer: tx,
+                },
+            );
+        }
+        let _guard = PendingGuard(self, id);
+        let result = tokio::time::timeout(std::time::Duration::from_secs(100), rx).await;
+        matches!(result, Ok(Ok(true)))
+    }
+}

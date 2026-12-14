@@ -1,0 +1,27 @@
+[package]
+name = "relayleaf"
+version = "0.2.0"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+relayleaf-core = { path = "../crates/core" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+rfd = "0.17"
+anyhow.workspace = true
+tokio.workspace = true
+
+serde_json.workspace = true
+directories = "6"
+walkdir = "2"
+zip = {version = "4", default-features = false}
+tempfile = "3"
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_System_Memory"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"

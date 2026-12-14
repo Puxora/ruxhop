@@ -1,0 +1,30 @@
+[package]
+name = "relayleaf-core"
+version = "0.2.0"
+edition = "2024"
+
+[lib]
+crate-type = ["rlib","staticlib"]
+
+[dependencies]
+iroh.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rand = "0.9"
+sha2 = "0.10"
+
+hex = "0.4"
+if-addrs = "0.14"
+socket2 = { version = "0.6", features = ["all"] }
+tempfile = "3"
+zeroize = "1"
+relayleaf-wire = { path = "../wire" }
+
+[dev-dependencies]
+iroh = {workspace = true, features = ["test-utils"]}
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features=["rustls-no-provider"] }
+rustls = { version="0.23", default-features=false, features=["ring"] }
