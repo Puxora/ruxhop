@@ -5,6 +5,22 @@ import { i18n } from './i18n'
 import './style.css'
 if (isTauri()) {
   document.documentElement.classList.add('desktop-window')
+} else if (typeof window !== 'undefined' && window.visualViewport) {
+  const vv = window.visualViewport
+  const syncViewport = () => {
+    if (window.innerWidth < 620) {
+      document.documentElement.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0)
+      }
+    } else {
+      document.documentElement.style.removeProperty('--app-height')
+    }
+  }
+  syncViewport()
+  vv.addEventListener('resize', syncViewport)
+  vv.addEventListener('scroll', syncViewport)
+  window.addEventListener('orientationchange', syncViewport)
 }
 createApp(App).use(i18n).mount('#app')
 if (import.meta.env.PROD && !isTauri() && 'serviceWorker' in navigator) {

@@ -10,14 +10,20 @@
   box-sizing: border-box;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
 html,
 body,
 #app {
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100dvh;
+  height: var(--app-height, 100dvh);
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 #app {
@@ -25,6 +31,14 @@ body,
   align-items: center;
   justify-content: center;
   background: var(--bg);
+}
+
+@media (max-width: 619px) {
+  html:not(.desktop-window),
+  html:not(.desktop-window) body,
+  html:not(.desktop-window) #app {
+    background: var(--surface);
+  }
 }
 
 html.desktop-window,
@@ -904,6 +918,13 @@ button.group-row:active {
 .text-input::placeholder,
 .text-area::placeholder {
   color: var(--muted);
+}
+
+@media (max-width: 619px), (pointer: coarse) {
+  .text-input,
+  .text-area {
+    font-size: 16px;
+  }
 }
 
 .input-with-btn {

@@ -321,6 +321,12 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 
+@media (max-width: 619px), (pointer: coarse) {
+  .composer-input {
+    font-size: 16px;
+  }
+}
+
 .composer-bar {
   display: flex;
   align-items: center;

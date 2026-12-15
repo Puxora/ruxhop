@@ -1,5 +1,5 @@
 {
  "name":"RuxHop","short_name":"RuxHop","start_url":"./","scope":"./","display":"standalone",
- "background_color":"#f6f7f9","theme_color":"#cd390d",
+ "background_color":"#f6f7f9","theme_color":"#f6f7f9",
  "icons":[{"src":"app-192.png","sizes":"192x192","type":"image/png"},{"src":"app-512.png","sizes":"512x512","type":"image/png"}]
 }
