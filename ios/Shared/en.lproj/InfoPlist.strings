@@ -1,2 +1,3 @@
 "NSLocalNetworkUsageDescription" = "Connect directly to paired devices on this network.";
-"NSCameraUsageDescription" = "Scan a device invitation.";
+"NSCameraUsageDescription" = "Scan a sign-in code or device invitation.";
+"NSPhotoLibraryAddUsageDescription" = "Save received images and videos to Photos.";

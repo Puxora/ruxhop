@@ -129,6 +129,10 @@ function stopRecording() {
 
 function onKeydown(event: KeyboardEvent) {
   if (!recording.value) return
+  if (event.code === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    stopRecording()
+    return
+  }
   event.preventDefault()
   event.stopPropagation()
 

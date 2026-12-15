@@ -1,8 +1,10 @@
 from contextlib import contextmanager
 from pathlib import Path
+
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
+
 from config.settings import settings
 from model.tables import Account, Base, Device, Grant, UsedNonce
 
@@ -14,6 +16,12 @@ def initialize():
     if engine.dialect.name == "sqlite" and url.database:
         Path(url.database).parent.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
+
+
+def has_active_device(endpoint_id: str, at: int) -> bool:
+    with Session(engine) as db:
+        device = db.get(Device, endpoint_id)
+        return bool(device and (not device.until or device.until > at))
 
 
 @contextmanager

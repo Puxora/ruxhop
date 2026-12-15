@@ -1,5 +1,4 @@
 //! Authenticated device group and file transfer engine. No HTTP file server.
-#[cfg(not(target_os = "ios"))]
 mod center;
 pub mod clipboard;
 mod directory;
@@ -7,13 +6,17 @@ mod discovery;
 mod mobile;
 mod network;
 mod pairing;
+mod route_scope;
 mod state;
 #[cfg(test)]
 mod tests;
 mod transfer;
+mod transport;
 
 use anyhow::{Context, Result, ensure};
-use iroh::{Endpoint, RelayMode, SecretKey, endpoint::presets};
+#[cfg(test)]
+use iroh::endpoint::presets;
+use iroh::{Endpoint, RelayMode, SecretKey};
 pub use ruxhop_wire::BatchInfo;
 use ruxhop_wire::{ALPN, Member};
 use serde_json::{Value, json};
@@ -25,22 +28,22 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 use tokio::sync::{Notify, Semaphore};
+use transport::Transport;
 
 pub struct Engine {
-    pub(crate) ep: Endpoint,
+    transport: tokio::sync::watch::Sender<Transport>,
     dir: PathBuf,
     inbox: PathBuf,
     internet: bool,
     data: Mutex<State>,
     wake: Notify,
-    #[cfg(not(target_os = "ios"))]
     management: tokio::sync::Mutex<()>,
-    #[cfg(not(target_os = "ios"))]
     http: tokio::sync::OnceCell<reqwest::Client>,
     limit: Arc<Semaphore>,
     hints: Mutex<HashMap<String, (SocketAddr, u64)>>,
+    conns: Mutex<HashMap<String, Arc<ruxhop_wire::routes::Tracked>>>,
     clipboard_tx: tokio::sync::broadcast::Sender<clipboard::ClipboardEvent>,
-    pub(crate) port: u16,
+    incoming_tx: tokio::sync::broadcast::Sender<Value>,
 }
 pub fn new_secret() -> [u8; 32] {
     rand::random()
@@ -55,29 +58,10 @@ impl Engine {
         let key = SecretKey::from_bytes(&seed);
         let disk = Disk::load(&dir)?;
         std::fs::create_dir_all(&inbox)?;
-        let port = 32000 + u16::from_be_bytes(key.public().as_bytes()[..2].try_into()?) % 27000;
-        let builder = || {
-            let b = Endpoint::builder(presets::N0)
-                .secret_key(key.clone())
-                .alpns(vec![ALPN.to_vec()]);
-            if internet {
-                b
-            } else {
-                b.clear_address_lookup().relay_mode(RelayMode::Disabled)
-            }
-        };
-        let ep = match builder().bind_addr(format!("0.0.0.0:{port}"))?.bind().await {
-            Ok(ep) => ep,
-            Err(_) => builder().bind().await?,
-        };
-        let port = ep
-            .bound_sockets()
-            .iter()
-            .find(|a| a.is_ipv4())
-            .context("bind")?
-            .port();
+        let relay = transport::configured_relay(internet, disk.center.as_ref())?;
+        let transport = Transport::bind(key, internet, relay).await?;
         let this = Arc::new(Self {
-            ep,
+            transport: tokio::sync::watch::channel(transport).0,
             data: Mutex::new(State {
                 disk,
                 ..Default::default()
@@ -85,23 +69,21 @@ impl Engine {
             dir,
             inbox,
             internet,
-            port,
             wake: Notify::new(),
-            #[cfg(not(target_os = "ios"))]
             management: Default::default(),
-            #[cfg(not(target_os = "ios"))]
             http: Default::default(),
             limit: Arc::new(Semaphore::new(24)),
             hints: Mutex::new(HashMap::new()),
+            conns: Mutex::new(HashMap::new()),
             clipboard_tx: tokio::sync::broadcast::channel(32).0,
+            incoming_tx: tokio::sync::broadcast::channel(512).0,
         });
         this.start();
-        #[cfg(not(target_os = "ios"))]
         this.heartbeat();
         Ok(this)
     }
     pub fn id(&self) -> String {
-        self.ep.id().to_string()
+        self.ep().id().to_string()
     }
     fn lock(&self) -> MutexGuard<'_, State> {
         self.data.lock().unwrap_or_else(|p| p.into_inner())
@@ -117,7 +99,8 @@ impl Engine {
         Ok(member)
     }
     pub async fn close(&self) {
-        self.ep.close().await;
+        let _guard = self.management.lock().await;
+        self.ep().close().await;
         let _ = self.lock().disk.save(&self.dir);
     }
     pub fn action(self: &Arc<Self>, args: Value) -> Result<Value> {
@@ -167,6 +150,12 @@ impl Engine {
             _ => anyhow::bail!("invalid"),
         }
         Ok(self.view())
+    }
+
+    /// Null signals a new offer/job. Completed jobs carry their receipt even
+    /// if a whole batch finishes before the next desktop view refresh.
+    pub fn subscribe_incoming(&self) -> tokio::sync::broadcast::Receiver<Value> {
+        self.incoming_tx.subscribe()
     }
 
     pub fn inbox(&self) -> &std::path::Path {

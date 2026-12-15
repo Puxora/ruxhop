@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch, useId } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -22,6 +22,7 @@ const props = withDefaults(
   },
 )
 
+const tooltipId = useId()
 const triggerRef = ref<HTMLElement>()
 const tipRef = ref<HTMLElement>()
 const visible = ref(false)
@@ -43,7 +44,13 @@ function updatePosition() {
   const tip = tipRef.value
   if (!trigger || !tip) return
 
-  const rect = trigger.getBoundingClientRect()
+  // The wrapper can be wider than the trigger or empty for absolute buttons.
+  const anchor = trigger.firstElementChild ?? trigger
+  const rect = anchor.getBoundingClientRect()
+  if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > window.innerHeight) {
+    close(true)
+    return
+  }
   const tipRect = tip.getBoundingClientRect()
   const gap = 8
   const pad = 10
@@ -80,6 +87,7 @@ function open() {
   window.clearTimeout(showTimer)
   showTimer = window.setTimeout(async () => {
     if (props.disabled || !props.content) return
+    if (document.hidden || !document.hasFocus() || props.disabled || !props.content) return
     visible.value = true
     await nextTick()
     updatePosition()
@@ -109,25 +117,43 @@ function onFocusIn(event: FocusEvent) {
   open()
 }
 
-function handleWindowBlur() {
-  close(true)
+function onPointerEnter(event: PointerEvent) {
+  if (event.pointerType === 'mouse' || event.pointerType === 'pen') open()
 }
 
-function handleVisibilityChange() {
-  if (document.hidden) close(true)
+function dismiss() { close(true) }
+function escape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && visible.value) {
+    event.stopPropagation()
+    dismiss()
+  }
 }
-
-onMounted(() => {
-  window.addEventListener('blur', handleWindowBlur)
-  document.addEventListener('visibilitychange', handleVisibilityChange)
+watch(visible, (shown, _, cleanup) => {
+  if (!shown) return
+  // Keep a single active tooltip responsive, even in scrolling modal bodies.
+  const observer = new ResizeObserver(updatePosition)
+  if (triggerRef.value) observer.observe(triggerRef.value)
+  if (tipRef.value) observer.observe(tipRef.value)
+  window.addEventListener('resize', updatePosition)
+  window.addEventListener('scroll', dismiss, true)
+  window.addEventListener('blur', dismiss)
+  window.addEventListener('keydown', escape, true)
+  document.addEventListener('visibilitychange', dismiss)
+  cleanup(() => {
+    observer.disconnect()
+    window.removeEventListener('resize', updatePosition)
+    window.removeEventListener('scroll', dismiss, true)
+    window.removeEventListener('blur', dismiss)
+    window.removeEventListener('keydown', escape, true)
+    document.removeEventListener('visibilitychange', dismiss)
+  })
+}, { flush: 'post' })
+watch(() => props.content, async () => {
+  if (!props.content) dismiss()
+  else if (visible.value) { await nextTick(); updatePosition() }
 })
-
-onBeforeUnmount(() => {
-  window.clearTimeout(showTimer)
-  window.clearTimeout(hideTimer)
-  window.removeEventListener('blur', handleWindowBlur)
-  document.removeEventListener('visibilitychange', handleVisibilityChange)
-})
+watch(() => props.disabled, disabled => { if (disabled) dismiss() })
+onBeforeUnmount(dismiss)
 </script>
 
 <template>
@@ -135,11 +161,13 @@ onBeforeUnmount(() => {
     ref="triggerRef"
     class="tooltip-trigger"
     :class="{ 'is-block': block }"
-    @mouseenter="open"
-    @mouseleave="close(false)"
+    :aria-describedby="visible ? tooltipId : undefined"
+    @pointerenter="onPointerEnter"
+    @pointerleave="close(false)"
+    @pointercancel="dismiss"
     @focusin="onFocusIn"
     @focusout="close(true)"
-    @mousedown="close(true)"
+    @pointerdown="dismiss"
   >
     <slot />
   </span>
@@ -149,6 +177,7 @@ onBeforeUnmount(() => {
       <div
         v-if="visible && content"
         ref="tipRef"
+        :id="tooltipId"
         role="tooltip"
         class="app-tooltip"
         :class="[`is-${actualPlacement}`, { 'is-break-all': breakAll }]"

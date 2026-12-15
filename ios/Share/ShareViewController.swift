@@ -64,6 +64,10 @@ final class ShareViewController: UIViewController {
                         let ext = UTType(type)?.preferredFilenameExtension ?? url.pathExtension
                         if !ext.isEmpty { name += "." + ext }
                     }
+                    if name.utf8.count > 220 {
+                        let ext = (name as NSString).pathExtension
+                        name = String(name.prefix(44)) + (ext.isEmpty || ext.utf8.count>32 ? "" : "." + ext)
+                    }
                     let target = dir.appendingPathComponent(name)
                     try FileManager.default.copyItem(at: url, to: target)
                     continuation.resume(returning: target)
@@ -78,8 +82,11 @@ final class ShareViewController: UIViewController {
         model.message = nil
         Task {
             do {
+                let batch = FileBatch(files)
+                var index=0
                 while let file = files.first {
-                    try await client.send(file, to: device.id)
+                    try await client.send(file, to: device.id, batch:batch.info(index))
+                    index += 1
                     files.removeFirst()
                     model.count = files.count
                 }

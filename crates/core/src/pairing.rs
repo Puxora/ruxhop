@@ -1,5 +1,4 @@
 use super::*;
-use crate::network::path;
 use anyhow::bail;
 use iroh::endpoint::Connection;
 use ruxhop_wire::{Reply, Request, Ticket, match_code, read, write};
@@ -67,7 +66,7 @@ impl Engine {
             d.group = Some(group);
             Ok(())
         })?;
-        s.online(&t.owner, path(&conn));
+        s.online(&t.owner);
         self.wake.notify_one();
         Ok(())
     }
@@ -121,13 +120,13 @@ impl Engine {
             s.disk.edit(&self.dir, |d| {
                 let g = d.group.as_mut().context("no_group")?;
                 g.members.push(m);
-                g.sign(self.ep.secret_key())
+                g.sign(self.ep().secret_key())
             })?;
             Reply::Group {
                 group: s.disk.group.clone().context("no_group")?,
             }
         };
-        s.online(peer, path(conn));
+        s.online(peer);
         self.wake.notify_one();
         Ok(reply)
     }

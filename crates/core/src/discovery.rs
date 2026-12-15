@@ -54,7 +54,7 @@ impl Engine {
             .into_iter()
             .filter_map(|a| match a.ip() {
                 std::net::IpAddr::V4(ip) if ip.is_private() => {
-                    Some(SocketAddr::from((ip, self.port)))
+                    Some(SocketAddr::from((ip, self.port())))
                 }
                 _ => None,
             })
@@ -95,14 +95,14 @@ impl Engine {
             // The locator is public. The TLS channel comparison, never this number, authenticates a LAN join.
             Some(format!(
                 "{BEACON} {} {} {}",
-                self.port,
+                self.port(),
                 self.id(),
                 inv.locator
             ))
         } else if s.authorized() && s.members().count() > 1 && s.member(&self.id()).is_some() {
             Some(format!(
                 "{BEACON} {} {}",
-                self.port,
+                self.port(),
                 mark(&self.id(), now() / 300)
             ))
         } else {
@@ -162,7 +162,7 @@ impl Engine {
             let mut buf = [0u8; 200];
             loop {
                 tokio::select! {
-                    _=app.ep.closed()=>break,
+                    _=app.closed()=>break,
                     _=clock.tick()=>{
                         if let Some(message)=app.beacon(){
                             for tx in &senders{let _=tx.send_to(message.as_bytes(),(MULTICAST,port)).await;}

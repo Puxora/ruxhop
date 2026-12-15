@@ -43,13 +43,14 @@ async fn post(client: &Client, url: String, packet: Value) -> Result<Value> {
 impl Engine {
     pub async fn directory_action(&self, args: Value) -> Result<Value> {
         let _guard = self.management.lock().await;
-        ensure!(!self.ep.is_closed(), "busy");
+        ensure!(!self.ep().is_closed(), "busy");
         let op = args["op"].as_str().context("invalid")?;
         let current = self.lock().disk.center.clone();
         let login = matches!(op, "login" | "redeem");
         if op == "leave" {
             ensure!(current.as_ref().is_some_and(|c| c.blocked), "invalid");
             self.leave_directory()?;
+            self.refresh_transport().await?;
             return Ok(json!({}));
         }
         let mut payload = json!({"nonce":state::token(),"time":now()});
@@ -58,7 +59,11 @@ impl Engine {
                 current.as_ref().is_none_or(|c| c.blocked) && !self.busy(),
                 "busy"
             );
-            payload["kind"] = json!("desktop");
+            payload["kind"] = json!(if cfg!(target_os = "ios") {
+                "phone"
+            } else {
+                "desktop"
+            });
             payload["name"] = args["name"].clone();
             origin(args["url"].as_str().context("address")?)?
         } else {
@@ -92,7 +97,7 @@ impl Engine {
         };
         let body = payload.to_string();
         let proof = self
-            .ep
+            .ep()
             .secret_key()
             .sign(ruxhop_wire::center_message(path, &body).as_bytes());
         let packet = json!({"id":self.id(),"body":body,"signature":hex::encode(proof.to_bytes())});
@@ -109,7 +114,7 @@ impl Engine {
             })
             .await?;
         let result = post(client, format!("{url}{path}"), packet).await;
-        ensure!(!self.ep.is_closed(), "busy");
+        ensure!(!self.ep().is_closed(), "busy");
         let response = result.map_err(|_| {
             if !login {
                 self.lock().disconnected = true;
@@ -148,6 +153,7 @@ impl Engine {
             }
             self.update_directory(next)?;
         }
+        self.refresh_transport().await?;
         Ok(json!({}))
     }
     pub(crate) fn heartbeat(self: &Arc<Self>) {
@@ -158,7 +164,7 @@ impl Engine {
                     let _ = app.directory_action(json!({"op":"list"})).await;
                 }
                 tokio::select! {
-                    _=app.ep.closed()=>break,
+                    _=app.closed()=>break,
                     _=tokio::time::sleep(Duration::from_secs(15))=>{}
                 }
             }

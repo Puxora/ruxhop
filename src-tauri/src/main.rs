@@ -73,7 +73,11 @@ fn detect_hostname() -> Option<String> {
         };
         let mut len: u32 = 0;
         unsafe {
-            GetComputerNameExW(ComputerNamePhysicalDnsHostname, std::ptr::null_mut(), &mut len);
+            GetComputerNameExW(
+                ComputerNamePhysicalDnsHostname,
+                std::ptr::null_mut(),
+                &mut len,
+            );
         }
         if len > 0 {
             let mut buf = vec![0u16; len as usize];
@@ -157,9 +161,7 @@ fn reveal_in_file_manager(path: &std::path::Path) -> Result<()> {
         } else {
             path.parent().unwrap_or(path)
         };
-        std::process::Command::new("xdg-open")
-            .arg(target)
-            .spawn()?;
+        std::process::Command::new("xdg-open").arg(target).spawn()?;
     }
     Ok(())
 }
@@ -202,6 +204,22 @@ fn measure_paths(paths: Vec<PathBuf>) -> (Vec<String>, u64, bool) {
         }
     }
     (names, total, approx)
+}
+
+fn forward_incoming(handle: &tauri::AppHandle, engine: &Engine) {
+    let mut events = engine.subscribe_incoming();
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        use tokio::sync::broadcast::error::RecvError;
+        loop {
+            let receipt = match events.recv().await {
+                Ok(job) => job,
+                Err(RecvError::Lagged(_)) => Value::Null,
+                Err(RecvError::Closed) => break,
+            };
+            let _ = handle.emit_to("main", "transfer-incoming", receipt);
+        }
+    });
 }
 
 impl Host {
@@ -267,11 +285,13 @@ impl Host {
                 engine.close().await;
                 match Engine::open(*seed, self.dir.clone(), inbox.clone(), online).await {
                     Ok(new) => {
+                        forward_incoming(app_handle, &new);
                         self.clipboard.spawn_incoming_listener(new.clone());
                         *engine = new;
                     }
                     Err(err) => {
                         let fallback = Engine::open(*seed, self.dir.clone(), inbox, prev).await?;
+                        forward_incoming(app_handle, &fallback);
                         self.clipboard.spawn_incoming_listener(fallback.clone());
                         *engine = fallback;
                         return Err(err);
@@ -361,7 +381,8 @@ impl Host {
                     .await??;
                     let hash = clipboard::sha256_hex(&bytes);
                     self.clipboard.remember_hash(hash, Some(pixel_hash.clone()));
-                    let _ = app.broadcast_clipboard(kind, bytes, Some(w), Some(h), Some(pixel_hash))?;
+                    let _ =
+                        app.broadcast_clipboard(kind, bytes, Some(w), Some(h), Some(pixel_hash))?;
                 } else {
                     let text = a["text"].as_str().context("invalid")?;
                     ensure!(!text.trim().is_empty(), "invalid");
@@ -525,6 +546,18 @@ fn main() {
                 true,
                 None::<&str>,
             )?;
+            #[cfg(target_os = "macos")]
+            if let Some(native) = app.menu()
+                && let Some(application) = native
+                    .items()?
+                    .first()
+                    .and_then(|i| i.as_submenu())
+                    .cloned()
+            {
+                settings.set_accelerator(Some("Cmd+Comma"))?;
+                application.insert(&settings, 2)?;
+                application.insert(&PredefinedMenuItem::separator(app)?, 3)?;
+            }
             let sep = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(
                 app,
@@ -567,6 +600,7 @@ fn main() {
                 })
                 .build(app)?;
             let has_cli_send = !cli_send_paths.is_empty();
+            forward_incoming(app.handle(), &engine);
             let engine_slot = Arc::new(RwLock::new(engine.clone()));
             let clipboard_bridge = clipboard::ClipboardBridge::new(dir.clone());
             tauri::async_runtime::spawn({
@@ -685,6 +719,12 @@ fn main() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("desktop startup");
+        .build(tauri::generate_context!())
+        .expect("desktop startup")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                focus(_app);
+            }
+        });
 }

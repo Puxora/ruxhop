@@ -1,4 +1,5 @@
 @import './styles/tokens.css';
+@import './styles/platform.css';
 
 @tailwind base;
 @tailwind components;
@@ -294,6 +295,16 @@ button:disabled {
   flex-shrink: 0;
 }
 
+.is-spinning {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .icon-btn {
   width: 30px;
   height: 30px;
@@ -493,14 +504,14 @@ button:disabled {
   scrollbar-color: var(--line-strong) transparent;
 }
 
-.scroll-area::-webkit-scrollbar,
-.modal-body::-webkit-scrollbar {
+html:not(.mac-window) .scroll-area::-webkit-scrollbar,
+html:not(.mac-window) .modal-body::-webkit-scrollbar {
   width: 5px;
   height: 5px;
 }
 
-.scroll-area::-webkit-scrollbar-thumb,
-.modal-body::-webkit-scrollbar-thumb {
+html:not(.mac-window) .scroll-area::-webkit-scrollbar-thumb,
+html:not(.mac-window) .modal-body::-webkit-scrollbar-thumb {
   background: var(--line-strong);
   border-radius: 999px;
 }
@@ -771,6 +782,73 @@ button.group-row:active {
   box-shadow: none;
   color: var(--danger);
   font-weight: 530;
+}
+
+.banner.is-notice {
+  width: 100%;
+  padding: 8px 10px 8px 11px;
+  gap: 9px;
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 520;
+  text-align: left;
+}
+
+.banner.is-notice:hover {
+  background: var(--surface-hover);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.banner.is-notice .notice-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.banner.is-notice .notice-icon .lucide {
+  width: 13.5px;
+  height: 13.5px;
+}
+
+.banner.is-notice .notice-action {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.banner.is-notice:hover .notice-action {
+  background: var(--surface-active);
+  color: var(--ink);
+}
+
+.banner.is-notice.is-expired {
+  background: var(--danger-soft);
+  box-shadow: none;
+  color: var(--danger);
+}
+
+.banner.is-notice.is-expired .notice-icon {
+  background: var(--surface-elevated);
+  color: var(--danger);
+}
+
+.banner.is-notice.is-expired .notice-action {
+  background: var(--surface-elevated);
+  color: var(--danger);
 }
 
 .banner-text {

@@ -7,6 +7,8 @@ use std::collections::HashSet;
 pub struct Directory {
     #[serde(default)]
     pub url: String,
+    #[serde(default)]
+    pub relay: Option<String>,
     pub account: String,
     pub registration: String,
     pub expires: u64,
@@ -38,6 +40,7 @@ impl Directory {
                 && self.expires <= now() + 86520,
             "invalid"
         );
+        transport::configured_relay(true, Some(self))?;
         let mut ids = HashSet::new();
         for e in &self.members {
             e.device.check()?;
@@ -88,6 +91,9 @@ impl State {
         }
     }
     fn boundary(&mut self) {
+        // History pulls must never expose the previous account's clipboard.
+        self.clipboard.clear();
+        self.clipboard_seq = self.clipboard_seq.wrapping_add(1);
         self.pending.clear();
         self.active.clear();
         self.guests.clear();
@@ -135,6 +141,14 @@ impl Engine {
             .is_none_or(|old| old.registration != data.registration || old.url != data.url);
         if new_login {
             s.boundary();
+        } else if s
+            .disk
+            .center
+            .as_ref()
+            .is_some_and(|old| old.relay != data.relay)
+        {
+            s.invite = None;
+            s.guests.clear();
         }
         s.disk.edit(&self.dir, |d| {
             if new_login {

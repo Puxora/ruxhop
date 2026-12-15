@@ -21,6 +21,12 @@ final class DeviceModel: ObservableObject {
             catch { show(error) }
         }
     }
+    func center(_ request:[String:Any]) {
+        Task {
+            do { state = try await client.account(request) }
+            catch { show(error) }
+        }
+    }
     func changeNetwork(_ value: Bool) {
         guard !sending, state?.requests.isEmpty == true, state?.jobs.isEmpty == true else {
             message = t("busy")
@@ -53,7 +59,10 @@ final class DeviceModel: ObservableObject {
         Task {
             defer { sending = false }
             do {
-                for file in urls { try await client.send(file, to: peer) }
+                let batch=FileBatch(urls)
+                for (index,file) in urls.enumerated() {
+                    try await client.send(file, to:peer, batch:batch.info(index))
+                }
                 message = t("done")
             } catch { message = t("senderror") }
         }
@@ -66,6 +75,7 @@ struct DeviceHome: View {
     @State private var name = t("device")
     @State private var invitation = ""
     @State private var scanner = false
+    @State private var grant: Invite?
     @State private var picking = false
     @State private var destination: Device?
     @State private var editing: Device?
@@ -77,7 +87,8 @@ struct DeviceHome: View {
         NavigationStack {
             Group {
                 if let s = state {
-                    if s.revoked {
+                    if s.center?.blocked == true { Form { AccountEntry(model:model) } }
+                    else if s.revoked {
                         VStack { Text(t("revoked")); Button(t("reset")) { model.run("reset") } }
                     } else if let code = s.joining {
                         VStack(spacing: 18) {
@@ -96,7 +107,12 @@ struct DeviceHome: View {
             .navigationTitle(t("home"))
             .toolbar {
                 if let s = state, s.me != nil {
-                    if s.id == s.owner && !s.devices.isEmpty {
+                    if s.center?.blocked == false {
+                        Button { Task {
+                            do { grant=try await model.client.grant() }
+                            catch { model.show(error) }
+                        }} label: { Label(t("grantTitle"),systemImage:"plus") }
+                    } else if s.id == s.owner && !s.devices.isEmpty {
                         Button { model.run("invite") } label: { Label(t("invite"), systemImage:"plus") }
                     }
                     NavigationLink { SettingsScreen(model:model) } label: {
@@ -119,6 +135,7 @@ struct DeviceHome: View {
         .sheet(item:Binding(get:{state?.invite},set:{ if $0 == nil {model.run("cancelInvite")} })) { item in
             InviteCard(invite:item)
         }
+        .sheet(item:$grant) { InviteCard(invite:$0,account:true) }
         .sheet(item:$editing) { device in DeviceDetails(device:device,model:model) }
         .fileImporter(isPresented:$picking,allowedContentTypes:[.item],allowsMultipleSelection:true) { result in
             if case .success(let files) = result, let peer = destination {
@@ -140,6 +157,7 @@ struct DeviceHome: View {
     }
     private func setup(_ s: DeviceState) -> some View {
         Form {
+            AccountEntry(model:model)
             Section { TextField(t("name"),text:$name) }
             Section {
                 Toggle(t("online"),isOn:Binding(get:{s.internet},set:model.changeNetwork))
@@ -161,6 +179,10 @@ struct DeviceHome: View {
     private func devices(_ s: DeviceState) -> some View {
         List {
             Section {
+                if let name = s.me {
+                    LocalDeviceRow(name: name, deviceID: s.id).id(s.id)
+                }
+                if s.center?.disconnected == true { Text(t("centerOffline")).foregroundStyle(.secondary) }
                 if s.devices.isEmpty {
                     Text(t("empty")).foregroundStyle(.secondary)
                     if s.id == s.owner { Button(t("invite")) { model.run("invite") } }
@@ -170,7 +192,7 @@ struct DeviceHome: View {
                         Image(systemName:d.icon)
                         VStack(alignment:.leading) {
                             Text(d.name)
-                            Text(t(d.route ?? "offline")).font(.caption).foregroundStyle(.secondary)
+                            Text(d.connectionLabel).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button { destination=d; picking=true } label: {
@@ -181,6 +203,10 @@ struct DeviceHome: View {
                     }.buttonStyle(.borderless)
                 }
             } footer:{Text(t("sub"))}
+            if s.devices.isEmpty && s.center == nil { AccountEntry(model:model) }
+            NavigationLink { ClipboardScreen(model:model) } label: {
+                Label(t("clipboard"),systemImage:"doc.on.clipboard")
+            }
             if model.sending { ProgressView(t("sending")) }
             if !s.jobs.isEmpty || !s.recent.isEmpty {
                 Section(t("history")) {
@@ -196,9 +222,15 @@ struct DeviceHome: View {
                 }
             }
             Section(t("inbox")) {
-                ForEach(received(s),id:\.self) { url in ShareLink(item:url){Text(url.lastPathComponent)} }
+                ForEach(received(s),id:\.self) { url in ReceivedFile(url:url) }
             }
-        }.refreshable { model.run("refresh") }
+        }.refreshable {
+            if s.center != nil {
+                do { model.state = try await model.client.account(["op":"list"]) }
+                catch { model.show(error) }
+            }
+            model.run("refresh")
+        }
     }
     private func received(_ s:DeviceState) -> [URL] {
         let folder = URL(fileURLWithPath:s.inbox,isDirectory:true)
@@ -212,11 +244,12 @@ struct SettingsScreen: View {
     var body: some View {
         Form {
             if let s = model.state {
+                AccountEntry(model:model)
                 Text(s.me ?? "")
                 Text(s.id).font(.caption.monospaced()).textSelection(.enabled)
                 Section {
                     Toggle(t("online"),isOn:Binding(get:{s.internet},set:model.changeNetwork))
-                } footer: {Text(t("netnote"))}
+                } footer: {Text(t(s.center?.relay == nil ? "netnote" : "centerNetwork"))}
                 Button(t("clear"), role:.destructive) { model.run("clear") }
             }
         }.navigationTitle(t("settings"))
@@ -234,17 +267,32 @@ struct DeviceDetails: View {
         NavigationStack {
             Form {
                 Text(device.id).textSelection(.enabled)
-                if device.kind != "web" {
+                ConnectionInfo(device:model.state?.devices.first(where:{$0.id==device.id}) ?? device)
+                if device.kind != "web" || model.state?.center != nil {
                     TextField(t("alias"),text:$alias)
-                    Toggle(t("auto"),isOn:$auto)
+                    if device.kind != "web" { Toggle(t("auto"),isOn:$auto) }
                     Button(t("save")) {
-                        model.run("preference",["id":device.id,"auto":auto,"name":alias]); dismiss()
+                        Task {
+                            do {
+                                if model.state?.center != nil && alias != device.name {
+                                    model.state=try await model.client.account(["op":"rename","target":device.id,"name":alias])
+                                }
+                                if device.kind != "web" {
+                                    model.state=try await model.client.call("preference",["id":device.id,"auto":auto,"name":alias])
+                                }
+                                dismiss()
+                            } catch { dismiss(); model.show(error) }
+                        }
                     }
                 }
-                if let s=model.state,s.owner==s.id {
+                if let s=model.state,s.owner==s.id || s.center != nil {
                     Button(t("remove"),role:.destructive) { removing=true }
                         .confirmationDialog(t("remove"),isPresented:$removing) {
-                            Button(t("remove"),role:.destructive) { model.run("revoke",["id":device.id]);dismiss() }
+                            Button(t("remove"),role:.destructive) {
+                                if s.center != nil { model.center(["op":"remove","target":device.id]) }
+                                else { model.run("revoke",["id":device.id]) }
+                                dismiss()
+                            }
                         }
                 }
             }.navigationTitle(device.name)

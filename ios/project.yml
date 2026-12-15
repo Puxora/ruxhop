@@ -16,7 +16,7 @@ settings:
     LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(PROJECT_DIR)/build/$(PLATFORM_NAME)"]
     OTHER_LDFLAGS: ["$(inherited)", "-lruxhop_core", "-lresolv", "-lz", "-liconv", "-framework", Security, "-framework", SystemConfiguration, "-framework", Network, "-framework", CoreFoundation]
     CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     GENERATE_INFOPLIST_FILE: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
@@ -34,7 +34,8 @@ targets:
         CFBundleDisplayName: RuxHop
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCameraUsageDescription: Scan a device invitation.
+        NSPhotoLibraryAddUsageDescription: Save received images and videos to Photos.
+        NSCameraUsageDescription: Scan a sign-in code or device invitation.
         NSLocalNetworkUsageDescription: Connect to paired devices on the local network.
         RuxHopKeychain: $(AppIdentifierPrefix)$(ROOT_BUNDLE_ID)
         LSSupportsOpeningDocumentsInPlace: true

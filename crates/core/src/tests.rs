@@ -11,10 +11,10 @@ async fn app(dir: &Path, key: [u8; 32]) -> Arc<Engine> {
 }
 fn local(a: &Arc<Engine>, b: &Arc<Engine>) {
     for (x, y) in [(a, b), (b, a)] {
-        x.hints
-            .lock()
-            .unwrap()
-            .insert(y.id(), (SocketAddr::from(([127, 0, 0, 1], y.port)), now()));
+        x.hints.lock().unwrap().insert(
+            y.id(),
+            (SocketAddr::from(([127, 0, 0, 1], y.port())), now()),
+        );
     }
 }
 async fn wait(a: &Engine, check: impl Fn(&Value) -> bool) -> Value {
@@ -80,6 +80,14 @@ async fn directory_survives_outage_then_fails_closed() {
         fs::read(d.inbox.join("sample.bin")).unwrap(),
         b"offline roster"
     );
+    c.invite().unwrap();
+    let mut pinned = account.clone();
+    pinned["url"] = json!("https://center.example");
+    pinned["relay"] = json!("same-origin");
+    c.update_directory(serde_json::from_value(pinned).unwrap())
+        .unwrap();
+    assert!(c.view()["invite"].is_null());
+    assert!(c.invite().is_err());
     c.lock().disk.center.as_mut().unwrap().expires = now();
     assert!(c.send(&d.id(), &path, "expired.bin").await.is_err());
     assert!(c.invite().is_err());
@@ -131,6 +139,12 @@ async fn encrypted_roundtrip_decline_resume_collision_and_restart() {
     let part = b.inbox.join(format!(".ruxhop-{key}.part"));
     fs::write(&part, &data[..400_007]).unwrap();
     a.send(&b.id(), &src, "photo.jpg").await.unwrap();
+    let state = a.view();
+    let direct = &state["devices"][0];
+    assert_eq!(direct["route"], "lan");
+    assert_eq!(direct["link"]["label"], "lan");
+    assert!(direct["link"]["directTx"].as_u64().unwrap() > 0);
+    assert_eq!(direct["link"]["relayTx"], 0);
     assert_eq!(fs::read(b.inbox.join("photo (1).jpg")).unwrap(), data);
     assert_eq!(fs::read(b.inbox.join("photo.jpg")).unwrap(), b"existing");
     assert!(!part.exists());
@@ -141,7 +155,8 @@ async fn encrypted_roundtrip_decline_resume_collision_and_restart() {
     );
     let sent_id = a.view()["recent"][0]["id"].as_str().unwrap().to_owned();
     assert_eq!(a.history_path(&sent_id), Some(src.clone()));
-    a.action(json!({"op":"removeHistory","id":sent_id})).unwrap();
+    a.action(json!({"op":"removeHistory","id":sent_id}))
+        .unwrap();
     assert!(
         !a.view()["recent"]
             .as_array()
@@ -187,9 +202,9 @@ async fn group_sync_unsigned_injection_expiry_replay_and_revocation() {
     c.begin_join(&t, "C", "desktop").unwrap();
     wait(&c, |s| s["error"] == "denied").await;
     let denied = |c: Arc<Engine>, a: Arc<Engine>| async move {
-        let dest = iroh::EndpointAddr::new(a.ep.id())
-            .with_ip_addr(SocketAddr::from(([127, 0, 0, 1], a.port)));
-        let conn = c.ep.connect(dest, ALPN).await.unwrap();
+        let dest = iroh::EndpointAddr::new(a.ep().id())
+            .with_ip_addr(SocketAddr::from(([127, 0, 0, 1], a.port())));
+        let conn = c.ep().connect(dest, ALPN).await.unwrap();
         let (mut tx, mut rx) = conn.open_bi().await.unwrap();
         write(&mut tx, &Request::Sync { group: None })
             .await
@@ -246,18 +261,24 @@ async fn relay_only_invite_and_transfer() {
         let inbox = dir.join("files");
         fs::create_dir_all(&inbox).unwrap();
         let this = Arc::new(Engine {
-            ep,
+            transport: tokio::sync::watch::channel(Transport {
+                ep,
+                port: 0,
+                relay: None,
+            })
+            .0,
             dir,
             inbox,
             internet: true,
-            port: 0,
             data: Mutex::new(State::default()),
             wake: Notify::new(),
             management: Default::default(),
             http: Default::default(),
             limit: Arc::new(Semaphore::new(10)),
             hints: Mutex::new(HashMap::new()),
+            conns: Mutex::new(HashMap::new()),
             clipboard_tx: tokio::sync::broadcast::channel(32).0,
+            incoming_tx: tokio::sync::broadcast::channel(512).0,
         });
         this.start();
         peers.push(this)
@@ -276,7 +297,13 @@ async fn relay_only_invite_and_transfer() {
     let data = "relay-only-data".repeat(7000);
     fs::write(&f, &data).unwrap();
     a.send(&b.id(), &f, "test.txt").await.unwrap();
-    assert_eq!(a.view()["devices"][0]["route"], "relay");
+    let state = a.view();
+    let device = &state["devices"][0];
+    assert_eq!(device["route"], "relay");
+    assert_eq!(device["online"], true);
+    assert!(device["link"]["relayTx"].as_u64().unwrap() > 0);
+    assert!(device["link"]["relay"].is_string());
+    assert_eq!(device["link"]["directTx"], 0);
     assert_eq!(fs::read_to_string(b.inbox.join("test.txt")).unwrap(), data);
     a.close().await;
     b.close().await;
@@ -348,7 +375,7 @@ async fn lan_locator_requires_matching_channel_confirmation() {
     local(&a, &b);
     b.hints.lock().unwrap().insert(
         format!("{locator}:{}", a.id()),
-        (SocketAddr::from(([127, 0, 0, 1], a.port)), now()),
+        (SocketAddr::from(([127, 0, 0, 1], a.port())), now()),
     );
     b.begin_join(&locator, "Work", "desktop").unwrap();
     let inbound = wait(&a, |state| state["requests"][0]["type"] == "join").await;
@@ -364,4 +391,79 @@ async fn lan_locator_requires_matching_channel_confirmation() {
     wait(&b, |state| state["owner"] == a.id()).await;
     a.close().await;
     b.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn consecutive_fast_batches_preserve_every_receipt_and_safe_name() {
+    let root = TempDir::new().unwrap();
+    let a = app(&root.path().join("a"), new_secret()).await;
+    let b = app(&root.path().join("b"), new_secret()).await;
+    a.create("Home", "desktop").unwrap();
+    pair(&a, &b, "Phone").await;
+    b.set_auto_all(true).unwrap();
+    let mut events = b.subscribe_incoming();
+    let source = root.path().join("original");
+    fs::write(&source, b"sample").unwrap();
+    for count in [3, 9] {
+        let id = state::token();
+        for index in 1..=count {
+            let batch = BatchInfo {
+                id: id.clone(),
+                count,
+                index,
+                kind: Some("image".into()),
+                total_bytes: 6 * count as u64,
+                offset_bytes: 6 * (index - 1) as u64,
+            };
+            let name = match index {
+                1 => "CON.jpg".into(),
+                2 => format!("{}.png", "图".repeat(120)),
+                _ => format!("../image:{index}?.jpg"),
+            };
+            a.send_with_batch(&b.id(), &source, &name, Some(&source), Some(batch))
+                .await
+                .unwrap();
+        }
+        // Simulate a UI that didn't run at all during this batch.
+        for index in 1..=count {
+            assert!(events.try_recv().unwrap().is_null());
+            let item = events.try_recv().unwrap();
+            assert_eq!(item["batch"]["id"], id);
+            assert_eq!(item["batch"]["index"], index);
+            assert_eq!(item["status"], "done");
+            let path = Path::new(item["path"].as_str().unwrap());
+            assert_eq!(path.parent().unwrap(), b.inbox());
+            assert_eq!(fs::read(path).unwrap(), b"sample");
+        }
+        assert!(events.try_recv().is_err());
+    }
+    assert_eq!(fs::read_dir(b.inbox()).unwrap().count(), 12);
+    assert_eq!(fs::read(&source).unwrap(), b"sample");
+    a.close().await;
+    b.close().await;
+}
+
+#[tokio::test]
+async fn presence_without_selected_path_does_not_claim_internet() {
+    let root = TempDir::new().unwrap();
+    let a = app(&root.path().join("a"), new_secret()).await;
+    a.create("A", "desktop").unwrap();
+    let member = Member {
+        id: iroh::SecretKey::from_bytes(&new_secret())
+            .public()
+            .to_string(),
+        name: "On LAN".into(),
+        kind: "phone".into(),
+        hints: vec![],
+    };
+    {
+        let mut s = a.lock();
+        s.online(&member.id);
+        s.guests.insert(member.id.clone(), (member, now() + 120));
+    }
+    let view = a.view();
+    assert_eq!(view["devices"][0]["online"], true);
+    assert!(view["devices"][0]["route"].is_null());
+    assert!(view["devices"][0]["link"].is_null());
+    a.close().await;
 }

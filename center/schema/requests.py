@@ -31,7 +31,7 @@ DeviceName = Annotated[str, AfterValidator(safe_name)]
 
 class Enroll(Action):
     name: DeviceName
-    kind: Literal["desktop", "web"]
+    kind: Literal["desktop", "web", "phone"]
     remember: bool = True
 
 

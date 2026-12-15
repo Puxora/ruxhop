@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Check,
@@ -10,8 +10,8 @@ import {
   Loader2,
   SendHorizontal,
   Trash2,
-  X,
 } from 'lucide-vue-next'
+import ClipboardPreview from './ClipboardPreview.vue'
 import AppTooltip from './AppTooltip.vue'
 import { size as formatSize } from '../i18n'
 import { blobToPng } from '../utils/image'
@@ -32,12 +32,12 @@ const props = defineProps<{
   items: ClipboardDisplayItem[]
   sending?: boolean
   canSave?: boolean
+  copyItem: (id: string) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
   sendText: [text: string]
   sendImage: [bytes: Uint8Array, dataUrl: string]
-  copyItem: [id: string]
   saveItem: [id: string]
   removeItem: [id: string]
   error: [code: string]
@@ -48,7 +48,8 @@ const draft = ref('')
 const imageInput = ref<HTMLInputElement>()
 const copiedId = ref('')
 const expandedIds = ref<Record<string, boolean>>({})
-const lightboxUrl = ref('')
+const previewId = ref('')
+const preview = computed(() => props.items.find(item => item.id === previewId.value))
 let copyTimer = 0
 
 function formatTime(secs: number): string {
@@ -110,8 +111,11 @@ function onFileChange() {
   }
 }
 
-function triggerCopy(id: string) {
-  emit('copyItem', id)
+let attempt = 0
+async function triggerCopy(id: string) {
+  const current = ++attempt
+  copiedId.value = ''
+  if (!(await props.copyItem(id)) || current !== attempt) return
   copiedId.value = id
   window.clearTimeout(copyTimer)
   copyTimer = window.setTimeout(() => {
@@ -124,6 +128,7 @@ function toggleExpand(id: string) {
 }
 
 onBeforeUnmount(() => {
+  attempt += 1
   window.clearTimeout(copyTimer)
 })
 </script>
@@ -251,7 +256,7 @@ onBeforeUnmount(() => {
           v-else-if="item.imageUrl"
           type="button"
           class="clip-image-wrap"
-          @click="lightboxUrl = item.imageUrl"
+          @click="previewId = item.id"
         >
           <img :src="item.imageUrl" :alt="t('clipboardImageAlt')" class="clip-image" />
         </button>
@@ -263,24 +268,15 @@ onBeforeUnmount(() => {
       </article>
     </div>
 
-    <!-- Image Lightbox -->
-    <Transition name="lightbox">
-      <div v-if="lightboxUrl" class="lightbox-veil" @click.self="lightboxUrl = ''">
-        <div class="lightbox-sheet">
-          <AppTooltip :content="t('close')">
-            <button
-              type="button"
-              class="icon-btn lightbox-close"
-              :aria-label="t('close')"
-              @click="lightboxUrl = ''"
-            >
-              <X />
-            </button>
-          </AppTooltip>
-          <img :src="lightboxUrl" :alt="t('clipboardImageAlt')" class="lightbox-img" />
-        </div>
-      </div>
-    </Transition>
+    <ClipboardPreview
+      v-if="preview?.imageUrl"
+      :key="preview.id"
+      :src="preview.imageUrl"
+      :can-save="canSave"
+      @close="previewId = ''"
+      @copy="triggerCopy(previewId)"
+      @save="emit('saveItem', previewId)"
+    />
   </div>
 </template>
 
@@ -532,52 +528,4 @@ onBeforeUnmount(() => {
   }
 }
 
-/* Lightbox */
-.lightbox-veil {
-  position: fixed;
-  inset: 0;
-  z-index: 45;
-  background: var(--overlay);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.lightbox-sheet {
-  position: relative;
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-lg);
-}
-
-.lightbox-close {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-xs);
-}
-
-.lightbox-img {
-  display: block;
-  max-width: min(88vw, 420px);
-  max-height: 78dvh;
-  object-fit: contain;
-}
-
-.lightbox-enter-active,
-.lightbox-leave-active {
-  transition: opacity 0.16s ease;
-}
-
-.lightbox-enter-from,
-.lightbox-leave-to {
-  opacity: 0;
-}
 </style>

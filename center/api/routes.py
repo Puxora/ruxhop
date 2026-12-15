@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Header, Request
+
 from core.errors import response
 from schema.requests import Signed
 from service.accounts import dispatch
+from service.relay import admit_device
 
 router = APIRouter()
 
@@ -9,6 +11,12 @@ router = APIRouter()
 @router.get("/health")
 def health():
     return response(data={"version": "0.2.0"})
+
+
+@router.post("/internal/relay/authorize", include_in_schema=False)
+def relay_admission(x_iroh_endpoint_id: str | None = Header(default=None)) -> bool:
+    # Internal iroh-relay handshake. Only HTTP 200 with literal true grants access.
+    return admit_device(x_iroh_endpoint_id)
 
 
 @router.post("/v1/auth/login")

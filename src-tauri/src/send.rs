@@ -65,7 +65,12 @@ fn measure_item_size(path: &Path) -> u64 {
     }
     if meta.is_dir() {
         let mut total = 0u64;
-        for entry in WalkDir::new(path).follow_links(false).min_depth(1).into_iter().take(10_000) {
+        for entry in WalkDir::new(path)
+            .follow_links(false)
+            .min_depth(1)
+            .into_iter()
+            .take(10_000)
+        {
             let Ok(entry) = entry else { continue };
             if !entry.file_type().is_symlink()
                 && entry.file_type().is_file()
@@ -89,16 +94,16 @@ fn next_batch_id() -> String {
 
 async fn send_one(
     queue: &Queue,
-    app: &Engine,
+    app: &Arc<Engine>,
     peer: &str,
     path: PathBuf,
     batch_meta: Option<BatchInfo>,
 ) -> Result<u64> {
     let name = path
         .file_name()
-        .and_then(|n| n.to_str())
         .context("filename")?
-        .to_owned();
+        .to_string_lossy()
+        .into_owned();
     if path.is_dir() {
         let origin = path.clone();
         let file = tokio::task::spawn_blocking(move || zip_folder(&path)).await??;
@@ -122,7 +127,9 @@ async fn send_one(
         Ok(actual_size)
     } else {
         ensure!(!queue.lock().stopped, "cancelled");
-        let actual_size = std::fs::symlink_metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let actual_size = std::fs::symlink_metadata(&path)
+            .map(|m| m.len())
+            .unwrap_or(0);
         app.send_with_batch(peer, &path, &name, Some(&path), batch_meta)
             .await?;
         Ok(actual_size)
@@ -233,7 +240,6 @@ impl Queue {
                 };
             } else {
                 ensure!(peer == batch.peer && !batch.items.is_empty(), "invalid");
-                batch.id = next_batch_id();
                 let mut total_bytes = 0u64;
                 let mut done_bytes = 0u64;
                 for item in &mut batch.items {

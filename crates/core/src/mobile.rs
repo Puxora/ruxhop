@@ -1,6 +1,7 @@
 //! Synchronous C bridge, called from a dedicated Swift actor. Each handle owns its runtime.
-use crate::{Disk, Engine};
+use crate::{Disk, Engine, directory::Directory};
 use anyhow::{Context, Result, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use ruxhop_wire::Group;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,11 +24,28 @@ struct Options {
     inbox: PathBuf,
     internet: bool,
     roster: Option<Group>,
+    center: Option<Directory>,
+    #[serde(default)]
+    share: bool,
 }
 impl Mobile {
     fn open(key: [u8; 32], config: &[u8]) -> Result<Self> {
         let opts: Options = serde_json::from_slice(config)?;
-        if let Some(g) = opts.roster {
+        // The extension has its own container. Never resurrect an old account
+        // or merge local membership into a server-issued directory.
+        if opts.share {
+            ensure!(opts.center.is_some() ^ opts.roster.is_some(), "unknown");
+        }
+        if let Some(center) = opts.center {
+            ensure!(opts.roster.is_none(), "invalid");
+            center.check(&iroh::SecretKey::from_bytes(&key).public().to_string())?;
+            std::fs::create_dir_all(&opts.dir)?;
+            Disk {
+                center: Some(center),
+                ..Default::default()
+            }
+            .save(&opts.dir)?;
+        } else if let Some(g) = opts.roster {
             g.check(&g.owner)?;
             ensure!(
                 g.member(&iroh::SecretKey::from_bytes(&key).public().to_string())
@@ -46,24 +64,83 @@ impl Mobile {
             .enable_all()
             .build()?;
         let engine = runtime.block_on(Engine::open(key, opts.dir, opts.inbox, opts.internet))?;
+        if opts.share && engine.lock().disk.center.is_some() {
+            // Recheck revocation before exposing recipients to the share sheet.
+            // A disconnected extension may only use a still-valid directory.
+            if let Err(err) = runtime.block_on(engine.directory_action(json!({"op":"list"})))
+                && (err.to_string() != "centerOffline" || !engine.lock().authorized())
+            {
+                runtime.block_on(engine.close());
+                return Err(err);
+            }
+        }
         Ok(Self { runtime, engine })
     }
     fn call(&self, input: &[u8]) -> Result<Value> {
         let args: Value = serde_json::from_slice(input)?;
         match args["op"].as_str() {
-            #[cfg(not(target_os = "ios"))]
             Some("center") => self
                 .runtime
                 .block_on(self.engine.directory_action(args["request"].clone())),
+            Some("clipboardSend") => {
+                let kind = args["kind"].as_str().context("invalid")?;
+                let bytes = match kind {
+                    "text/plain" => args["text"]
+                        .as_str()
+                        .context("invalid")?
+                        .as_bytes()
+                        .to_vec(),
+                    "image/png" => {
+                        let data = args["data"].as_str().context("invalid")?;
+                        ensure!(
+                            data.len() as u64 <= ruxhop_wire::MAX_CLIPBOARD_IMAGE * 4 / 3 + 4,
+                            "limit"
+                        );
+                        B64.decode(data)?
+                    }
+                    _ => anyhow::bail!("invalid"),
+                };
+                let dim = |k: &str| args[k].as_u64().and_then(|n| u32::try_from(n).ok());
+                let _guard = self.runtime.enter();
+                self.engine
+                    .broadcast_clipboard(kind, bytes, dim("width"), dim("height"), None)?;
+                Ok(self.engine.view())
+            }
+            Some("clipboardImage") => {
+                let entry = self.runtime.block_on(
+                    self.engine
+                        .fetch_clipboard_entry(args["id"].as_str().context("invalid")?),
+                )?;
+                ensure!(entry.kind == "image/png", "invalid");
+                Ok(json!({"data":B64.encode(entry.data.context("missing")?)}))
+            }
             Some("send") => {
                 let value = |k: &str| args[k].as_str().context("file");
                 let path = Path::new(value("path")?);
                 let name = value("name")?;
-                self.runtime
-                    .block_on(self.engine.send(value("id")?, path, name))?;
+                let batch = args
+                    .get("batch")
+                    .map(|v| serde_json::from_value(v.clone()))
+                    .transpose()?;
+                self.runtime.block_on(self.engine.send_with_batch(
+                    value("id")?,
+                    path,
+                    name,
+                    Some(path),
+                    batch,
+                ))?;
                 Ok(self.engine.view())
             }
-            Some("roster") => Ok(json!({"roster":self.engine.lock().disk.group})),
+            Some("roster") => {
+                let state = self.engine.lock();
+                Ok(if !state.authorized() {
+                    json!({})
+                } else if let Some(center) = &state.disk.center {
+                    json!({"center":center})
+                } else {
+                    json!({"roster":state.disk.group})
+                })
+            }
             _ => {
                 let _guard = self.runtime.enter();
                 self.engine.action(args)
@@ -149,5 +226,90 @@ fn bridge_roundtrip() {
             assert_eq!(v["code"], 0);
         }
         ruxhop_close(h);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{now, token};
+
+    #[test]
+    fn account_share_snapshot_and_local_sign_out_do_not_mix() {
+        let key = crate::new_secret();
+        let root = tempfile::tempdir().unwrap();
+        let options = json!({"dir":root.path().join("main"),"inbox":root.path().join("files"),"internet":false});
+        let phone = Mobile::open(key, options.to_string().as_bytes()).unwrap();
+        phone
+            .call(br#"{"op":"create","name":"Local","kind":"phone"}"#)
+            .unwrap();
+        let local = phone.call(br#"{"op":"roster"}"#).unwrap()["roster"].clone();
+        let id = phone.engine.id();
+        let desk = iroh::SecretKey::from_bytes(&crate::new_secret())
+            .public()
+            .to_string();
+        let directory = json!({
+            "account":"test","url":"http://127.0.0.1:0","registration":token(),"expires":now()+180,
+            "members":[{"name":"iPhone","kind":"phone","id":id,"last":now(),"until":0},
+                       {"name":"Desktop","kind":"desktop","id":desk,"last":now(),"until":0}]
+        });
+        phone
+            .engine
+            .update_directory(serde_json::from_value(directory).unwrap())
+            .unwrap();
+        let saved = phone.call(br#"{"op":"roster"}"#).unwrap();
+        assert!(saved.get("roster").is_none());
+        assert_eq!(saved["center"]["account"], "test");
+        let mut config = json!({"dir":root.path().join("share"),"inbox":root.path().join("inbox"),
+                             "share":true,"internet":false,"center":saved["center"]});
+        let open = |value: &Value, secret| Mobile::open(secret, value.to_string().as_bytes());
+        let extension = open(&config, key).unwrap();
+        let view = extension.call(br#"{"op":"view"}"#).unwrap();
+        assert_eq!(view["devices"][0]["id"], desk);
+        assert_eq!(view["center"]["disconnected"], true);
+        extension.runtime.block_on(extension.engine.close());
+        assert!(open(&config, crate::new_secret()).is_err());
+        config["roster"] = local.clone();
+        assert!(open(&config, key).is_err());
+        config["roster"] = Value::Null;
+        config["center"]["expires"] = json!(now() - 1);
+        assert!(open(&config, key).is_err());
+        phone.engine.block_directory();
+        assert_eq!(phone.call(br#"{"op":"roster"}"#).unwrap(), json!({}));
+        phone
+            .call(br#"{"op":"center","request":{"op":"leave"}}"#)
+            .unwrap();
+        assert_eq!(phone.call(br#"{"op":"roster"}"#).unwrap()["roster"], local);
+        phone.runtime.block_on(phone.engine.close());
+    }
+
+    #[test]
+    fn explicit_phone_clipboard_text_and_image_roundtrip() {
+        let root = tempfile::tempdir().unwrap();
+        let config = json!({"dir":root.path(),"inbox":root.path().join("files"),"internet":false});
+        let phone = Mobile::open(crate::new_secret(), config.to_string().as_bytes()).unwrap();
+        phone
+            .call(br#"{"op":"create","name":"Local","kind":"phone"}"#)
+            .unwrap();
+        let view = phone
+            .call(br#"{"op":"clipboardSend","kind":"text/plain","text":"sample"}"#)
+            .unwrap();
+        assert_eq!(view["clipboard"][0]["text"], "sample");
+        let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+        let command =
+            json!({"op":"clipboardSend","kind":"image/png","width":1,"height":1,"data":data});
+        let image = phone.call(command.to_string().as_bytes()).unwrap();
+        let item = image["clipboard"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["hasImage"] == true)
+            .unwrap();
+        let get = json!({"op":"clipboardImage","id":item["id"]});
+        assert_eq!(
+            phone.call(get.to_string().as_bytes()).unwrap()["data"],
+            data
+        );
+        phone.runtime.block_on(phone.engine.close());
     }
 }

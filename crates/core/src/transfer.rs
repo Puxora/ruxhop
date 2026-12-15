@@ -1,7 +1,8 @@
 use super::*;
 use anyhow::bail;
 use iroh::endpoint::{RecvStream, SendStream};
-use ruxhop_wire::{BatchInfo, FileInfo, MAX_FILE, Reply, Request, WEB_LIMIT, read, write};
+use ruxhop_wire::transport::{self, CANCEL, FAILED, FileStream, RECEIPT_CHUNK};
+use ruxhop_wire::{BatchInfo, FileInfo, MAX_FILE, Reply, WEB_LIMIT, read, write};
 use sha2::{Digest, Sha256};
 use state::{Job, token};
 use std::path::Path;
@@ -67,12 +68,12 @@ async fn publish(part: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
     bail!("limit")
 }
 impl Engine {
-    pub async fn send(&self, peer: &str, source: &Path, name: &str) -> Result<()> {
+    pub async fn send(self: &Arc<Self>, peer: &str, source: &Path, name: &str) -> Result<()> {
         self.send_with_batch(peer, source, name, Some(source), None)
             .await
     }
     pub async fn send_with_origin(
-        &self,
+        self: &Arc<Self>,
         peer: &str,
         source: &Path,
         name: &str,
@@ -81,7 +82,7 @@ impl Engine {
         self.send_with_batch(peer, source, name, origin, None).await
     }
     pub async fn send_with_batch(
-        &self,
+        self: &Arc<Self>,
         peer: &str,
         source: &Path,
         name: &str,
@@ -96,6 +97,7 @@ impl Engine {
             ensure!(s.trusted(&self.id(), peer), "unknown");
             s.member(peer).context("unknown")?.clone()
         };
+        let name = ruxhop_wire::filename::portable_name(name);
         let metadata = fs::symlink_metadata(source).await?;
         let size = metadata.len();
         ensure!(
@@ -109,7 +111,7 @@ impl Engine {
                 id: id.clone(),
                 incoming: false,
                 peer: peer.into(),
-                name: name.into(),
+                name: name.clone(),
                 size,
                 done: 0,
                 status: "hashing".into(),
@@ -119,9 +121,16 @@ impl Engine {
             },
         );
         let result = tokio::select! {
-            res=self.upload(&id,member,source,name,size,batch)=>res,
+            res=self.upload(&id,member,source,&name,size,batch)=>res,
             _=self.wait_cancelled(&id,peer)=>Err(anyhow::anyhow!("cancelled"))
         };
+        let result = result.map_err(|e| {
+            if transport::cancelled(&e) {
+                anyhow::anyhow!("cancelled")
+            } else {
+                e
+            }
+        });
         self.complete(&id, &result);
         result
     }
@@ -143,7 +152,7 @@ impl Engine {
         }
     }
     async fn upload(
-        &self,
+        self: &Arc<Self>,
         id: &str,
         m: Member,
         source: &Path,
@@ -151,65 +160,73 @@ impl Engine {
         size: u64,
         batch: Option<BatchInfo>,
     ) -> Result<()> {
-        struct SendAbortGuard {
-            conn: iroh::endpoint::Connection,
-            tx: Option<SendStream>,
-            rx: Option<RecvStream>,
-            armed: bool,
-        }
-        impl Drop for SendAbortGuard {
-            fn drop(&mut self) {
-                if self.armed {
-                    if let Some(mut tx) = self.tx.take() {
-                        let _ = tx.reset(0u32.into());
-                    }
-                    if let Some(mut rx) = self.rx.take() {
-                        let _ = rx.stop(0u32.into());
-                    }
-                    self.conn.close(0u32.into(), b"cancelled");
-                }
-            }
-        }
         let mut f = File::open(source).await?;
+        let hashing = async {
+            let hash = digest(&mut f).await?;
+            self.progress(id, 0, "connecting")?;
+            Ok::<_, anyhow::Error>(hash)
+        };
+        let (hash, (c, tx, rx)) = tokio::try_join!(hashing, self.open_file_stream(&m))?;
+        let _transfer_link = self.track_connection(&m.id, &c);
         let file = FileInfo {
             name: name.into(),
             size,
-            hash: digest(&mut f).await?,
+            hash,
             batch,
         };
         file.check()?;
-        self.progress(id, 0, "connecting")?;
-        let c = self.connect(&m.id, &m.hints).await?;
         self.progress(id, 0, "waiting")?;
-        self.lock().online(&m.id, network::path(&c));
-        let (tx, rx) = c.open_bi().await?;
-        let mut guard = SendAbortGuard {
-            conn: c.clone(),
-            tx: Some(tx),
-            rx: Some(rx),
-            armed: true,
-        };
-        let tx = guard.tx.as_mut().expect("tx");
-        let rx = guard.rx.as_mut().expect("rx");
-        write(tx, &Request::Offer { file }).await?;
-        let Reply::Ready { offset } = timeout(Duration::from_secs(125), read(rx)).await??
+        self.lock().online(&m.id);
+        let mut guard = FileStream::new(tx, rx);
+        let tx = &mut guard.tx;
+        let rx = &mut guard.rx;
+        write(tx, &file.into_offer()).await?;
+        let Reply::Ready { offset, progress } =
+            timeout(Duration::from_secs(125), read(rx)).await??
         else {
             bail!("denied")
         };
         ensure!(offset <= size, "file");
         f.seek(std::io::SeekFrom::Start(offset)).await?;
-        let mut done = offset;
-        let mut buf = vec![0; CHUNK];
-        self.progress(id, done, "sending")?;
-        while done < size {
-            let n = ((size - done).min(CHUNK as u64)) as usize;
-            f.read_exact(&mut buf[..n]).await?;
-            timeout(IDLE, tx.write_all(&buf[..n])).await??;
-            done += n as u64;
-            self.progress(id, done, "sending")?;
+        tx.set_priority(-1)?;
+        self.progress(id, offset, "sending")?;
+        let send = async {
+            let mut done = offset;
+            let mut buf = vec![0; CHUNK];
+            while done < size {
+                let n = (size - done).min(CHUNK as u64) as usize;
+                f.read_exact(&mut buf[..n]).await?;
+                timeout(IDLE, tx.write_all(&buf[..n])).await??;
+                done += n as u64;
+                if !progress {
+                    self.progress(id, done, "sending")?;
+                }
+            }
+            tx.finish()?;
+            Ok::<_, anyhow::Error>(())
+        };
+        if progress {
+            let feedback =
+                transport::receipts(rx, offset, size, |n| self.progress(id, n, "sending"));
+            // Allow large transfers to run indefinitely while data is flowing.
+            let receive = async {
+                tokio::pin!(feedback);
+                loop {
+                    let previous = self.lock().jobs.get(id).map(|j| j.done);
+                    match timeout(IDLE, &mut feedback).await {
+                        Ok(result) => return result,
+                        Err(_) => ensure!(
+                            self.lock().jobs.get(id).map(|j| j.done) != previous,
+                            "offline"
+                        ),
+                    }
+                }
+            };
+            tokio::try_join!(send, receive)?;
+        } else {
+            send.await?;
         }
-        tx.finish()?;
-        self.progress(id, done, "verifying")?;
+        self.progress(id, size, "verifying")?;
         ensure!(
             matches!(
                 timeout(Duration::from_secs(240), read(rx)).await??,
@@ -218,13 +235,14 @@ impl Engine {
             "file"
         );
         guard.armed = false;
-        self.lock().online(&m.id, network::path(&c));
+        self.lock().online(&m.id);
         Ok(())
     }
     pub(crate) async fn receive(
         &self,
         peer: &str,
         file: FileInfo,
+        progress: bool,
         tx: &mut SendStream,
         rx: &mut RecvStream,
     ) -> Result<Reply> {
@@ -285,11 +303,12 @@ impl Engine {
                 },
             );
         }
+        let _ = self.incoming_tx.send(Value::Null);
         let download_res = tokio::select! {
-            res = self.download(&id, &key, &file, tx, rx) => res,
+            res = self.download(&id, &key, &file, progress, tx, rx) => res,
             _ = self.wait_cancelled(&id, peer) => {
-                let _ = rx.stop(0u32.into());
-                let _ = tx.reset(0u32.into());
+                let _ = rx.stop(CANCEL.into());
+                let _ = tx.reset(CANCEL.into());
                 Err(anyhow::anyhow!("cancelled"))
             }
         };
@@ -299,11 +318,18 @@ impl Engine {
                 Ok(())
             }
             Err(err) => {
-                let _ = rx.stop(0u32.into());
+                let _ = rx.stop(FAILED.into());
                 Err(err)
             }
         };
         self.lock().receiving.remove(&key);
+        let result = result.map_err(|e| {
+            if transport::cancelled(&e) {
+                anyhow::anyhow!("cancelled")
+            } else {
+                e
+            }
+        });
         self.complete(&id, &result);
         result.map(|_| Reply::Saved)
     }
@@ -312,6 +338,7 @@ impl Engine {
         id: &str,
         key: &str,
         file: &FileInfo,
+        progress: bool,
         tx: &mut SendStream,
         rx: &mut RecvStream,
     ) -> Result<PathBuf> {
@@ -333,14 +360,24 @@ impl Engine {
         }
         f.seek(std::io::SeekFrom::Start(done)).await?;
         self.progress(id, done, "receiving")?;
-        write(tx, &Reply::Ready { offset: done }).await?;
-        let mut buf = vec![0; CHUNK];
+        write(
+            tx,
+            &Reply::Ready {
+                offset: done,
+                progress,
+            },
+        )
+        .await?;
+        let mut buf = vec![0; if progress { RECEIPT_CHUNK } else { CHUNK }];
         while done < file.size {
-            let n = (file.size - done).min(CHUNK as u64) as usize;
+            let n = (file.size - done).min(buf.len() as u64) as usize;
             timeout(IDLE, rx.read_exact(&mut buf[..n])).await??;
-            self.progress(id, done, "receiving")?;
             f.write_all(&buf[..n]).await?;
             done += n as u64;
+            self.progress(id, done, "receiving")?;
+            if progress {
+                timeout(IDLE, write(tx, &Reply::Progress { done })).await??;
+            }
         }
         timeout(IDLE, rx.read_to_end(0)).await??;
         f.sync_all().await?;

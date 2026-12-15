@@ -20,6 +20,7 @@ const props = defineProps<{
 
 defineEmits<{
   reveal: []
+  save: []
   remove: []
   cancel: []
 }>()
@@ -111,14 +112,9 @@ const statusTone = computed(() => {
           </AppTooltip>
 
           <AppTooltip v-else-if="downloadUrl" :content="t('download')">
-            <a
-              class="icon-btn"
-              :download="name"
-              :href="downloadUrl"
-              :aria-label="t('download')"
-            >
+            <button type="button" class="icon-btn" :aria-label="t('download')" @click="$emit('save')">
               <Download />
-            </a>
+            </button>
           </AppTooltip>
 
           <AppTooltip v-if="canDelete" :content="t('deleteRecord')">

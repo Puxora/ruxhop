@@ -1,12 +1,14 @@
 import json
 from secrets import token_hex
 from types import SimpleNamespace
+
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
 import repository.directory as repo
+from config.settings import Settings, settings
 from main import app
 from service.accounts import provision
 from utils.security import now
@@ -121,3 +123,52 @@ def test_expiry_and_revoked_issuer(hub, monkeypatch):
     later = now() + 150
     monkeypatch.setattr("service.accounts.now", lambda: later)
     c.call("/v1/auth/redeem", 401, time=later, token=second, name="C", kind="web")
+
+
+def test_relay_modes_and_device_admission(hub, monkeypatch):
+    a, b = Client(hub), Client(hub)
+    url = "/internal/relay/authorize"
+
+    def allowed(key):
+        return hub.post(url, headers={"X-Iroh-Endpoint-Id": key}).content
+
+    monkeypatch.setattr(settings, "bundled_relay", False)
+    monkeypatch.setattr(settings, "relay_url", None)
+    assert a.login("A").relay is None
+    assert allowed(a.id) == b"false"
+    external = Settings(relay_url="https://example.org:9443")
+    monkeypatch.setattr(settings, "relay_url", external.relay_url)
+    assert a.call("/v1/device/list").relay == "https://example.org:9443/"
+    monkeypatch.setattr(settings, "bundled_relay", True)
+    assert a.call("/v1/device/list").relay == "same-origin"
+    assert allowed(a.id) == b"true"
+    assert allowed("invalid") == allowed(b.id) == b"false"
+    assert b.login("B", remember=False).relay == "same-origin"
+    assert allowed(b.id) == b"true"
+    a.call("/v1/device/remove", target=b.id)
+    assert allowed(b.id) == b"false"
+    b.login("B", remember=False)
+    future = now() + 100000
+    monkeypatch.setattr("service.relay.now", lambda: future)
+    assert allowed(b.id) == b"false"
+
+
+@pytest.mark.parametrize("value", [
+    "http://example.org", "https://user:pw@example.org", "https://example.org/other",
+    "https://example.org/?token=x", "https://example.org/#invalid",
+])
+def test_invalid_relay_setting(value):
+    with pytest.raises(ValueError):
+        Settings(relay_url=value)
+
+def test_native_phone_login_and_share_membership(hub):
+    desktop, phone, second = (Client(hub) for _ in range(3))
+    desktop.login("Desk")
+    phone.call("/v1/auth/login", username="test", password="example-test-password",
+               kind="phone", name="iPhone")
+    grant = desktop.call("/v1/grant/create")
+    second.call("/v1/auth/redeem", token=grant.token, name="iPad", kind="phone")
+    members = phone.call("/v1/device/list").members
+    assert {m["id"] for m in members if m["kind"] == "phone"} == {phone.id, second.id}
+    desktop.call("/v1/device/remove", target=phone.id)
+    phone.call("/v1/device/list", 403)

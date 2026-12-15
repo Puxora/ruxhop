@@ -5,6 +5,7 @@ import { i18n } from './i18n'
 import './style.css'
 if (isTauri()) {
   document.documentElement.classList.add('desktop-window')
+  document.documentElement.classList.toggle('mac-window', /Macintosh/i.test(navigator.userAgent))
 } else if (typeof window !== 'undefined' && window.visualViewport) {
   const vv = window.visualViewport
   const syncViewport = () => {

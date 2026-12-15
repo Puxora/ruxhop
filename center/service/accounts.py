@@ -1,7 +1,9 @@
 from secrets import token_hex
+
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 
+from config.settings import settings
 from constants.limits import (
     CLOCK_WINDOW,
     MAX_DEVICES,
@@ -9,12 +11,11 @@ from constants.limits import (
     QR_LIFETIME,
     TEMPORARY_LIFETIME,
 )
-from config.settings import settings
 from core.errors import Problem
 from model.tables import Account, Device, Grant
 from repository.directory import transaction
-from schema.requests import Login, Redeem, Member, Rename, Remove, Username
-from utils.security import now, verify, check_password, digest, hasher
+from schema.requests import Login, Member, Redeem, Remove, Rename, Username
+from utils.security import check_password, digest, hasher, now, verify
 
 ACTIONS = {
     "/v1/auth/login": Login,
@@ -96,6 +97,7 @@ def roster(store, me, at):
         "registration": me.registration,
         "expires": expiry,
         "temporary": bool(me.until),
+        "relay": settings.relay,
         "members": [
             {
                 "id": m.id,

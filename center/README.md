@@ -1,53 +1,120 @@
 # RuxHop 设备中心 0.2.0
 
-设备中心由一台独立的常在线主机运行。它提供网页登录、一次性授权、设备名单和撤销。A 关机时，C、D 仍可与中心同步，再通过 Iroh 相互传输。两端需要同时在线。中心不提供文件暂存。
+设备中心提供 Web、账号、一次性授权、设备名单和撤销。收发两端需要同时在线。中继转发加密数据，设备中心不暂存文件。首次部署或升级时请同步更新桌面端、设备中心和 Web。旧客户端可能继续连接公共中继，与私有端点无法互通。
 
-首次部署请使用同一版本的 RuxHop 客户端、网页和设备中心。服务读取 `RUXHOP_` 前缀的环境变量，请根据 `.env.example` 设置新配置。默认数据库独立创建，账号需重新初始化。
+## 选择部署方式
 
-## 用 Docker Compose 启动
+同一个发布包内有两个可独立运行的 Compose 文件，选择一个即可。使用 Docker Compose 2.24 或更高版本。两种方式都默认监听 `127.0.0.1:8096`，共用 `directory` 数据卷。配置示例见 `.env.example`。
 
-使用含有 `web/index.html` 的设备中心发布包即可。如果从 Git 仓库构建，先在项目根目录运行 `npm ci`、`npm run build`，再运行 `node scripts/center-web.mjs` 将本次构建复制到 `center/web`。构建 WebAssembly 的工具要求见项目根目录说明。
+| 选择 | 启动的服务 | 账号设备使用的中继 |
+| --- | --- | --- |
+| `compose.yaml` | 设备中心、独立的 Iroh 中继和 Nginx 网关 | 使用访问中心的同一 HTTPS 域名和端口。适合家庭服务器和手机跨网传输 |
+| `compose.no-relay.yaml` | 仅设备中心，包含 Web | 默认使用 Iroh 公共中继。可在 `.env` 设置 `RUXHOP_RELAY_URL=https://relay.example.com/` 指向另一台兼容的中继 |
 
-进入含有 `compose.yaml` 的目录。使用 Docker Compose 2.24 或更高版本。
+带中继版使用 [Iroh 官方镜像](https://docs.iroh.computer/iroh-services/relays/self-hosted)。网关将 `/relay`、`/ping` 和 `/generate_204` 交给独立中继，其余请求交给中心。中继在新连接建立时向中心核验设备公钥，只接纳仍有效的已登记设备。内部核验路径不对公网开放。已连设备的收发仍受客户端名单和授权期限约束。
+
+中心指定中继后，新版账号设备不使用公共查址或自动切回公共中继。桌面端之间仍可直连。公网中继故障时，依赖中继的网页无法收发。精简版的外部中继地址只接受 HTTPS 源地址，不能包含用户名、密码、额外路径或查询参数。外部中继的准入策略由其运营者控制。[公共中继有连接限速](https://docs.iroh.computer/relays/rate-limiting)。
+
+## 首次安装
+
+在服务器解压发布包，进入含有两份 YAML 的目录。包内已经有 `web/index.html`。如果从源码构建，先在项目根目录运行 `npm ci`、`npm run wasm`、`npm run build` 和 `node scripts/center-web.mjs`，再进入 `center` 目录。工具链要求见项目根目录说明。
+
+如需改端口或指定域名，首次安装时将 `.env.example` 复制为 `.env`。已有配置请保留。带中继版建议设置 `RUXHOP_PUBLIC_URL=https://files.example.com:8443/`，替换成用户实际访问的公网地址，包含非标准端口并保留末尾斜线。此配置用于 Iroh v3 的地址校验。留空可使用兼容握手，客户端仍连接同源中继。所有设备应使用同一个站点地址。
+
+### 方案一　带自建中继
 
 ```sh
-docker compose build
-docker compose run --rm center .venv/bin/python manage.py init admin
+docker compose build center
+docker compose run --rm --no-deps center .venv/bin/python manage.py init admin
 docker compose up -d
+docker compose ps
+curl --fail http://127.0.0.1:8096/health
+curl --fail http://127.0.0.1:8096/ping
+```
+
+### 方案二　不带自建中继
+
+```sh
+docker compose -f compose.no-relay.yaml build center
+docker compose -f compose.no-relay.yaml run --rm --no-deps center .venv/bin/python manage.py init admin
+docker compose -f compose.no-relay.yaml up -d
+docker compose -f compose.no-relay.yaml ps
 curl --fail http://127.0.0.1:8096/health
 ```
 
-创建时输入两遍密码，长度为 12 到 256 个字符。用户名可自选，仅允许英文字母、数字、点、短横线和下划线。请自行保存密码。没有默认密码和开放注册接口。再次执行 init 可创建隔离的其他账号。同名账号不会被覆盖。admin 也是普通的私有账号，服务器控制台持有建号和恢复权限。
+创建账号时输入两遍密码，长度为 12 到 256 个字符。用户名只允许英文字母、数字、点、短横线和下划线。没有默认密码或开放注册。再次执行 init 可创建其他独立账号。同名账号不会被覆盖。admin 也是普通的私有账号。已有账号升级或切换时跳过 init。
 
-默认仅在当前主机的 127.0.0.1:8096 监听。打开 [本机网页](http://127.0.0.1:8096/) 后点「登录设备中心」。如需从手机、其他电脑访问，请为容器前的反向代理绑定自己的 HTTPS 域名、受信证书和端口。整个站点根路径代理到该服务，包括网页、`/v1/` 和 `/health`，保留请求体和 Content-Length。不要将请求正文或授权码写入日志。代理与容器跨主机时请使用受保护的内部连接。使用独立域名，不要混放第三方脚本或不受信任的网页。
+## 保留数据切换两种部署
 
-以下示例供同一主机的 Nginx 使用，放在已有的 HTTPS server 块内。替换原站点前备份旧配置。
+先等传输结束，备份原数据卷和配置。使用同一目录和相同的 Compose 项目名。原来通过 `-p` 指定项目名的，以下命令也要沿用。不要使用 `down -v`，也不要同时启动两份配置。切换会短暂断开连接。
+
+从带中继版切换到精简版。在当前项目目录执行以下两条命令。
+
+```sh
+docker compose down
+docker compose -f compose.no-relay.yaml up -d --build
+```
+
+从精简版或旧版单容器部署切换到带中继版。先检查外层 HTTPS 代理支持 WebSocket。
+
+```sh
+docker compose -f compose.no-relay.yaml down
+docker compose up -d --build
+```
+
+## 外部 HTTPS 入口
+
+[本机网页](http://127.0.0.1:8096/) 仅供回环测试。手机和其他电脑使用受信任的 HTTPS 域名。把整个站点根路径转发到上述入口。保留 Host、请求正文、Content-Length 和 WebSocket 升级头。无需额外公开中继或数据库端口。外层反代如果位于其他主机或容器内，需要先安排能访问此入口的受保护网络。
+
+以下示例适用于同一主机上的 Nginx。在 `http` 块中定义一次变量。
+
+```nginx
+map $http_upgrade $ruxhop_connection {
+    default upgrade;
+    ''      close;
+}
+```
+
+把以下内容放在已有证书的 HTTPS `server` 块内。按实际的 `RUXHOP_PORT` 调整上游端口。
 
 ```nginx
 location / {
     proxy_pass http://127.0.0.1:8096;
+    proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $ruxhop_connection;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+    proxy_buffering off;
     proxy_cache off;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
 }
 ```
 
-不要将服务端源码、数据库或环境配置放进网站根目录。建议在反向代理上按真实客户端来源限制登录频率。应用内有单进程的来源限流，未配置受信代理时可能共用代理地址的配额。Windows 客户端使用与手机网页相同的 HTTPS 站点地址，仅填写源站和端口，无需路径。HTTP 仅供本机回环测试。
+使用独立域名。不要混放不受信任的脚本、服务端源码、数据库或环境配置。不要把请求正文和授权码写入日志。建议在外部代理上按真实客户端来源限制登录频率。应用内有单进程来源限流，共用代理地址的客户端可能共享配额。
+
+## 确认实际线路
+
+1. 从外网访问 `https://你的域名/health`。带中继版额外检查 `/ping` 返回 HTTP 200。两个检查只说明服务可达，仍需实际传文件验证升级握手、设备准入和数据通路。
+2. 新版桌面打开「互联网互传」，手机刷新 Web 或重新打开 PWA，双方登录同一中心。已有设备等下一次名单同步。手机保持前台，向手机发一个文件，桌面显示「自建加密中继」即可确认。原生设备之间显示直连也正常。
+3. 如果网页能打开但文件无法到达，检查 `docker compose logs --tail 60 gateway relay center`、证书、域名和端口是否一致。外层代理需要允许 `/relay` 的 WebSocket 升级，成功握手通常返回 HTTP 101。中继转发速度受两端链路、服务器上行、延迟和设备性能影响。
+4. 设备名单约每 15 秒同步一次。已连接设备的文件请求、取消和剪贴板分别走实时数据流。手机浏览器在锁屏或切到后台后可能暂停，回到前台时客户端会主动同步。
 
 ## 使用设备
 
 1. 首台电脑在首页或设置点「登录设备中心」，填写中心地址、账号、密码和设备名。跨网络收发或向网页传输时，电脑需要开启「互联网互传」。
 2. 后续设备可以直接用同一账号登录，也可以由任一常用设备点「授权新设备」。网页端用扫码按钮扫描，Windows 用「使用授权码登录」粘贴。核对站点后再确认登录。授权码等同一次登录资格，只给自己的设备，120 秒内限用一次。重新生成会使同一签发设备的旧码失效。
-3. 在自己控制的手机上勾选「记住这台设备」，可以管理其他设备，刷新后可恢复。浏览器使用 IndexedDB 保留密钥及名单，清除站点数据会丢失该身份。未勾选时仅有 1 小时收发权限，关页后要重新登录。临时邀请仍单独保留，访客只能与批准它的电脑互传。
+3. 在自己控制的手机上勾选「记住这台设备」，可以管理其他设备，刷新后可恢复。浏览器使用 IndexedDB 保留密钥及名单，清除站点数据会丢失该身份。未勾选时仅有 1 小时收发权限，关页后要重新登录。一次性授权码会把设备加入当前账号，只发给自己的可信设备。它可以看到同账号设备并参与互传。指定私有中继时不提供匿名访客邀请。仅使用本地设备组或默认公共中继时，可单独邀请访客，访客只能与批准它的电脑互传。
 4. 「…」可以改名或移除设备。退出账号会注销当前设备。Windows 会恢复之前的本地设备组和历史记录，原有组的权限仍然独立存在。丢失设备时要在所有使用过的设备组中移除它。
 
 ## 数据、备份与恢复
 
-默认数据库为 SQLite，文件为 `data/ruxhop.db`。数据卷 `directory` 挂载到 `/app/data`。升级前先停止写入并备份整个数据目录，保留卷。升级程序使用 `docker compose up -d --build`。将 `.env.example` 复制成 `.env` 可自定义配置。需要 PostgreSQL 时用 `postgresql+psycopg://` 格式配置 `RUXHOP_DATABASE_URL` 并创建独立数据库，生产环境按实际连接配置 TLS。切换数据库不会自动搬迁原数据。
+默认数据库为 SQLite，文件为 `data/ruxhop.db`。数据卷 `directory` 挂载到 `/app/data`。升级前先停止写入并备份整个数据目录，保留卷。带中继版升级使用 `docker compose up -d --build`。精简版升级使用 `docker compose -f compose.no-relay.yaml up -d --build`。将 `.env.example` 复制成 `.env` 可自定义配置。需要 PostgreSQL 时用 `postgresql+psycopg://` 格式配置 `RUXHOP_DATABASE_URL` 并创建独立数据库，生产环境按实际连接配置 TLS。切换数据库不会自动搬迁原数据。
 
-当没有可用设备或密码忘记时，通过服务器控制台运行以下命令。确认账号名后输入新密码，已有设备和未用授权码会全部撤销，之后逐台重新登录。
+当没有可用设备或密码忘记时，通过服务器控制台运行以下命令。精简版将命令开头改为 `docker compose -f compose.no-relay.yaml`。确认账号名后输入新密码，已有设备和未用授权码会全部撤销，之后逐台重新登录。
 
 ```sh
 docker compose exec center .venv/bin/python manage.py reset admin

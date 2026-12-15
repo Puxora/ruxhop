@@ -6,6 +6,7 @@ const PART_TTL_MS = 24 * 60 * 60 * 1000
 const QUOTA_HEADROOM = 4 * 1024 * 1024
 
 export interface CompletedReceive {
+  blob: Blob
   url: string
   cleanup: () => Promise<void>
   opfs: boolean
@@ -113,6 +114,7 @@ async function promoteCompletedOpfsFile(
   const url = URL.createObjectURL(file)
   onComplete({
     url,
+    blob: file,
     opfs: true,
     async cleanup() {
       URL.revokeObjectURL(url)
@@ -318,7 +320,8 @@ function openMemorySink(
       chunks.push(new Uint8Array(chunk))
     },
     async closeWriter() {
-      assembled = new Blob(chunks)
+      getBlob()
+      chunks.length = 0
     },
     async read(pos: number, length: number) {
       const slice = getBlob().slice(pos, pos + length)
@@ -329,6 +332,7 @@ function openMemorySink(
       chunks.length = 0
       onComplete({
         url,
+        blob: getBlob(),
         opfs: false,
         async cleanup() {
           URL.revokeObjectURL(url)

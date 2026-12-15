@@ -9,6 +9,7 @@ import {
   History,
   Monitor,
   Clipboard,
+  CloudOff,
   Ellipsis,
   Globe2,
   X,
@@ -35,8 +36,11 @@ import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
 import DesktopSetup from './components/DesktopSetup.vue'
 import { useChrome } from './chrome'
-import { useIncomingBatch } from './composables/useIncomingBatch'
+import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
+import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
+import ConnectionDetails from './components/ConnectionDetails.vue'
+import { linkLabel } from './utils/links'
 import { size } from './i18n'
 import { formatHistoryTime, groupByDate, type DateGroupKey } from './utils/format'
 
@@ -65,7 +69,7 @@ const {
   discard,
   openExternal,
   checkUpdate,
-} = useDesktop()
+} = useDesktop((job) => receipts.accept(job))
 
 const { t, locale, te } = useI18n()
 const { setSubpage, setHasUpdate } = useChrome()
@@ -88,6 +92,7 @@ const {
   start: startIncomingBatch,
   finishItem: finishIncomingBatchItem,
   clear: clearIncomingBatch,
+  reset: resetIncomingBatch,
 } = useIncomingBatch()
 const stageOutcome = ref<{
   mode: Exclude<StageMode, 'idle' | 'active'>
@@ -95,12 +100,12 @@ const stageOutcome = ref<{
   fileName?: string
   totalBytes?: number
   outcomeCount?: number
+  expectedCount?: number
   outcomeKind?: string
   errorCode?: string
   canReveal?: boolean
   canRetry?: boolean
 }>()
-let lastActiveJobId = ''
 let lastIncomingJobId = ''
 
 function closeSettings() {
@@ -164,9 +169,9 @@ watch(
 
 const devices = computed(() => {
   const list = [...(v.value?.devices ?? [])]
-  return list.sort((a, b) => Number(Boolean(b.route)) - Number(Boolean(a.route)))
+  return list.sort((a, b) => Number(b.online) - Number(a.online))
 })
-const onlineCount = computed(() => devices.value.filter((d) => Boolean(d.route)).length)
+const onlineCount = computed(() => devices.value.filter((d) => d.online).length)
 
 const droppedSizeLabel = computed(() => {
   const text = size(droppedSize.value)
@@ -308,7 +313,7 @@ watchEffect(() => {
 })
 
 onBeforeUnmount(() => {
-  clearIncomingBatch()
+  resetIncomingBatch()
   setSubpage(null)
   setHasUpdate(false)
 })
@@ -431,9 +436,9 @@ async function handleSendClipboardImage(_bytes: Uint8Array, dataUrl: string) {
 }
 
 async function handleCopyClipboard(id: string) {
-  if (await act('clipboardCopy', { id })) {
-    notify(t('copied'))
-  }
+  const ok = await act('clipboardCopy', { id })
+  if (ok) notify(t('copied'))
+  return ok
 }
 
 function handleSaveClipboard(id: string) {
@@ -474,7 +479,7 @@ function deviceIcon(kind: string) {
 
 function deviceMeta(d: Device) {
   if (d.guest || (!v.value?.center && d.kind === 'web')) return t('guest')
-  if (d.route) return t(d.route)
+  if (d.online) return d.link ? linkLabel(d.link, t) : t('detecting')
   if (d.last) return t('last', { date: fmt(d.last) })
   return t('offline')
 }
@@ -570,7 +575,7 @@ function close() {
 
 async function add() {
   if (v.value?.center) {
-    panel.value = 'add'
+    panel.value = v.value.center.relay && v.value.internet ? 'grant' : 'add'
     return
   }
   await inviteGuest()
@@ -634,153 +639,67 @@ const modalTitle = computed(() => {
   return ''
 })
 
-// Auto-open immersive receive stage when a new incoming job begins
-watch(
-  () => incomingJob.value?.id,
-  (id) => {
-    if (id && id !== lastIncomingJobId && incomingJob.value) {
-      const job = incomingJob.value
-      lastIncomingJobId = id
-      closeSettings()
-      close()
-      stagePeerId.value = job.peer
-      stageDirection.value = 'receive'
-      stageOutcome.value = undefined
-      startIncomingBatch(job.peer, job.name, job.batch)
-    }
-  },
-)
+// A receipt may arrive before the first progress snapshot for a small photo.
+function showIncoming(job: Job) {
+  closeSettings()
+  close()
+  stagePeerId.value = job.peer
+  stageDirection.value = 'receive'
+  stageOutcome.value = undefined
+}
 
-// Track completion of the job or batch shown on the active TransferStage
+function showBatchResult(result: IncomingBatchResult) {
+  stageOutcome.value = { mode: 'done', ...result, canReveal: true }
+}
+
+const receipts = incomingReceipts((job) => {
+  const successful = job.status === 'done'
+  const active = incomingJob.value
+  const visible = lastIncomingJobId !== job.id ||
+    (stageDirection.value === 'receive' && stagePeerId.value === job.peer)
+  const result = finishIncomingBatchItem(
+    { peerId: job.peer, fileName: job.name, size: job.size, batch: job.batch, jobId: job.id },
+    (summary) => {
+      if (stagePeerId.value === job.peer && stageDirection.value === 'receive') showBatchResult(summary)
+    },
+    successful,
+  )
+  if (!visible || (active && active.id !== job.id && !receipts.completed(active.id))) return
+  if (lastIncomingJobId !== job.id) showIncoming(job)
+  if (result) {
+    showBatchResult(result)
+  } else if (!successful || !job.batch || job.batch.count <= 1) {
+    stageOutcome.value = {
+      mode: successful ? 'done' : ['denied', 'cancelled'].includes(job.status) ? 'cancelled' : 'failed',
+      jobId: job.id,
+      fileName: job.name,
+      totalBytes: job.size,
+      errorCode: successful ? undefined : job.status,
+      canReveal: successful && canRevealJob(job),
+    }
+  }
+})
+
+watch(v, (view) => {
+  if (!view) return
+  receipts.sync(view.recent)
+  const job = incomingJob.value
+  if (job && job.id !== lastIncomingJobId && !receipts.completed(job.id)) {
+    lastIncomingJobId = job.id
+    showIncoming(job)
+    startIncomingBatch(job.peer, job.name, job.batch)
+  }
+})
+
 watch(
-  () => [stageActiveJob.value?.id, recentJobs.value[0]?.id, v.value?.batch?.running] as const,
-  ([activeId, , batchRunning], [, , prevBatchRunning]) => {
-    if (activeId) {
-      lastActiveJobId = activeId
+  () => [v.value?.batch?.id, v.value?.batch?.running, sending.value] as const,
+  ([id, running], [previous, wasRunning, wasSending]) => {
+    const b = v.value?.batch
+    if (!b || stageDirection.value !== 'send' || b.peer !== stagePeerId.value) return
+    if (running) {
       stageOutcome.value = undefined
-      return
-    }
-    if (!stagePeerId.value) return
-    if (
-      stageDirection.value === 'send' &&
-      batchRunning &&
-      v.value?.batch?.peer === stagePeerId.value
-    ) {
-      return
-    }
-    if (lastActiveJobId) {
-      const finished = recentJobs.value.find((j) => j.id === lastActiveJobId)
-      if (finished) {
-        lastActiveJobId = ''
-        const batch = v.value?.batch
-        const failedBatch = batch?.items.find((i) => i.status === 'failed')
-        if (finished.incoming && finished.batch && finished.batch.count > 1 && finished.status === 'done') {
-          const doneBatch = finishIncomingBatchItem(
-            {
-              peerId: finished.peer,
-              fileName: finished.name,
-              size: finished.size,
-              batch: finished.batch,
-              jobId: finished.id,
-            },
-            (res) => {
-              stageOutcome.value = {
-                mode: 'done',
-                jobId: res.jobId,
-                fileName: res.fileName,
-                totalBytes: res.totalBytes,
-                outcomeCount: res.outcomeCount,
-                outcomeKind: res.outcomeKind,
-                canReveal: true,
-              }
-            },
-          )
-          if (doneBatch) {
-            stageOutcome.value = {
-              mode: 'done',
-              jobId: doneBatch.jobId,
-              fileName: doneBatch.fileName,
-              totalBytes: doneBatch.totalBytes,
-              outcomeCount: doneBatch.outcomeCount,
-              outcomeKind: doneBatch.outcomeKind,
-              canReveal: canRevealJob(finished),
-            }
-          }
-          return
-        }
-        if (finished.incoming) clearIncomingBatch()
-        if (finished.status === 'done') {
-          const isSendMulti = !finished.incoming && batch && batch.peer === stagePeerId.value && batch.items.length > 1
-          const doneItems = isSendMulti ? batch.items.filter((i) => i.status === 'done').length : 1
-          stageOutcome.value = {
-            mode: 'done',
-            jobId: finished.id,
-            fileName: finished.name,
-            totalBytes: isSendMulti ? batch.totalBytes || finished.size : finished.size,
-            outcomeCount: isSendMulti ? doneItems : 1,
-            outcomeKind: isSendMulti ? batch.kind : undefined,
-            canReveal: canRevealJob(finished),
-          }
-        } else if (finished.status === 'cancelled' || finished.status === 'denied') {
-          stageOutcome.value = {
-            mode: 'cancelled',
-            jobId: finished.id,
-            fileName: finished.name,
-            errorCode: finished.status,
-            canRetry:
-              !finished.incoming &&
-              Boolean(batch && !batch.running && batch.items.some((i) => i.status === 'cancelled')),
-          }
-        } else {
-          stageOutcome.value = {
-            mode: 'failed',
-            jobId: finished.id,
-            fileName: finished.name,
-            errorCode: failedBatch?.error || 'failed',
-            canRetry:
-              !finished.incoming &&
-              Boolean(batch && !batch.running && batch.items.some((i) => i.status === 'failed')),
-          }
-        }
-        return
-      }
-    }
-    if (
-      prevBatchRunning &&
-      !batchRunning &&
-      v.value?.batch &&
-      v.value.batch.peer === stagePeerId.value &&
-      !stageOutcome.value
-    ) {
-      const b = v.value.batch
-      const items = b.items
-      const failed = items.find((i) => i.status === 'failed')
-      const cancelled = items.find((i) => i.status === 'cancelled' || i.status === 'denied')
-      const doneItems = items.filter((i) => i.status === 'done')
-      const lastDone = doneItems[doneItems.length - 1]
-      if (failed) {
-        stageOutcome.value = {
-          mode: 'failed',
-          fileName: failed.name,
-          errorCode: failed.error || 'failed',
-          canRetry: true,
-        }
-      } else if (cancelled) {
-        stageOutcome.value = {
-          mode: 'cancelled',
-          fileName: cancelled.name,
-          errorCode: cancelled.status,
-          canRetry: cancelled.status !== 'denied',
-        }
-      } else if (lastDone) {
-        stageOutcome.value = {
-          mode: 'done',
-          fileName: lastDone.name,
-          totalBytes: b.totalBytes,
-          outcomeCount: doneItems.length,
-          outcomeKind: b.kind,
-        }
-      }
+    } else if (id !== previous || wasRunning || wasSending) {
+      stageOutcome.value = sendOutcome(b)
     }
   },
 )
@@ -950,7 +869,7 @@ watch(
     :peer-name="stageDevice.name"
     :peer-kind="stageDevice.kind"
     :peer-meta="deviceMeta(stageDevice)"
-    :peer-online="Boolean(stageDevice.route)"
+    :peer-online="stageDevice.online"
     :mode="stageMode"
     :incoming="stageDirection === 'receive'"
     :phase="
@@ -977,6 +896,7 @@ watch(
     :item-index="stageBatchMeta.index"
     :item-count="stageBatchMeta.count"
     :outcome-count="stageOutcome?.outcomeCount"
+    :expected-count="stageOutcome?.expectedCount"
     :outcome-kind="stageOutcome?.outcomeKind"
     :error-code="stageOutcome?.errorCode"
     :can-reveal="stageOutcome?.canReveal"
@@ -1067,11 +987,17 @@ watch(
         <button
           v-else-if="v.center.disconnected || v.center.expires <= clock"
           type="button"
-          class="banner is-danger"
+          class="banner is-notice"
+          :class="{ 'is-expired': v.center.expires <= clock }"
           @click="refresh"
         >
-          <span class="info">{{ t(v.center.expires <= clock ? 'leaseExpired' : 'cached') }}</span>
-          <RefreshCw />
+          <span class="notice-icon" aria-hidden="true">
+            <CloudOff />
+          </span>
+          <span class="info banner-text">
+            {{ t(v.center.expires <= clock ? 'leaseExpired' : 'cached') }}
+          </span>
+          <span class="notice-action">{{ t('retry') }}</span>
         </button>
 
         <div v-if="dropped.length" class="banner is-brand">
@@ -1091,24 +1017,24 @@ watch(
           </AppTooltip>
         </div>
 
-        <div v-if="!devices.length" class="empty-state">
-          <Artwork />
-          <h2>{{ t('empty') }}</h2>
-          <p v-if="!v.center">{{ t('emptyHint') }}</p>
-          <button v-if="host" type="button" class="btn btn-primary" @click="add">
-            <Plus />{{ t('invite') }}
-          </button>
-        </div>
-
-        <div v-else class="device-list">
+        <div class="device-list">
+          <DeviceIdChip
+            :key="v.id"
+            :id="v.id"
+            :local-name="v.me"
+            @copied="notify(t('copied'))"
+            @failed="notify(t('copyFailed'))"
+          >
+            <Monitor />
+          </DeviceIdChip>
           <div
             v-for="d in devices"
             :key="d.id"
             class="device-row"
-            :class="{ 'is-offline': !d.route }"
+            :class="{ 'is-offline': !d.online }"
           >
             <button type="button" class="device-main" @click="openStage(d)">
-              <span class="device-avatar" :class="{ 'is-online': Boolean(d.route) }">
+              <span class="device-avatar" :class="{ 'is-online': d.online }">
                 <component :is="deviceIcon(d.kind)" />
               </span>
               <span class="info">
@@ -1131,6 +1057,15 @@ watch(
             </AppTooltip>
           </div>
         </div>
+
+        <div v-if="!devices.length" class="empty-state">
+          <Artwork />
+          <h2>{{ t('empty') }}</h2>
+          <p v-if="!v.center">{{ t('emptyHint') }}</p>
+          <button v-if="host" type="button" class="btn btn-primary" @click="add">
+            <Plus />{{ t('invite') }}
+          </button>
+        </div>
       </div>
 
       <div v-else-if="page === 'clipboard'" class="content-wrap">
@@ -1140,7 +1075,7 @@ watch(
           can-save
           @send-text="handleSendClipboardText"
           @send-image="handleSendClipboardImage"
-          @copy-item="handleCopyClipboard"
+          :copy-item="handleCopyClipboard"
           @save-item="handleSaveClipboard"
           @remove-item="handleRemoveClipboard"
           @error="problem"
@@ -1238,7 +1173,7 @@ watch(
     </template>
 
     <template v-else-if="panel === 'internet'">
-      <p class="modal-copy">{{ t('networkInfo') }}</p>
+      <p class="modal-copy">{{ t(v?.center?.relay ? 'privateNetworkInfo' : 'networkInfo') }}</p>
     </template>
 
     <template v-else-if="panel === 'add'">
@@ -1247,7 +1182,7 @@ watch(
           {{ t('authorize') }}
         </button>
         <button
-          v-if="v?.internet"
+          v-if="v?.internet && !v.center?.relay"
           type="button"
           class="btn btn-secondary btn-block"
           @click="inviteGuest"
@@ -1255,7 +1190,7 @@ watch(
           {{ t('inviteGuest') }}
         </button>
         <button
-          v-else
+          v-else-if="!v?.internet"
           type="button"
           class="btn btn-secondary btn-block"
           @click="panel = 'internet'"
@@ -1311,7 +1246,8 @@ watch(
 
     <template v-else-if="selected && panel === 'edit'">
       <div class="stack">
-        <DeviceIdChip :id="selected.id" @copied="notify(t('copied'))" />
+        <DeviceIdChip :id="selected.id" @copied="notify(t('copied'))" @failed="notify(t('copyFailed'))" />
+        <ConnectionDetails :link="devices.find(d => d.id === selected?.id)?.link" :idle="t('noLink')" />
         <template v-if="selected.kind !== 'web' || (v?.center && !selected.guest)">
           <label class="field-label">
             {{ t(v?.center ? 'rename' : 'alias') }}

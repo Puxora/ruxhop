@@ -11,6 +11,8 @@ export interface Device {
   kind: string
   auto: boolean
   route: string | null
+  online: boolean
+  link?: import('./utils/links').LinkInfo | null
   last?: number
 }
 
@@ -104,7 +106,7 @@ export interface UpdateInfo {
 
 export type UpdateState = 'idle' | 'checking' | 'latest' | 'available' | 'error'
 
-export function useDesktop() {
+export function useDesktop(receive: (job: Job) => void) {
   const { t, locale, te } = useI18n()
   const view = ref<View>()
   const message = ref('')
@@ -128,6 +130,8 @@ export function useDesktop() {
   let timer = 0
   let notice = 0
   let updateTimer = 0
+  let offIncoming: UnlistenFn | undefined
+  let refreshTimer = 0
   let offReady: UnlistenFn | undefined
   let offHover: UnlistenFn | undefined
   let stamp = 0
@@ -291,6 +295,14 @@ export function useDesktop() {
   }
 
   onMounted(async () => {
+    offIncoming = await listen<Job | null>('transfer-incoming', ({ payload }) => {
+      if (payload) receive(payload)
+      if (refreshTimer) return
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = 0
+        void act('view')
+      }, 30)
+    }).catch(() => undefined)
     await act('view')
     void labels()
     void pullDropInfo('context')
@@ -320,6 +332,8 @@ export function useDesktop() {
     clearTimeout(timer)
     clearTimeout(notice)
     clearTimeout(updateTimer)
+    clearTimeout(refreshTimer)
+    offIncoming?.()
     offReady?.()
     offHover?.()
   })

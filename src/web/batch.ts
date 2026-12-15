@@ -157,7 +157,7 @@ export function useBatch(onRecord?: (record: BatchRecord) => void) {
           files[index] = undefined
           onRecord?.({ name: file.name, size: file.size, status: 'done' })
         } catch (e) {
-          if (stopped) {
+          if (stopped || e === 'cancelled') {
             item.status = 'cancelled'
             onRecord?.({ name: file.name, size: file.size, status: 'cancelled' })
           } else if (e === 'denied') {

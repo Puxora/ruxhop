@@ -7,16 +7,19 @@ import { formatMiddleEllipsis } from '../utils/format'
 
 const props = defineProps<{
   id: string
+  localName?: string
 }>()
 
 const emit = defineEmits<{
   copied: []
+  failed: []
 }>()
 
 const { t } = useI18n()
 const copied = ref(false)
 let resetTimer = 0
 
+const local = computed(() => props.localName !== undefined)
 const shortId = computed(() => formatMiddleEllipsis(props.id, 8, 8))
 
 async function copyId() {
@@ -29,7 +32,8 @@ async function copyId() {
       copied.value = false
     }, 1800)
   } catch {
-    // Ignore clipboard rejection
+    copied.value = false
+    emit('failed')
   }
 }
 
@@ -39,19 +43,31 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="id-row">
-    <div class="id-row-meta">
-      <span class="id-row-label">{{ t('deviceId') }}</span>
-      <AppTooltip :content="id" break-all>
-        <span class="id-row-value">{{ shortId }}</span>
-      </AppTooltip>
+  <div :class="local ? 'device-row local-device' : 'id-row'">
+    <div :class="local ? 'device-main' : 'id-contents'">
+      <span v-if="local" class="device-avatar" aria-hidden="true"><slot /></span>
+      <div :class="local ? 'info' : 'id-row-meta'">
+        <span v-if="local" class="local-heading">
+          <AppTooltip :content="localName" only-when-truncated>
+            <bdi class="info-title">{{ localName }}</bdi>
+          </AppTooltip>
+          <span class="pill is-active">{{ t('thisDevice') }}</span>
+        </span>
+        <span v-else class="id-row-label">{{ t('deviceId') }}</span>
+        <AppTooltip :content="id" break-all>
+          <span class="id-row-value" dir="ltr" tabindex="0">
+            <span class="sr-only">{{ id }}</span>
+            <span aria-hidden="true">{{ shortId }}</span>
+          </span>
+        </AppTooltip>
+      </div>
     </div>
 
     <AppTooltip :content="t(copied ? 'copied' : 'copyId')">
       <button
         type="button"
-        class="icon-btn id-copy-btn"
-        :class="{ 'is-copied': copied }"
+        class="icon-btn"
+        :class="{ 'id-copy-btn': !local, 'is-copied': copied }"
         :aria-label="t('copyId')"
         @click="copyId"
       >
@@ -60,3 +76,27 @@ onBeforeUnmount(() => {
     </AppTooltip>
   </div>
 </template>
+
+<style scoped>
+.id-contents { display: contents; }
+.local-heading {
+  --label-gap: 6px;
+  display: flex;
+  align-items: center;
+  gap: var(--label-gap);
+  min-width: 0;
+}
+.local-device .device-avatar {
+  color: var(--brand-text);
+  background: var(--brand-soft);
+}
+.local-device .id-row-value { color: var(--muted); }
+.local-device .is-copied { color: var(--success); }
+@media (pointer: coarse) {
+  .local-device .icon-btn {
+    --copy-target: 44px;
+    width: var(--copy-target);
+    height: var(--copy-target);
+  }
+}
+</style>

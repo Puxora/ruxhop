@@ -9,6 +9,7 @@ import {
   Ellipsis,
   Monitor,
   Clipboard,
+  CloudOff,
   Laptop,
   Smartphone,
   RefreshCw,
@@ -21,7 +22,7 @@ import Scanner from './Scanner.vue'
 import AccountPanel from './AccountPanel.vue'
 import CenterLogin from './CenterLogin.vue'
 import AppTooltip from './components/AppTooltip.vue'
-import ClipboardPanel, { type ClipboardDisplayItem } from './components/ClipboardPanel.vue'
+import ClipboardPanel from './components/ClipboardPanel.vue'
 import DeviceIdChip from './components/DeviceIdChip.vue'
 import ModalSheet from './components/ModalSheet.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
@@ -29,8 +30,11 @@ import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
 import { useChrome } from './chrome'
+import { sendOutcome } from './utils/sendOutcome'
 import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDirectory, type Member } from './web/directory'
+import { useWebClipboard } from './web/clipboard'
+import { useWebRecords } from './web/records'
 import { GRANT_PREFIX, type BatchInfo, type Credentials } from './account'
 import { useBatch, type BatchRecord } from './web/batch'
 import {
@@ -42,25 +46,12 @@ import {
 } from './web/storage'
 import { getBrowserDeviceName } from './deviceName'
 import { preferences } from './preferences'
+import ConnectionDetails from './components/ConnectionDetails.vue'
+import { useWebLinks } from './composables/useWebLinks'
+import { linkLabel } from './utils/links'
 import { size } from './i18n'
-import { formatHistoryTime, groupByDate, type DateGroupKey } from './utils/format'
+import { formatHistoryTime, type DateGroupKey } from './utils/format'
 import type { Guest } from './wasm/ruxhop_web'
-
-interface SessionRecord {
-  id: string
-  name: string
-  size: number
-  status: string
-  incoming: boolean
-  time: number
-  url?: string
-  cleanup?: () => Promise<void>
-}
-
-interface WebClipboardItem extends ClipboardDisplayItem {
-  hash?: string
-  blob?: Blob
-}
 
 interface IncomingOffer {
   name: string
@@ -86,6 +77,7 @@ interface StageOutcome {
   fileName?: string
   totalBytes?: number
   outcomeCount?: number
+  expectedCount?: number
   outcomeKind?: string
   errorCode?: string
   downloadUrl?: string
@@ -110,10 +102,10 @@ const guest = shallowRef<Guest>()
 const message = ref('')
 const code = ref('')
 const owner = ref('')
+const ownerPeerId = ref('')
 const remaining = ref(60)
 const input = ref<HTMLInputElement>()
 const scanning = ref(false)
-const records = ref<SessionRecord[]>([])
 const offer = ref<IncomingOffer>()
 const receiving = ref<ActiveReceive>()
 const signing = ref(false)
@@ -123,9 +115,6 @@ const alias = ref('')
 const target = ref('')
 const grantText = ref('')
 const page = ref<'home' | 'clipboard' | 'history'>('home')
-const clipboardItems = ref<WebClipboardItem[]>([])
-const clipboardUnread = ref(0)
-const clipboardSending = ref(false)
 
 // Immersive Transfer Stage state
 const stageOpen = ref(false)
@@ -138,11 +127,10 @@ const {
   start: startIncomingBatch,
   finishItem: finishIncomingBatchItem,
   clear: clearIncomingBatch,
+  reset: resetIncomingBatch,
 } = useIncomingBatch()
 const stageOutcome = ref<StageOutcome>()
 const webDragOver = ref(false)
-
-let recordSeq = 0
 
 const dateGroupLabels: Record<DateGroupKey, string> = {
   today: 'dateToday',
@@ -155,16 +143,29 @@ function toggleAutoReceive() {
   localStorage.setItem(preferences.autoReceive, String(autoReceive.value))
 }
 
-function pushRecord(entry: Omit<SessionRecord, 'id' | 'time'>) {
-  records.value.unshift({
-    ...entry,
-    id: `${Date.now()}-${++recordSeq}`,
-    time: Math.floor(Date.now() / 1000),
-  })
-  if (records.value.length > 100) {
-    const removed = records.value.pop()
-    if (removed?.cleanup) void removed.cleanup()
-    else if (removed?.url) URL.revokeObjectURL(removed.url)
+const {
+  records,
+  receivedDownloads,
+  groupedRecords,
+  saveRecord,
+  canSaveTogether,
+  push: pushRecord,
+  remove: removeRecord,
+  clear: clearRecordList,
+} = useWebRecords()
+
+const saveAll = computed(() => stageOutcome.value?.outcomeKind === 'image' &&
+  canSaveTogether(stageOutcome.value.downloadUrl, stageOutcome.value.outcomeCount))
+
+async function saveReceived(url?: string, all = false) {
+  try {
+    if (await saveRecord(url, all) === 'individual') {
+      leaveStage()
+      page.value = 'history'
+      showMessage(t('saveIndividually'))
+    }
+  } catch {
+    error('save')
   }
 }
 
@@ -180,8 +181,6 @@ function recordBatchItem(item: BatchRecord) {
 const { batch, send, stop, clear, progress, total, phase: sendPhase, touchProgress } =
   useBatch(recordBatchItem)
 const busy = computed(() => !!batch.value?.running)
-const receivedDownloads = computed(() => records.value.filter((r) => Boolean(r.url)))
-const groupedRecords = computed(() => groupByDate(records.value))
 
 const {
   directory,
@@ -190,30 +189,72 @@ const {
   peers,
   restoring,
   expired,
+  resumedAt,
   login,
   sync,
+  reconnect,
   remove,
   rename,
   logout,
   grant,
 } = useDirectory(handle, reset, error)
 
-const connected = computed(() => Boolean((directory.value && me.value) || guest.value))
+const {
+  items: clipboardItems,
+  unread: clipboardUnread,
+  sending: clipboardSending,
+  syncing: clipboardSyncing,
+  push: pushWebClipboard,
+  clear: clearWebClipboard,
+  remove: removeWebClipboard,
+  copy: copyWebClipboard,
+  save: saveWebClipboard,
+  sendText: handleSendWebClipboardText,
+  sendImage: handleSendWebClipboardImage,
+  pull: pullWebClipboard,
+} = useWebClipboard({
+  getEndpoint: () => guest.value || endpoint.value,
+  getTargets: (pull = false) => {
+    if (directory.value && !directory.value.disconnected) {
+      const onlinePeers = peers.value.filter((p) => p.online)
+      return onlinePeers.filter((p) => !pull || p.kind !== 'web').map((p) => p.id)
+    }
+    return !pull && guest.value && ownerPeerId.value ? [ownerPeerId.value] : []
+  },
+  getMyName: () => me.value?.name || name.value,
+  isOnClipboardPage: () => page.value === 'clipboard',
+  isBusy: () => busy.value || Boolean(receiving.value || offer.value),
+  reconnect,
+  t,
+  notify: showMessage,
+  onError: error,
+})
+
+const localDevice = computed(() =>
+  me.value ?? (guest.value ? { id: guest.value.id, name: name.value.trim() } : undefined),
+)
+const connected = computed(() => Boolean(localDevice.value))
 
 const sortedPeers = computed(() => {
   const list = [...peers.value]
   return list.sort((a, b) => Number(b.online) - Number(a.online))
 })
 
+const links = useWebLinks(() => guest.value || endpoint.value,
+  () => guest.value ? [ownerPeerId.value] : peers.value.map(p => p.id))
+const stageLink = computed(() => links.value[stagePeerId.value || ownerPeerId.value])
 const stagePeerOnline = computed(() => {
+  if (stageLink.value) return true
   if (guest.value) return true
   if (directory.value?.disconnected) return false
   return Boolean(peers.value.find((p) => p.id === stagePeerId.value)?.online)
 })
 
 const stagePeerMeta = computed(() => {
+  if (stageLink.value) return linkLabel(stageLink.value, t)
   if (guest.value) return t('until', { n: remaining.value })
   if (directory.value?.disconnected) return t('unknownPresence')
+  if (receiving.value || busy.value) return t('detecting')
   return t(stagePeerOnline.value ? 'online' : 'offline')
 })
 
@@ -277,6 +318,24 @@ const stageBatchMeta = computed(() => {
     totalBytes,
   }
 })
+
+const stagePhase = computed(() =>
+  stageDirection.value === 'receive'
+    ? receiving.value?.phase || (incomingBatch.value?.waitingNext ? 'receiving' : undefined)
+    : sendPhase.value,
+)
+const stageFileName = computed(() =>
+  stageDirection.value === 'receive'
+    ? receiving.value?.name ||
+      (incomingBatch.value?.waitingNext ? incomingBatch.value.lastFileName : undefined) ||
+      stageOutcome.value?.fileName
+    : activeSendItem.value?.name || stageOutcome.value?.fileName,
+)
+const stageTotalBytes = computed(() =>
+  stageDirection.value === 'receive'
+    ? receiving.value?.size || stageOutcome.value?.totalBytes
+    : total.value || stageOutcome.value?.totalBytes,
+)
 
 const stageMode = computed<StageMode>(() => {
   if (stageDirection.value === 'receive' && (receiving.value || incomingBatch.value?.waitingNext)) {
@@ -347,128 +406,25 @@ watchEffect(() => {
 function switchPage(key: string) {
   if (key === 'home' || key === 'clipboard' || key === 'history') {
     page.value = key
-    if (key === 'clipboard') clipboardUnread.value = 0
-  }
-}
-
-function pushWebClipboard(entry: WebClipboardItem) {
-  const prevIdx = entry.hash ? clipboardItems.value.findIndex((i) => i.hash === entry.hash) : -1
-  if (prevIdx !== -1) {
-    const [removed] = clipboardItems.value.splice(prevIdx, 1)
-    if (removed?.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(removed.imageUrl)
-  }
-  clipboardItems.value.unshift(entry)
-  let images = 0
-  const kept: WebClipboardItem[] = []
-  for (const item of clipboardItems.value) {
-    if (item.kind === 'image/png') {
-      images += 1
-      if (images > 10) {
-        if (item.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(item.imageUrl)
-        continue
-      }
-    }
-    if (kept.length < 30) {
-      kept.push(item)
-    } else if (item.imageUrl?.startsWith('blob:')) {
-      URL.revokeObjectURL(item.imageUrl)
+    if (key === 'clipboard') {
+      clipboardUnread.value = 0
+      void pullWebClipboard({ allowHeal: true })
     }
   }
-  clipboardItems.value = kept
-  if (entry.incoming && page.value !== 'clipboard') {
-    clipboardUnread.value += 1
+}
+
+watch(
+  () => peers.value.filter((p) => p.online && p.kind !== 'web').map((p) => p.id).join(','),
+  (ids) => {
+    if (connected.value && ids) void pullWebClipboard({ allowHeal: false })
+  },
+)
+
+watch(resumedAt, (ts) => {
+  if (ts > 0 && connected.value) {
+    void pullWebClipboard({ manual: true, allowHeal: true })
   }
-}
-
-function clearWebClipboard() {
-  for (const item of clipboardItems.value) {
-    if (item.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(item.imageUrl)
-  }
-  clipboardItems.value = []
-  clipboardUnread.value = 0
-}
-
-function removeWebClipboard(id: string) {
-  const idx = clipboardItems.value.findIndex((i) => i.id === id)
-  if (idx === -1) return
-  const [removed] = clipboardItems.value.splice(idx, 1)
-  if (removed?.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(removed.imageUrl)
-}
-
-async function copyWebClipboard(id: string) {
-  const item = clipboardItems.value.find((i) => i.id === id)
-  if (!item) return
-  try {
-    if (item.kind === 'text/plain' && item.text) {
-      await navigator.clipboard.writeText(item.text)
-      showMessage(t('copied'))
-      return
-    }
-    if (item.kind === 'image/png' && item.blob && typeof ClipboardItem !== 'undefined') {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': item.blob })])
-      showMessage(t('copied'))
-      return
-    }
-    saveWebClipboard(id)
-  } catch {
-    if (item.kind === 'image/png') saveWebClipboard(id)
-    else error('failed')
-  }
-}
-
-function saveWebClipboard(id: string) {
-  const item = clipboardItems.value.find((i) => i.id === id)
-  if (!item?.imageUrl) return
-  const a = document.createElement('a')
-  a.href = item.imageUrl
-  a.download = `Clipboard-${item.time}.png`
-  a.click()
-}
-
-async function broadcastWebClipboard(kind: 'text/plain' | 'image/png', bytes: Uint8Array, text?: string, dataUrl?: string) {
-  const ep = guest.value || endpoint.value
-  const sender = ep as
-    | (Guest & { send_clipboard?: (peer: string, kind: string, data: Uint8Array) => Promise<void> })
-    | undefined
-  const id = `${Date.now()}-${++recordSeq}`
-  const time = Math.floor(Date.now() / 1000)
-  const blob = kind === 'image/png' ? new Blob([bytes.slice()], { type: 'image/png' }) : undefined
-  const imageUrl = blob ? URL.createObjectURL(blob) : dataUrl
-  pushWebClipboard({
-    id,
-    peerName: me.value?.name || name.value,
-    incoming: false,
-    kind,
-    text,
-    imageUrl,
-    blob,
-    size: bytes.byteLength,
-    time,
-  })
-  const targets = directory.value
-    ? peers.value.filter((p) => p.online && !directory.value?.disconnected).map((p) => p.id)
-    : []
-  if (!sender?.send_clipboard || !targets.length) {
-    showMessage(t('clipboardNoOnline'))
-    return
-  }
-  clipboardSending.value = true
-  try {
-    await Promise.allSettled(targets.map((peerId) => sender.send_clipboard!(peerId, kind, bytes)))
-    showMessage(t('clipboardSent'))
-  } finally {
-    clipboardSending.value = false
-  }
-}
-
-function handleSendWebClipboardText(text: string) {
-  const bytes = new TextEncoder().encode(text)
-  void broadcastWebClipboard('text/plain', bytes, text)
-}
-
-function handleSendWebClipboardImage(bytes: Uint8Array, dataUrl: string) {
-  void broadcastWebClipboard('image/png', bytes, undefined, dataUrl)
-}
+})
 
 const fmt = (secs: number) =>
   new Date(secs * 1000).toLocaleString(locale.value, {
@@ -596,26 +552,14 @@ function showMessage(text: string) {
   notice = window.setTimeout(() => (message.value = ''), 3600)
 }
 
-function removeRecord(id: string) {
-  const idx = records.value.findIndex((r) => r.id === id)
-  if (idx === -1) return
-  const [removed] = records.value.splice(idx, 1)
-  if (removed?.cleanup) void removed.cleanup()
-  else if (removed?.url) URL.revokeObjectURL(removed.url)
-}
-
 function clearRecords() {
-  for (const r of records.value) {
-    if (r.cleanup) void r.cleanup()
-    else if (r.url) URL.revokeObjectURL(r.url)
-  }
-  records.value = []
+  clearRecordList()
   panel.value = ''
 }
 
 function reset() {
   void answer(false)
-  clearIncomingBatch()
+  resetIncomingBatch()
   receiving.value = undefined
   stageOpen.value = false
   stageOutcome.value = undefined
@@ -661,31 +605,24 @@ async function acceptIntoSink(incoming: IncomingOffer): Promise<ReceiveSink | fa
         status: 'done',
         incoming: true,
         url: completed.url,
+        blob: completed.blob,
+        group: incoming.batch && JSON.stringify([incoming.peerId, incoming.batch.id]),
+        index: incoming.batch?.index,
         cleanup: completed.cleanup,
       })
-      if (stageOpen.value && stageDirection.value === 'receive') {
-        if (incoming.batch && incoming.batch.count > 1) {
-          const doneBatch = finishIncomingBatchItem(
-            {
-              peerId: incoming.peerId,
-              fileName: incoming.name,
-              size: incoming.size,
-              batch: incoming.batch,
-              downloadUrl: completed.url,
-            },
-            (res) => {
-              stageOutcome.value = { mode: 'done', ...res }
-            },
-          )
-          if (doneBatch) stageOutcome.value = { mode: 'done', ...doneBatch }
-        } else {
-          clearIncomingBatch()
-          stageOutcome.value = {
-            mode: 'done',
-            fileName: incoming.name,
-            totalBytes: incoming.size,
-            downloadUrl: completed.url,
-          }
+      const visible = () => stageOpen.value && stageDirection.value === 'receive' &&
+        stagePeerId.value === incoming.peerId
+      const result = finishIncomingBatchItem(
+        { ...incoming, fileName: incoming.name, downloadUrl: completed.url },
+        (summary) => {
+          if (visible()) stageOutcome.value = { mode: 'done', ...summary }
+        },
+      )
+      if (!visible()) return
+      if (result) stageOutcome.value = { mode: 'done', ...result }
+      else if (!incoming.batch || incoming.batch.count <= 1) {
+        stageOutcome.value = {
+          mode: 'done', fileName: incoming.name, totalBytes: incoming.size, downloadUrl: completed.url,
         }
       }
     })
@@ -734,7 +671,7 @@ function handle(raw: string, bytes?: Uint8Array) {
           : undefined
       const imageUrl = blob ? URL.createObjectURL(blob) : undefined
       pushWebClipboard({
-        id: e.id || `${Date.now()}-${++recordSeq}`,
+        id: e.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         peerName: senderName,
         incoming: true,
         kind,
@@ -759,6 +696,7 @@ function handle(raw: string, bytes?: Uint8Array) {
       break
     case 'paired':
       owner.value = e.owner.name
+      ownerPeerId.value = e.owner.id || ''
       break
     case 'progress':
       touchProgress(e.done, e.phase, e.size)
@@ -821,11 +759,11 @@ function handle(raw: string, bytes?: Uint8Array) {
           incoming: true,
         })
         if (stageOpen.value && stageDirection.value === 'receive') {
-          stageOutcome.value = {
-            mode: status,
-            fileName: receiving.value.name,
-            errorCode: status,
-          }
+          const saved = finishIncomingBatchItem(
+            { ...receiving.value, fileName: receiving.value.name }, () => {}, false,
+          )
+          stageOutcome.value = saved ? { mode: 'done', ...saved } :
+            { mode: status, fileName: receiving.value.name, errorCode: status }
         }
       }
       receiving.value = undefined
@@ -866,6 +804,7 @@ function disconnect() {
   guest.value = undefined
   code.value = ''
   owner.value = ''
+  ownerPeerId.value = ''
 }
 
 async function join() {
@@ -909,32 +848,8 @@ async function runSend(ep: Guest, peerId: string, files?: File[]) {
   }
   const b = batch.value
   if (!b) return
-  const failed = b.items.find((i) => i.status === 'failed')
-  const cancelled = b.items.find((i) => i.status === 'cancelled' || i.status === 'denied')
-  const doneItems = b.items.filter((i) => i.status === 'done')
-  const lastDone = doneItems[doneItems.length - 1]
-  if (failed) {
-    stageOutcome.value = {
-      mode: 'failed',
-      fileName: failed.name,
-      errorCode: failed.error || 'failed',
-      canRetry: true,
-    }
-  } else if (cancelled) {
-    stageOutcome.value = {
-      mode: 'cancelled',
-      fileName: cancelled.name,
-      errorCode: cancelled.status,
-      canRetry: cancelled.status !== 'denied',
-    }
-  } else if (lastDone) {
-    stageOutcome.value = {
-      mode: 'done',
-      fileName: lastDone.name,
-      totalBytes: b.totalBytes,
-      outcomeCount: doneItems.length,
-      outcomeKind: b.kind,
-    }
+  if (stageDirection.value === 'send' && stagePeerId.value === peerId) {
+    stageOutcome.value = sendOutcome(b)
   }
 }
 
@@ -1025,24 +940,10 @@ onUnmounted(() => {
       :peer-online="stagePeerOnline"
       :mode="stageMode"
       :incoming="stageDirection === 'receive'"
-      :phase="
-        stageDirection === 'receive'
-          ? receiving?.phase || (incomingBatch?.waitingNext ? 'receiving' : undefined)
-          : sendPhase
-      "
-      :file-name="
-        stageDirection === 'receive'
-          ? receiving?.name ||
-            (incomingBatch?.waitingNext ? incomingBatch.lastFileName : undefined) ||
-            stageOutcome?.fileName
-          : activeSendItem?.name || stageOutcome?.fileName
-      "
+      :phase="stagePhase"
+      :file-name="stageFileName"
       :done-bytes="stageDirection === 'receive' ? receiving?.done : progress"
-      :total-bytes="
-        stageDirection === 'receive'
-          ? receiving?.size || stageOutcome?.totalBytes
-          : total || stageOutcome?.totalBytes
-      "
+      :total-bytes="stageTotalBytes"
       :batch-id="stageBatchMeta.id"
       :batch-kind="stageBatchMeta.kind"
       :batch-done-bytes="stageBatchMeta.doneBytes"
@@ -1050,9 +951,12 @@ onUnmounted(() => {
       :item-index="stageBatchMeta.index"
       :item-count="stageBatchMeta.count"
       :outcome-count="stageOutcome?.outcomeCount"
+      :expected-count="stageOutcome?.expectedCount"
       :outcome-kind="stageOutcome?.outcomeKind"
       :error-code="stageOutcome?.errorCode"
       :download-url="stageOutcome?.downloadUrl"
+      :save-all="saveAll"
+      @save="saveReceived(stageOutcome?.downloadUrl, saveAll)"
       :can-retry="stageOutcome?.canRetry"
       :drag-active="webDragOver"
       @back="leaveStage"
@@ -1063,7 +967,7 @@ onUnmounted(() => {
     />
   </div>
 
-  <template v-else-if="connected">
+  <template v-else-if="localDevice">
     <TabBar
       :model-value="page"
       :tabs="tabItems"
@@ -1094,12 +998,30 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-else-if="page === 'clipboard' && clipboardItems.length" class="page-toolbar">
+    <div v-else-if="page === 'clipboard'" class="page-toolbar">
       <span class="page-toolbar-title">
-        {{ t('clipboardCount', { n: clipboardItems.length }) }}
+        <template v-if="clipboardItems.length">
+          {{ t('clipboardCount', { n: clipboardItems.length }) }}
+        </template>
       </span>
       <div class="page-toolbar-actions">
-        <button type="button" class="toolbar-text-btn is-danger" @click="clearWebClipboard">
+        <AppTooltip :content="t('refresh')">
+          <button
+            type="button"
+            class="icon-btn"
+            :disabled="clipboardSyncing"
+            :aria-label="t('refresh')"
+            @click="pullWebClipboard({ manual: true, allowHeal: true })"
+          >
+            <RefreshCw :class="{ 'is-spinning': clipboardSyncing }" />
+          </button>
+        </AppTooltip>
+        <button
+          v-if="clipboardItems.length"
+          type="button"
+          class="toolbar-text-btn is-danger"
+          @click="clearWebClipboard"
+        >
           <Trash2 />
           <span>{{ t('clear') }}</span>
         </button>
@@ -1128,32 +1050,34 @@ onUnmounted(() => {
           <button
             v-if="!restoring && (directory.disconnected || expired)"
             type="button"
-            class="banner is-danger"
+            class="banner is-notice"
+            :class="{ 'is-expired': expired }"
             @click="sync"
           >
-            <span class="info">{{ t(expired ? 'leaseExpired' : 'cached') }}</span>
-            <RefreshCw />
+            <span class="notice-icon" aria-hidden="true">
+              <CloudOff />
+            </span>
+            <span class="info banner-text">{{ t(expired ? 'leaseExpired' : 'cached') }}</span>
+            <span class="notice-action">{{ t('retry') }}</span>
           </button>
+        </template>
 
-          <div v-if="!sortedPeers.length" class="empty-state">
-            <Artwork />
-            <h2>{{ t('empty') }}</h2>
-            <button
-              v-if="!directory.temporary"
-              type="button"
-              class="btn btn-primary"
-              @click="panel = 'grant'"
-            >
-              <Plus />{{ t('authorize') }}
-            </button>
-          </div>
-
-          <div v-else class="device-list">
+        <div class="device-list">
+          <DeviceIdChip
+            :key="localDevice.id"
+            :id="localDevice.id"
+            :local-name="localDevice.name"
+            @copied="showMessage(t('copied'))"
+            @failed="showMessage(t('copyFailed'))"
+          >
+            <Globe2 />
+          </DeviceIdChip>
+          <template v-if="directory && me">
             <div
               v-for="d in sortedPeers"
               :key="d.id"
               class="device-row"
-              :class="{ 'is-offline': !d.online || directory.disconnected }"
+              :class="{ 'is-offline': !links[d.id] && (!d.online || directory.disconnected) }"
             >
               <button
                 type="button"
@@ -1162,7 +1086,7 @@ onUnmounted(() => {
               >
                 <span
                   class="device-avatar"
-                  :class="{ 'is-online': d.online && !directory.disconnected }"
+                  :class="{ 'is-online': Boolean(links[d.id]) || (d.online && !directory.disconnected) }"
                 >
                   <component :is="peerIcon(d.kind)" />
                 </span>
@@ -1171,7 +1095,8 @@ onUnmounted(() => {
                     <span class="info-title">{{ d.name }}</span>
                   </AppTooltip>
                   <span class="info-sub">{{
-                    t(directory.disconnected ? 'unknownPresence' : d.online ? 'online' : 'offline')
+                    links[d.id] ? linkLabel(links[d.id], t) :
+                      t(directory.disconnected ? 'unknownPresence' : d.online ? 'online' : 'offline')
                   }}</span>
                 </span>
               </button>
@@ -1193,38 +1118,46 @@ onUnmounted(() => {
                 </button>
               </AppTooltip>
             </div>
-          </div>
-        </template>
-
-        <template v-else-if="guest">
-          <div class="device-list">
-            <div class="device-row">
+          </template>
+          <div v-else-if="guest" class="device-row">
+            <button
+              type="button"
+              class="device-main"
+              @click="openStageForPeer('', owner, 'desktop')"
+            >
+              <span class="device-avatar is-online">
+                <Monitor />
+              </span>
+              <span class="info">
+                <span class="info-title">{{ owner }}</span>
+                <span class="info-sub">{{ t('until', { n: remaining }) }}</span>
+              </span>
+            </button>
+            <AppTooltip :content="t('disconnect')">
               <button
                 type="button"
-                class="device-main"
-                @click="openStageForPeer('', owner, 'desktop')"
+                class="icon-btn is-danger"
+                :aria-label="t('disconnect')"
+                @click="disconnect"
               >
-                <span class="device-avatar is-online">
-                  <Monitor />
-                </span>
-                <span class="info">
-                  <span class="info-title">{{ owner }}</span>
-                  <span class="info-sub">{{ t('until', { n: remaining }) }}</span>
-                </span>
+                <X />
               </button>
-              <AppTooltip :content="t('disconnect')">
-                <button
-                  type="button"
-                  class="icon-btn is-danger"
-                  :aria-label="t('disconnect')"
-                  @click="disconnect"
-                >
-                  <X />
-                </button>
-              </AppTooltip>
-            </div>
+            </AppTooltip>
           </div>
-        </template>
+        </div>
+
+        <div v-if="directory && me && !sortedPeers.length" class="empty-state">
+          <Artwork />
+          <h2>{{ t('empty') }}</h2>
+          <button
+            v-if="!directory.temporary"
+            type="button"
+            class="btn btn-primary"
+            @click="panel = 'grant'"
+          >
+            <Plus />{{ t('authorize') }}
+          </button>
+        </div>
 
         <template v-if="receivedDownloads.length">
           <div class="section-bar">
@@ -1239,6 +1172,7 @@ onUnmounted(() => {
               :time-label="fmt(rec.time)"
               :status="rec.status"
               :download-url="rec.url"
+              @save="saveReceived(rec.url)"
               incoming
               can-delete
               @remove="removeRecord(rec.id)"
@@ -1254,7 +1188,7 @@ onUnmounted(() => {
           can-save
           @send-text="handleSendWebClipboardText"
           @send-image="handleSendWebClipboardImage"
-          @copy-item="copyWebClipboard"
+          :copy-item="copyWebClipboard"
           @save-item="saveWebClipboard"
           @remove-item="removeWebClipboard"
           @error="error"
@@ -1301,6 +1235,7 @@ onUnmounted(() => {
                 :status="rec.status"
                 :incoming="rec.incoming"
                 :download-url="rec.url"
+                @save="saveReceived(rec.url)"
                 can-delete
                 @remove="removeRecord(rec.id)"
               />
@@ -1457,7 +1392,8 @@ onUnmounted(() => {
 
     <template v-else-if="selected && panel === 'edit'">
       <div class="stack">
-        <DeviceIdChip :id="selected.id" @copied="showMessage(t('copied'))" />
+        <DeviceIdChip :id="selected.id" @copied="showMessage(t('copied'))" @failed="showMessage(t('copyFailed'))" />
+        <ConnectionDetails :link="links[selected.id]" :idle="t('noLink')" />
         <label class="field-label">
           {{ t('rename') }}
           <input v-model="alias" class="text-input" maxlength="30" />

@@ -42,12 +42,14 @@ const props = defineProps<{
   itemIndex?: number
   itemCount?: number
   outcomeCount?: number
+  expectedCount?: number
   outcomeKind?: string
   errorCode?: string
   allowFolder?: boolean
   canReveal?: boolean
   canRetry?: boolean
   downloadUrl?: string
+  saveAll?: boolean
   dragActive?: boolean
 }>()
 
@@ -58,6 +60,7 @@ const emit = defineEmits<{
   cancel: []
   retry: []
   reveal: []
+  save: []
   reset: []
 }>()
 
@@ -214,6 +217,11 @@ const showTelemetryFooter = computed(() =>
 )
 
 const outcomeMessage = computed(() => {
+  if (props.expectedCount && props.outcomeCount && props.outcomeCount < props.expectedCount) {
+    return t(props.incoming ? 'partialReceive' : 'batchResult', {
+      ok: props.outcomeCount, n: props.expectedCount,
+    })
+  }
   if (props.mode === 'done') {
     if ((props.outcomeCount || 1) > 1) {
       const total = props.totalBytes ? formatSize(props.totalBytes) : ''
@@ -574,14 +582,14 @@ function handleConfirmStop() {
               <FolderOpen />{{ t('reveal') }}
             </button>
 
-            <a
+            <button
               v-else-if="mode === 'done' && downloadUrl"
+              type="button"
               class="btn btn-soft"
-              :download="fileName"
-              :href="downloadUrl"
+              @click="emit('save')"
             >
-              <Download />{{ t('download') }}
-            </a>
+              <Download />{{ t(saveAll ? 'saveAll' : 'download') }}
+            </button>
 
             <button
               v-if="(mode === 'failed' || mode === 'cancelled') && canRetry"

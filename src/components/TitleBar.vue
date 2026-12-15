@@ -20,6 +20,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const desktop = isTauri()
+const nativeControls = document.documentElement.classList.contains('mac-window')
 
 const showSettingsBtn = computed(() => !props.subpage?.hideSettings)
 
@@ -93,7 +94,7 @@ async function handleWindowAction(event: MouseEvent, action: 'minimize' | 'close
       </AppTooltip>
 
       <div
-        v-if="desktop"
+        v-if="desktop && !nativeControls"
         class="win-controls"
         :class="{ 'has-pointer': pointerOnControls }"
         @pointermove="pointerOnControls = true"

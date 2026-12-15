@@ -115,7 +115,7 @@ pub struct State {
     pub cancelled: HashSet<String>,
     pub receiving: HashSet<String>,
     pub guests: HashMap<String, (Member, u64)>,
-    pub active: HashMap<String, (&'static str, u64)>,
+    pub active: HashMap<String, u64>,
     pub invite: Option<Invite>,
     pub joining: Option<String>,
     pub error: Option<String>,
@@ -134,8 +134,8 @@ impl State {
         }
         self.disk.group.as_ref()?.member(id)
     }
-    pub fn online(&mut self, peer: &str, route: &'static str) {
-        self.active.insert(peer.into(), (route, now()));
+    pub fn online(&mut self, peer: &str) {
+        self.active.insert(peer.into(), now());
         self.disk.last.insert(peer.to_owned(), now());
     }
     pub fn trusted(&self, me: &str, peer: &str) -> bool {
@@ -168,13 +168,30 @@ impl Engine {
                 if m.id == me {
                     continue;
                 }
-                let route = s
-                    .active
-                    .get(&m.id)
-                    .filter(|(_, at)| now().saturating_sub(*at) < 42)
-                    .map(|(r, _)| *r);
+                let online = s.authorized()
+                    && (s
+                        .active
+                        .get(&m.id)
+                        .is_some_and(|at| now().saturating_sub(*at) < 42)
+                        || s.jobs.values().any(|job| {
+                            job.peer == m.id
+                                && matches!(
+                                    job.status.as_str(),
+                                    "sending" | "receiving" | "verifying"
+                                )
+                        }));
+                let link = if online {
+                    self.conns.lock().ok().and_then(|map| {
+                        map.get(&m.id)
+                            .filter(|c| c.close_reason().is_none())
+                            .map(|c| c.snapshot())
+                    })
+                } else {
+                    None
+                };
+                let route = link.as_ref().and_then(|p| p.route);
                 devices.push(json!({"id":m.id,"kind":m.kind,"name":s.display(m),"guest":s.guests.contains_key(&m.id),
-                    "auto":s.auto_receive(&m.id),"last":center.and_then(|c| c.entry(&m.id)).map(|e|e.last).or_else(||s.disk.last.get(&m.id).copied()),"route":route}));
+                    "auto":s.auto_receive(&m.id),"last":center.and_then(|c| c.entry(&m.id)).map(|e|e.last).or_else(||s.disk.last.get(&m.id).copied()),"online":online,"route":route,"link":link}));
             }
         }
         let invite = s.invite.as_ref().filter(|i| i.until > now()).map(|i| {
@@ -185,7 +202,7 @@ impl Engine {
         let mut jobs: Vec<_> = s.jobs.values().collect();
         jobs.sort_by_key(|j| std::cmp::Reverse(j.time));
         json!({"id":me,"me":s.member(&me).map(|m|&m.name),"owner":group.map(|g|&g.owner),"revoked":revoked,
-            "center":center.map(|c|json!({"url":c.url,"account":c.account,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
+            "center":center.map(|c|json!({"url":c.url,"account":c.account,"relay":c.relay,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
             "internet":self.internet,"autoAll":s.disk.auto_all,"devices":devices,"invite":invite,"joining":s.joining,
             "requests":s.pending.values().map(|p|&p.details).collect::<Vec<_>>(),
             "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox,
@@ -205,7 +222,7 @@ impl Engine {
             members: vec![me],
             signature: String::new(),
         };
-        g.sign(self.ep.secret_key())?;
+        g.sign(self.ep().secret_key())?;
         s.disk.edit(&self.dir, |d| {
             d.group = Some(g);
             Ok(())
@@ -214,6 +231,12 @@ impl Engine {
     pub fn invite(&self) -> Result<()> {
         let mut s = self.lock();
         ensure!(s.can_invite(&self.id()), "owner");
+        // Anonymous tickets use public discovery. A pinned relay requires an
+        // enrolled endpoint, so private accounts use device grants instead.
+        ensure!(
+            s.disk.center.as_ref().is_none_or(|c| c.relay.is_none()),
+            "denied"
+        );
         ensure!(
             !s.pending.values().any(|p| p.details["type"] == "join"),
             "busy"
@@ -241,6 +264,8 @@ impl Engine {
         ensure!(s.can_invite(&self.id()), "owner");
         if s.guests.remove(peer).is_some() {
             s.active.remove(peer);
+            drop(s);
+            self.drop_conn(peer);
             return Ok(());
         }
         ensure!(s.disk.center.is_none(), "owner");
@@ -250,9 +275,11 @@ impl Engine {
             g.members.retain(|m| m.id != peer);
             d.auto.remove(peer);
             d.alias.remove(peer);
-            g.sign(self.ep.secret_key())
+            g.sign(self.ep().secret_key())
         })?;
         s.active.remove(peer);
+        drop(s);
+        self.drop_conn(peer);
         self.wake.notify_one();
         Ok(())
     }
@@ -357,11 +384,14 @@ impl Engine {
                     j.done = j.size;
                     "done"
                 }
-                Err(_) if stopped => "cancelled",
+                Err(e) if stopped || ruxhop_wire::transport::cancelled(e) => "cancelled",
                 Err(e) if e.to_string() == "denied" => "denied",
                 Err(_) => "failed",
             }
             .into();
+            if j.incoming && self.incoming_tx.receiver_count() > 0 {
+                let _ = self.incoming_tx.send(json!(&j));
+            }
             s.disk.recent.insert(0, j);
             s.disk.recent.truncate(80);
             if s.disk.save(&self.dir).is_err() {

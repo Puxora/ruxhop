@@ -8,6 +8,10 @@ use iroh::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::BTreeSet, net::SocketAddr};
 
+pub mod filename;
+pub mod routes;
+pub mod transport;
+
 pub const ALPN: &[u8] = b"ruxhop/v1";
 pub const MAX_HEADER: usize = 64 * 1024;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024 * 1024;
@@ -140,10 +144,7 @@ pub struct BatchInfo {
 }
 impl BatchInfo {
     pub fn check(&self) -> Result<()> {
-        ensure!(
-            !self.id.is_empty() && self.id.len() <= 64,
-            "invalid"
-        );
+        ensure!(!self.id.is_empty() && self.id.len() <= 64, "invalid");
         ensure!(
             self.count >= 1 && self.count <= 500 && self.index >= 1 && self.index <= self.count,
             "limit"
@@ -168,32 +169,7 @@ pub struct FileInfo {
 }
 impl FileInfo {
     pub fn check(&self) -> Result<()> {
-        let n = &self.name;
-        ensure!(
-            n.len() <= 190
-                && !n.trim().is_empty()
-                && !n.starts_with('.')
-                && !n.ends_with(['.', ' '])
-                && !n.chars().any(|c| c.is_control()
-                    || r#"\/:*?"<>|"#.contains(c)
-                    || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')),
-            "filename"
-        );
-        let base = n
-            .split('.')
-            .next()
-            .unwrap_or("")
-            .trim_end()
-            .to_ascii_uppercase();
-        ensure!(
-            !matches!(
-                base.as_str(),
-                "NUL" | "AUX" | "PRN" | "CON" | "CONIN$" | "CONOUT$"
-            ) && !(base.chars().count() == 4
-                && (base.starts_with("COM") || base.starts_with("LPT"))
-                && base.ends_with(|c: char| c.is_ascii_digit() || "¹²³".contains(c))),
-            "filename"
-        );
+        ensure!(filename::portable_name(&self.name) == self.name, "filename");
         ensure!(
             self.size <= MAX_FILE
                 && self.hash.len() == 64
@@ -220,10 +196,7 @@ pub struct ClipboardInfo {
 }
 impl ClipboardInfo {
     pub fn check(&self) -> Result<()> {
-        ensure!(
-            !self.id.is_empty() && self.id.len() <= 64,
-            "invalid"
-        );
+        ensure!(!self.id.is_empty() && self.id.len() <= 64, "invalid");
         let max = match self.kind.as_str() {
             "text/plain" => MAX_CLIPBOARD_TEXT,
             "image/png" => MAX_CLIPBOARD_IMAGE,
@@ -242,22 +215,61 @@ impl ClipboardInfo {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
-    Join { nonce: String, member: Member },
-    Sync { group: Option<Group> },
-    Offer { file: FileInfo },
-    Clipboard { item: ClipboardInfo },
-    ClipboardOffer { item: ClipboardInfo },
-    ClipboardFetch { id: String },
+    Join {
+        nonce: String,
+        member: Member,
+    },
+    Sync {
+        group: Option<Group>,
+    },
+    Offer {
+        file: FileInfo,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preferred_name: Option<String>,
+        #[serde(default)]
+        progress: bool,
+    },
+    Clipboard {
+        item: ClipboardInfo,
+    },
+    ClipboardOffer {
+        item: ClipboardInfo,
+    },
+    ClipboardFetch {
+        id: String,
+    },
+    ClipboardPull {
+        #[serde(default)]
+        since: u64,
+        #[serde(default)]
+        known_hashes: Vec<String>,
+    },
 }
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
-    Group { group: Group },
-    Guest { owner: Member },
+    Group {
+        group: Group,
+    },
+    Guest {
+        owner: Member,
+    },
     Pong,
     Denied,
-    Ready { offset: u64 },
-    ClipboardData { size: u64 },
+    Ready {
+        offset: u64,
+        #[serde(default)]
+        progress: bool,
+    },
+    Progress {
+        done: u64,
+    },
+    ClipboardData {
+        size: u64,
+    },
+    ClipboardBatch {
+        items: Vec<ClipboardInfo>,
+    },
     Saved,
 }
 pub fn match_code(c: &Connection) -> Result<String> {
@@ -292,7 +304,7 @@ mod tests {
             "CON.log",
             "a:b",
             "foo\\bar",
-            ".hidden",
+            "..hidden",
             "file.",
             "COM1",
             "nul .jpg",

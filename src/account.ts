@@ -1,4 +1,5 @@
 export interface Center {
+  relay?: string | null
   url: string
   account: string
   disconnected?: boolean

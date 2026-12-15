@@ -1,148 +1,138 @@
 import { ref } from 'vue'
 import type { BatchInfo } from '../account'
+import type { Job } from '../desktop'
 
-export interface IncomingBatchState {
-  id: string
+interface SavedItem {
   peerId: string
-  count: number
-  index: number
-  totalBytes: number
-  doneBytes: number
-  kind?: 'image' | 'file'
-  completedCount: number
-  lastFileName: string
-  lastJobId?: string
-  lastDownloadUrl?: string
-  waitingNext: boolean
+  fileName: string
+  size: number
+  batch?: BatchInfo
+  jobId?: string
+  downloadUrl?: string
 }
 
 export interface IncomingBatchResult {
   fileName: string
   totalBytes: number
   outcomeCount: number
+  expectedCount: number
   outcomeKind?: 'image' | 'file'
   jobId?: string
   downloadUrl?: string
 }
 
+interface IncomingBatchState extends BatchInfo {
+  peerId: string
+  doneBytes: number
+  lastFileName: string
+  waitingNext: boolean
+}
+
+interface Pending {
+  saved: Map<number, SavedItem>
+  ended: boolean
+}
+
+// The active stage is only a view. A retry, switching peers, or a long pause
+// between two offers must not reset the count of already saved files.
 export function useIncomingBatch(graceMs = 4500) {
   const state = ref<IncomingBatchState>()
+  const batches = new Map<string, Pending>()
   let timer = 0
 
-  function clearTimer() {
-    if (timer) {
-      window.clearTimeout(timer)
-      timer = 0
-    }
-  }
-
   function clear() {
-    clearTimer()
+    if (timer) window.clearTimeout(timer)
+    timer = 0
     state.value = undefined
   }
 
+  function reset() {
+    clear()
+    batches.clear()
+  }
+
+  function ledger(peerId: string, info: BatchInfo) {
+    const key = JSON.stringify([peerId, info.id])
+    const group = batches.get(key) ?? { saved: new Map<number, SavedItem>(), ended: false }
+    batches.delete(key)
+    batches.set(key, group)
+    if (batches.size > 32) batches.delete(batches.keys().next().value!)
+    return group
+  }
+
   function start(peerId: string, fileName: string, batch?: BatchInfo) {
-    if (!batch || batch.count <= 1) {
-      clear()
-      return
-    }
-    clearTimer()
-    const prev = state.value
-    if (prev && prev.id === batch.id) {
-      state.value = {
-        ...prev,
-        index: batch.index,
-        totalBytes: Math.max(prev.totalBytes, batch.totalBytes),
-        doneBytes: Math.max(prev.doneBytes, batch.offsetBytes),
-        lastFileName: fileName,
-        waitingNext: false,
-      }
-      return
-    }
+    clear()
+    if (!batch || batch.count <= 1) return
     state.value = {
-      id: batch.id,
-      peerId,
-      count: batch.count,
-      index: batch.index,
-      totalBytes: batch.totalBytes,
-      doneBytes: batch.offsetBytes,
-      kind: batch.kind,
-      completedCount: 0,
-      lastFileName: fileName,
-      waitingNext: false,
+      ...batch, peerId, doneBytes: batch.offsetBytes,
+      lastFileName: fileName, waitingNext: false,
     }
   }
 
   function finishItem(
-    params: {
-      peerId: string
-      fileName: string
-      size: number
-      batch?: BatchInfo
-      jobId?: string
-      downloadUrl?: string
-    },
+    item: SavedItem,
     onTimeoutFinalize: (result: IncomingBatchResult) => void,
+    succeeded = true,
   ): IncomingBatchResult | null {
-    const info = params.batch
-    if (!info || info.count <= 1) {
-      clear()
-      return null
-    }
-    const prev = state.value
-    const completedCount = (prev && prev.id === info.id ? prev.completedCount : 0) + 1
-    const totalBytes = Math.max(
-      prev && prev.id === info.id ? prev.totalBytes : 0,
-      info.totalBytes,
-      info.offsetBytes + params.size,
-    )
-    const doneBytes = Math.min(totalBytes, info.offsetBytes + params.size)
-    if (info.index < info.count) {
-      state.value = {
-        id: info.id,
-        peerId: params.peerId,
-        count: info.count,
-        index: info.index,
-        totalBytes,
-        doneBytes,
-        kind: info.kind,
-        completedCount,
-        lastFileName: params.fileName,
-        lastJobId: params.jobId,
-        lastDownloadUrl: params.downloadUrl,
-        waitingNext: true,
-      }
-      clearTimer()
-      timer = window.setTimeout(() => {
-        const cur = state.value
-        if (!cur || !cur.waitingNext) return
-        clear()
-        onTimeoutFinalize({
-          fileName: cur.lastFileName,
-          totalBytes: cur.doneBytes,
-          outcomeCount: cur.completedCount,
-          outcomeKind: cur.kind,
-          jobId: cur.lastJobId,
-          downloadUrl: cur.lastDownloadUrl,
-        })
-      }, graceMs)
-      return null
-    }
+    const info = item.batch
     clear()
-    return {
-      fileName: params.fileName,
-      totalBytes,
-      outcomeCount: completedCount,
-      outcomeKind: info.kind,
-      jobId: params.jobId,
-      downloadUrl: params.downloadUrl,
+    if (!info || info.count <= 1) return null
+
+    const group = ledger(item.peerId, info)
+    if (succeeded) group.saved.set(info.index, item)
+    if (info.index === info.count) group.ended = true
+    if (!group.saved.size) return null
+
+    const summary = (): IncomingBatchResult => {
+      const saved = [...group.saved.values()]
+      const last = saved[saved.length - 1]
+      return {
+        fileName: last.fileName,
+        jobId: last.jobId,
+        downloadUrl: last.downloadUrl,
+        totalBytes: saved.reduce((n, entry) => n + entry.size, 0),
+        outcomeCount: saved.length,
+        expectedCount: info.count,
+        outcomeKind: info.kind,
+      }
     }
+
+    if (group.ended || !succeeded || group.saved.size === info.count) return summary()
+    state.value = {
+      ...info,
+      peerId: item.peerId,
+      doneBytes: Math.min(info.totalBytes, info.offsetBytes + item.size),
+      lastFileName: item.fileName,
+      waitingNext: true,
+    }
+    timer = window.setTimeout(() => {
+      if (state.value?.peerId !== item.peerId || state.value.id !== info.id) return
+      clear()
+      onTimeoutFinalize(summary())
+    }, graceMs)
+    return null
   }
 
+  return { state, start, finishItem, clear, reset }
+}
+
+// Tauri can deliver the same job through an event and a view snapshot. Consume
+// all unseen completions oldest first, including jobs never observed in flight.
+export function incomingReceipts(onReceipt: (job: Job) => void) {
+  const seen = new Set<string>()
+  let initialized = false
+  function accept(job: Job, notify = true) {
+    if (!job.incoming || seen.has(job.id)) return
+    seen.add(job.id)
+    if (seen.size > 1024) seen.delete(seen.values().next().value!)
+    if (notify) onReceipt(job)
+  }
   return {
-    state,
-    start,
-    finishItem,
-    clear,
+    accept,
+    completed: (id: string) => seen.has(id),
+    sync(recent: Job[]) {
+      for (let i = recent.length - 1; i >= 0; i--) accept(recent[i], initialized)
+      initialized = true
+    },
   }
 }

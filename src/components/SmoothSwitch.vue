@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { moveSegment } from '../utils/segmentKeys'
 import { computed } from 'vue'
 
 export interface SwitchOption<T extends string = string> {
@@ -24,7 +25,7 @@ const activeIndex = computed(() => {
 
 <template>
   <div
-    class="smooth-switch"
+    class="smooth-switch" @keydown="moveSegment"
     role="radiogroup"
     :aria-label="label"
     :style="{
@@ -35,7 +36,7 @@ const activeIndex = computed(() => {
     <span class="smooth-thumb" aria-hidden="true" />
     <button
       v-for="opt in options"
-      :key="opt.value"
+      :key="opt.value" :tabindex="opt.value === modelValue ? 0 : -1"
       type="button"
       role="radio"
       class="smooth-option"

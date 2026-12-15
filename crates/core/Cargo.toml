@@ -22,9 +22,10 @@ tempfile = "3"
 zeroize = "1"
 ruxhop-wire = { path = "../wire" }
 
-[dev-dependencies]
-iroh = {workspace = true, features = ["test-utils"]}
-
-[target.'cfg(not(target_os = "ios"))'.dependencies]
+base64 = "0.22"
+futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features=["rustls-no-provider"] }
 rustls = { version="0.23", default-features=false, features=["ring"] }
+
+[dev-dependencies]
+iroh = {workspace = true, features = ["test-utils"]}

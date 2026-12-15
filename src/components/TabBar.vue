@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { moveSegment } from '../utils/segmentKeys'
 import { computed, type Component } from 'vue'
 
 export interface TabItem {
@@ -25,7 +26,7 @@ const activeIndex = computed(() => {
 </script>
 
 <template>
-  <nav class="tab-bar" :aria-label="label">
+  <nav class="tab-bar" @keydown="moveSegment" :aria-label="label">
     <div
       class="tab-segment"
       :style="{
@@ -36,7 +37,7 @@ const activeIndex = computed(() => {
       <span class="tab-thumb" aria-hidden="true" />
       <button
         v-for="tab in tabs"
-        :key="tab.key"
+        :key="tab.key" :tabindex="tab.key === modelValue ? 0 : -1"
         type="button"
         class="tab-btn"
         :class="{ 'is-active': modelValue === tab.key }"

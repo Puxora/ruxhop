@@ -6,14 +6,15 @@ import AVFoundation
 
 struct InviteCard: View {
     let invite: Invite
+    var account = false
     @Environment(\.dismiss) var dismiss
     var body: some View {
         VStack(spacing: 18) {
-            Text(t("invite")).font(.title2.bold())
+            Text(t(account ? "grantTitle" : "invite")).font(.title2.bold())
             if let image = code {
                 Image(uiImage:image).interpolation(.none).resizable().scaledToFit().frame(maxWidth:300)
             }
-            Text(t("newinvite")).font(.callout)
+            Text(t(account ? "grantHint" : "newinvite")).font(.callout)
             Button(t("copy")) {
                 UIPasteboard.general.setItems([["public.utf8-plain-text":invite.ticket]],
                                              options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
@@ -32,15 +33,17 @@ struct InviteCard: View {
 }
 
 struct ScannerScreen: View {
+    var account = false
+    private var prefix: String { account ? "ruxhop:login:1:" : "ruxhop:1:" }
     let result: (String?) -> Void
     @Environment(\.dismiss) var dismiss
     @State private var ready = false
     var body: some View {
         NavigationStack {
             Group {
-                if ready { Scanner(result:result) }
+                if ready { Scanner(prefix:prefix, result:result) }
                 else { ProgressView() }
-            }.navigationTitle(t("scan")).navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle(t(account ? "scanAccount" : "scan")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button(t("cancel")){dismiss()} }
         }.task {
             let allowed = await AVCaptureDevice.requestAccess(for:.video)
@@ -52,8 +55,9 @@ struct ScannerScreen: View {
 }
 
 private struct Scanner: UIViewControllerRepresentable {
+    var prefix: String
     var result:(String?) -> Void
-    func makeCoordinator()->Coordinator { Coordinator(result) }
+    func makeCoordinator()->Coordinator { Coordinator(prefix,result) }
     func makeUIViewController(context:Context)->DataScannerViewController {
         let scanner = DataScannerViewController(recognizedDataTypes:[.barcode(symbologies:[.qr])],
             recognizesMultipleItems:false, isHighlightingEnabled:true)
@@ -69,11 +73,12 @@ private struct Scanner: UIViewControllerRepresentable {
     }
     @MainActor final class Coordinator:NSObject,DataScannerViewControllerDelegate {
         let result:(String?) -> Void
-        init(_ result:@escaping(String?) -> Void){self.result=result}
+        let prefix: String
+        init(_ prefix:String, _ result:@escaping(String?) -> Void){self.prefix=prefix;self.result=result}
         func dataScanner(_ scanner:DataScannerViewController,didAdd addedItems:[RecognizedItem],allItems:[RecognizedItem]){
             for item in addedItems {
                 guard case .barcode(let barcode)=item,
-                      let text=barcode.payloadStringValue,text.hasPrefix("ruxhop:1:") else{continue}
+                      let text=barcode.payloadStringValue,text.hasPrefix(prefix) else{continue}
                 scanner.stopScanning()
                 result(text)
                 return

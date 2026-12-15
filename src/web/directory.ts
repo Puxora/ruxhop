@@ -24,7 +24,16 @@ const errors: Record<number, string> = {
   422: 'invalid',
 }
 const now = () => Math.floor(Date.now() / 1000)
-async function post<T>(endpoint: Guest, path: string, params: object) {
+type Signer = Pick<Guest, 'sign' | 'id'>
+
+function relayUrl(data: Directory) {
+  if (data.relay == null) return undefined
+  if (data.relay === 'same-origin') return location.origin
+  if (typeof data.relay !== 'string' || !data.relay.startsWith('https://')) throw 'address'
+  return data.relay
+}
+
+async function post<T>(endpoint: Signer, path: string, params: object) {
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
@@ -60,10 +69,12 @@ export function useDirectory(
   const directory = ref<Directory>(),
     endpoint = shallowRef<Guest>(),
     restoring = ref(true),
-    time = ref(now())
+    time = ref(now()),
+    resumedAt = ref(0)
   let seed: Uint8Array | undefined,
     key: CryptoKey | undefined,
     refreshing = false,
+    reconnecting: Promise<boolean> | null = null,
     timer = 0,
     refreshAt = 0,
     revision = 0
@@ -75,16 +86,24 @@ export function useDirectory(
       ) || [],
   )
   const expired = computed(() => !!directory.value && directory.value.expires <= time.value)
-  async function open(value: Uint8Array) {
+  async function open(value: Uint8Array, data: Directory, generation = revision) {
     const api = await import('../wasm/ruxhop_web')
     await api.default()
-    seed = value
     const instance = await api.account(
       value.slice(),
       (msg: string, bytes: Uint8Array<ArrayBuffer>) =>
         endpoint.value === instance ? handle(msg, bytes) : false,
+      relayUrl(data),
     )
+    if (generation !== revision) {
+      void instance.close()
+      throw 'removed'
+    }
+    const previous = endpoint.value
     endpoint.value = instance
+    if (seed !== value) seed?.fill(0)
+    seed = value
+    if (previous) void previous.close().catch(() => {})
   }
   function apply(data: Directory) {
     const ep = endpoint.value
@@ -115,12 +134,24 @@ export function useDirectory(
   async function login({ op, url, ...params }: Credentials) {
     if (!window.isSecureContext) throw 'address'
     if (url !== location.origin) throw 'wrongServer'
-    await open(crypto.getRandomValues(new Uint8Array(32)))
+    const value = crypto.getRandomValues(new Uint8Array(32))
+    const api = await import('../wasm/ruxhop_web')
+    await api.default()
+    const signer = new api.LoginKey(value.slice())
     try {
-      const data = await post<Directory>(endpoint.value!, '/v1/auth/' + op, {
+      const data = await post<Directory>(signer, '/v1/auth/' + op, {
         ...params,
         kind: 'web',
       })
+      try {
+        await open(value, data)
+      } catch (e) {
+        await post(signer, '/v1/device/remove', {
+          registration: data.registration,
+          target: signer.id,
+        }).catch(() => {})
+        throw e
+      }
       apply(data)
       if (params.remember) {
         try {
@@ -138,8 +169,11 @@ export function useDirectory(
         }
       }
     } catch (e) {
+      value.fill(0)
       await clear()
       throw e
+    } finally {
+      signer.free()
     }
   }
   async function command(action: string, params: Record<string, string> = {}) {
@@ -153,6 +187,9 @@ export function useDirectory(
       if (action === 'remove' && params.target === ep.id) {
         await clear()
         return
+      }
+      if (seed && directory.value && relayUrl(next) !== relayUrl(directory.value)) {
+        await open(seed, next, current)
       }
       apply(next)
       if (key && seed) await saveIdentity(seed, next, key)
@@ -175,6 +212,25 @@ export function useDirectory(
       refreshing = false
     }
   }
+  async function reconnect(): Promise<boolean> {
+    if (reconnecting) return reconnecting
+    if (!seed || !directory.value) return false
+    const savedSeed = seed.slice()
+    const snapshot = directory.value
+    const generation = revision
+    reconnecting = (async () => {
+      try {
+        await open(savedSeed, snapshot, generation)
+        apply(snapshot)
+        return true
+      } catch {
+        return false
+      } finally {
+        reconnecting = null
+      }
+    })()
+    return reconnecting
+  }
   const grant = () =>
     post<Grant>(endpoint.value!, '/v1/grant/create', {
       registration: directory.value?.registration,
@@ -182,8 +238,11 @@ export function useDirectory(
   const rename = (name: string, target = me.value!.id) => command('rename', { name, target })
   const remove = (target: string) => command('remove', { target })
   const logout = () => remove(me.value!.id)
-  const resume = () => {
-    if (document.visibilityState === 'visible') void sync()
+  const handleResumeEvent = () => {
+    if (document.visibilityState !== 'hidden') {
+      void sync()
+      resumedAt.value = Date.now()
+    }
   }
   onMounted(async () => {
     timer = window.setInterval(() => {
@@ -194,13 +253,14 @@ export function useDirectory(
       }
       if (time.value >= refreshAt) void sync()
     }, 1000)
-    document.addEventListener('visibilitychange', resume)
-    window.addEventListener('online', resume)
+    document.addEventListener('visibilitychange', handleResumeEvent)
+    window.addEventListener('online', handleResumeEvent)
+    window.addEventListener('pageshow', handleResumeEvent)
     try {
       if (!('indexedDB' in window)) return
       const cached = await readIdentity<Directory>()
       if (cached) {
-        await open(cached.seed)
+        await open(cached.seed, cached.directory)
         key = cached.key
         apply({ ...cached.directory, disconnected: false })
         await sync()
@@ -213,8 +273,9 @@ export function useDirectory(
   })
   onUnmounted(() => {
     clearInterval(timer)
-    document.removeEventListener('visibilitychange', resume)
-    window.removeEventListener('online', resume)
+    document.removeEventListener('visibilitychange', handleResumeEvent)
+    window.removeEventListener('online', handleResumeEvent)
+    window.removeEventListener('pageshow', handleResumeEvent)
     seed?.fill(0)
     void endpoint.value?.close()
   })
@@ -225,8 +286,10 @@ export function useDirectory(
     peers,
     restoring,
     expired,
+    resumedAt,
     login,
     sync,
+    reconnect,
     remove,
     rename,
     logout,

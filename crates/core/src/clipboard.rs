@@ -1,7 +1,7 @@
 use super::*;
 use iroh::endpoint::{RecvStream, SendStream};
-pub use ruxhop_wire::{MAX_CLIPBOARD_IMAGE, MAX_CLIPBOARD_TEXT};
 use ruxhop_wire::{ClipboardInfo, Reply, Request, read, write};
+pub use ruxhop_wire::{MAX_CLIPBOARD_IMAGE, MAX_CLIPBOARD_TEXT};
 use sha2::{Digest, Sha256};
 use state::{now, token};
 use tokio::time::{Duration, timeout};
@@ -108,16 +108,31 @@ impl Engine {
 
     fn online_clipboard_targets(&self, s: &State) -> Vec<Member> {
         let me_id = self.id();
-        s.members()
-            .filter(|m| {
-                m.id != me_id
-                    && !s.guests.contains_key(&m.id)
-                    && s.active
-                        .get(&m.id)
-                        .is_some_and(|(_, at)| now().saturating_sub(*at) < 42)
-            })
-            .cloned()
-            .collect()
+        let ts = now();
+        let center = s.disk.center.as_ref().filter(|c| c.valid());
+        let mut seen = std::collections::HashSet::new();
+        let mut targets = Vec::new();
+        for m in s.members() {
+            if m.id == me_id || !seen.insert(m.id.clone()) {
+                continue;
+            }
+            let active_recent = s
+                .active
+                .get(&m.id)
+                .is_some_and(|at| ts.saturating_sub(*at) < 180);
+            let center_recent = center
+                .and_then(|c| c.entry(&m.id))
+                .is_some_and(|e| e.last > 0 && ts.saturating_sub(e.last) < 120);
+            if active_recent || center_recent {
+                targets.push(m.clone());
+            }
+        }
+        for (guest, until) in s.guests.values() {
+            if *until > ts && guest.id != me_id && seen.insert(guest.id.clone()) {
+                targets.push(guest.clone());
+            }
+        }
+        targets
     }
 
     /// Eagerly pushes clipboard content (used for text and explicit manual UI image sends).
@@ -154,10 +169,7 @@ impl Engine {
         let (entry_json, targets): (Value, Vec<Member>) = {
             let mut s = self.lock();
             let me_id = self.id();
-            let me_name = s
-                .member(&me_id)
-                .map(|m| m.name.clone())
-                .unwrap_or_default();
+            let me_name = s.member(&me_id).map(|m| m.name.clone()).unwrap_or_default();
             let entry = ClipboardEntry {
                 id: id.clone(),
                 peer: me_id,
@@ -219,10 +231,7 @@ impl Engine {
         let (entry_json, targets): (Value, Vec<Member>) = {
             let mut s = self.lock();
             let me_id = self.id();
-            let me_name = s
-                .member(&me_id)
-                .map(|m| m.name.clone())
-                .unwrap_or_default();
+            let me_name = s.member(&me_id).map(|m| m.name.clone()).unwrap_or_default();
             let entry = ClipboardEntry {
                 id,
                 peer: me_id,
@@ -274,10 +283,17 @@ impl Engine {
         .await
         .map_err(|_| anyhow::anyhow!("offline"))??;
         let (mut tx, mut rx) = timeout(Duration::from_secs(10), conn.open_bi()).await??;
-        write(&mut tx, &Request::ClipboardFetch { id: entry.id.clone() }).await?;
+        write(
+            &mut tx,
+            &Request::ClipboardFetch {
+                id: entry.id.clone(),
+            },
+        )
+        .await?;
         tx.finish()?;
 
-        let Reply::ClipboardData { size } = timeout(Duration::from_secs(10), read(&mut rx)).await??
+        let Reply::ClipboardData { size } =
+            timeout(Duration::from_secs(10), read(&mut rx)).await??
         else {
             anyhow::bail!("missing");
         };
@@ -290,7 +306,7 @@ impl Engine {
 
         let updated = {
             let mut s = self.lock();
-            s.online(&member.id, network::path(&conn));
+            s.online(&member.id);
             let cloned = if let Some(slot) = s.clipboard.iter_mut().find(|item| item.id == id) {
                 slot.data = Some(data.clone());
                 slot.size = data.len();
@@ -310,26 +326,80 @@ impl Engine {
         Ok(updated)
     }
 
-    async fn push_clipboard_to(
+    async fn try_push_clipboard_stream(
         &self,
+        conn: &iroh::endpoint::Connection,
+        member: &Member,
+        item: &ClipboardInfo,
+        data: &[u8],
+    ) -> Result<()> {
+        let (mut tx, mut rx) = timeout(Duration::from_secs(8), conn.open_bi()).await??;
+        tx.set_priority(if item.kind == "text/plain" { 2 } else { 0 })?;
+        write(&mut tx, &Request::Clipboard { item: item.clone() }).await?;
+        timeout(Duration::from_secs(20), tx.write_all(data)).await??;
+        tx.finish()?;
+        let reply: Reply = timeout(Duration::from_secs(10), read(&mut rx)).await??;
+        ensure!(matches!(reply, Reply::Saved), "denied");
+        self.lock().online(&member.id);
+        Ok(())
+    }
+
+    async fn push_clipboard_to(
+        self: &Arc<Self>,
         member: &Member,
         item: ClipboardInfo,
         data: &[u8],
     ) -> Result<()> {
-        let conn = timeout(
-            Duration::from_secs(8),
-            self.connect(&member.id, &member.hints),
-        )
-        .await
-        .map_err(|_| anyhow::anyhow!("offline"))??;
-        let (mut tx, mut rx) = timeout(Duration::from_secs(8), conn.open_bi()).await??;
-        write(&mut tx, &Request::Clipboard { item }).await?;
-        timeout(Duration::from_secs(15), tx.write_all(data)).await??;
-        tx.finish()?;
-        let reply: Reply = timeout(Duration::from_secs(8), read(&mut rx)).await??;
-        ensure!(matches!(reply, Reply::Saved), "denied");
-        self.lock().online(&member.id, network::path(&conn));
-        Ok(())
+        if let Some(warm) = self.warm_conn(&member.id) {
+            if self
+                .try_push_clipboard_stream(&warm, member, &item, data)
+                .await
+                .is_ok()
+            {
+                return Ok(());
+            }
+            self.evict_conn(&member.id, &warm);
+        }
+        let mut last_err = None;
+        for attempt in 0..2u8 {
+            let conn = match timeout(
+                Duration::from_secs(12),
+                self.connect(&member.id, &member.hints),
+            )
+            .await
+            {
+                Ok(Ok(c)) => c,
+                Ok(Err(e)) => {
+                    last_err = Some(e);
+                    if attempt == 0 {
+                        tokio::time::sleep(Duration::from_millis(350)).await;
+                    }
+                    continue;
+                }
+                Err(_) => {
+                    last_err = Some(anyhow::anyhow!("offline"));
+                    if attempt == 0 {
+                        tokio::time::sleep(Duration::from_millis(350)).await;
+                    }
+                    continue;
+                }
+            };
+            self.attach_outbound(&member.id, &conn);
+            match self
+                .try_push_clipboard_stream(&conn, member, &item, data)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    self.evict_conn(&member.id, &conn);
+                    last_err = Some(e);
+                    if attempt == 0 {
+                        tokio::time::sleep(Duration::from_millis(350)).await;
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| anyhow::anyhow!("offline")))
     }
 
     async fn push_clipboard_offer_to(&self, member: &Member, item: ClipboardInfo) -> Result<()> {
@@ -344,7 +414,7 @@ impl Engine {
         tx.finish()?;
         let reply: Reply = timeout(Duration::from_secs(8), read(&mut rx)).await??;
         ensure!(matches!(reply, Reply::Saved), "denied");
-        self.lock().online(&member.id, network::path(&conn));
+        self.lock().online(&member.id);
         Ok(())
     }
 
@@ -414,6 +484,80 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) async fn serve_clipboard_pull(
+        &self,
+        peer: &str,
+        since: u64,
+        known_hashes: &[String],
+        tx: &mut SendStream,
+    ) -> Result<()> {
+        const MAX_PULL_ITEMS: usize = 15;
+        const MAX_PULL_IMAGES: usize = 3;
+        const MAX_PULL_BYTES: usize = 16 * 1024 * 1024;
+
+        let known: std::collections::HashSet<&str> =
+            known_hashes.iter().take(64).map(String::as_str).collect();
+
+        let selected: Vec<(ClipboardInfo, Vec<u8>)> = {
+            let s = self.lock();
+            ensure!(
+                s.trusted(&self.id(), peer) && !s.guests.contains_key(peer),
+                "unknown"
+            );
+            let mut out = Vec::new();
+            let mut images = 0usize;
+            let mut total_bytes = 0usize;
+            for entry in &s.clipboard {
+                if out.len() >= MAX_PULL_ITEMS {
+                    break;
+                }
+                if entry.time < since || known.contains(entry.hash.as_str()) {
+                    continue;
+                }
+                let Some(bytes) = &entry.data else {
+                    continue;
+                };
+                if entry.kind == "image/png" {
+                    if images >= MAX_PULL_IMAGES {
+                        continue;
+                    }
+                    if total_bytes.saturating_add(bytes.len()) > MAX_PULL_BYTES {
+                        continue;
+                    }
+                    images += 1;
+                } else if total_bytes.saturating_add(bytes.len()) > MAX_PULL_BYTES {
+                    continue;
+                }
+                let info = ClipboardInfo {
+                    id: entry.id.clone(),
+                    kind: entry.kind.clone(),
+                    size: bytes.len() as u64,
+                    hash: entry.hash.clone(),
+                    time: entry.time,
+                    width: entry.width,
+                    height: entry.height,
+                };
+                if info.check().is_err() {
+                    continue;
+                }
+                total_bytes = total_bytes.saturating_add(bytes.len());
+                out.push((info, bytes.clone()));
+            }
+            // Send oldest first so clients unshifting items preserve newest-at-top ordering.
+            out.reverse();
+            out
+        };
+
+        let infos: Vec<ClipboardInfo> = selected.iter().map(|(info, _)| info.clone()).collect();
+        write(tx, &Reply::ClipboardBatch { items: infos }).await?;
+        for (_, bytes) in &selected {
+            timeout(Duration::from_secs(20), tx.write_all(bytes)).await??;
+        }
+        tx.finish()?;
+        let _ = timeout(Duration::from_secs(8), tx.stopped()).await;
+        Ok(())
+    }
+
     pub(crate) async fn receive_clipboard(
         &self,
         peer: &str,
@@ -423,10 +567,7 @@ impl Engine {
         item.check()?;
         let peer_name = {
             let s = self.lock();
-            ensure!(
-                s.trusted(&self.id(), peer) && !s.guests.contains_key(peer),
-                "unknown"
-            );
+            ensure!(s.trusted(&self.id(), peer), "unknown");
             let member = s.member(peer).context("unknown")?;
             s.display(member).clone()
         };
