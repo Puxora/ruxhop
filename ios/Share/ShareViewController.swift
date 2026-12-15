@@ -192,32 +192,40 @@ private struct ShareList: View {
     }
 
     private var sendingView: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             Spacer()
-            ProgressView()
-                .controlSize(.large)
             if let name = model.targetName {
-                Text(String(format: t("sendOptions"), name))
-                    .font(.headline)
+                Text(
+                    model.totalCount > 1
+                        ? String(
+                            format: t("shareSendingTitle"),
+                            name,
+                            min(model.sentCount + 1, model.totalCount),
+                            model.totalCount
+                        )
+                        : String(format: t("sendOptions"), name)
+                )
+                .font(.headline)
             }
-            Text(String(format: t("shareSendingProgress"), min(model.sentCount + 1, max(model.totalCount, 1)), max(model.totalCount, 1)))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
             if let fileName = model.activeFileName {
                 Text(fileName)
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, 28)
             }
             if model.activeSize > 0 {
-                ProgressView(value: Double(min(model.activeDone, model.activeSize)), total: Double(model.activeSize))
-                    .padding(.horizontal, 36)
+                ProgressView(
+                    value: Double(min(model.activeDone, model.activeSize)),
+                    total: Double(model.activeSize)
+                )
+                .tint(Color.accentColor)
+                .padding(.horizontal, 40)
+            } else {
+                ProgressView()
+                    .tint(Color.accentColor)
             }
-            Text(t("sending"))
-                .font(.caption)
-                .foregroundStyle(.tertiary)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

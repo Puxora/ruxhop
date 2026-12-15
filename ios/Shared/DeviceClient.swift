@@ -184,8 +184,21 @@ final class DeviceClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.ruxhop.client", qos: .userInitiated, attributes: .concurrent)
     private let rosterLock = NSLock()
     private var handle: OpaquePointer?
+    private var openFlag = false
     private var lastRoster: Data?
     private var isShare = false
+
+    var isOpen: Bool {
+        rosterLock.lock()
+        defer { rosterLock.unlock() }
+        return openFlag
+    }
+
+    private func setOpen(_ value: Bool) {
+        rosterLock.lock()
+        openFlag = value
+        rosterLock.unlock()
+    }
 
     func start(share: Bool, network: Bool? = nil) async throws -> DeviceState {
         try await withCheckedThrowingContinuation { continuation in
@@ -229,6 +242,7 @@ final class DeviceClient: @unchecked Sendable {
                         json.withCString { ruxhop_open(raw.bindMemory(to: UInt8.self).baseAddress, $0) }
                     }
                     guard self.handle != nil else { throw ClientFailure(share ? "notpaired" : "failed") }
+                    self.setOpen(true)
                     let state = try self.callLocked("view", [:])
                     continuation.resume(returning: state)
                 } catch {
@@ -364,6 +378,7 @@ final class DeviceClient: @unchecked Sendable {
     private func closeLocked() {
         if let handle { ruxhop_close(handle) }
         handle = nil
+        setOpen(false)
     }
 
     func close() async {

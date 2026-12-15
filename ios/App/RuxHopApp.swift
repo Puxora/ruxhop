@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum MainTab: Hashable {
     case devices
@@ -18,10 +19,16 @@ final class DeviceModel: ObservableObject {
     @Published var state: DeviceState?
     @Published var message: String?
     @Published var sending = false
+    @Published var reconnecting = false
     @Published var activeTab: MainTab = .devices
     @Published var clipboardUnread = 0
 
     private var lastClipboardSeq: UInt64?
+    private var seenIncomingJobIDs: Set<String> = []
+    private var initializedJobs = false
+    private var pollTask: Task<Void, Never>?
+    private var backgroundCloseTask: Task<Void, Never>?
+    private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
 
     func show(_ error: Error) {
         message = (error as? ClientFailure)?.localizedDescription ?? t("failed")
@@ -36,6 +43,16 @@ final class DeviceModel: ObservableObject {
             }
             lastClipboardSeq = seq
         }
+        let incomingIDs = Set(next.jobs.filter(\.incoming).map(\.id))
+        if initializedJobs {
+            let newIncoming = incomingIDs.subtracting(seenIncomingJobIDs)
+            if !newIncoming.isEmpty && activeTab != .transfers {
+                activeTab = .transfers
+            }
+        } else {
+            initializedJobs = true
+        }
+        seenIncomingJobIDs = incomingIDs
         state = next
     }
 
@@ -79,10 +96,85 @@ final class DeviceModel: ObservableObject {
         }
     }
 
-    func refresh() async {
+    func handleActive() {
+        backgroundCloseTask?.cancel()
+        backgroundCloseTask = nil
+        endBackgroundTask()
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            await self?.runForegroundLoop()
+        }
+    }
+
+    func handleBackground() {
+        pollTask?.cancel()
+        pollTask = nil
+        reconnecting = false
+        guard backgroundCloseTask == nil, client.isOpen else { return }
+
+        endBackgroundTask()
+        bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "RuxHopGracePeriod") { [weak self] in
+            Task { @MainActor [weak self] in
+                await self?.performBackgroundClose()
+            }
+        }
+
+        backgroundCloseTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 22_000_000_000)
+                guard !Task.isCancelled else { return }
+                await self?.performBackgroundClose()
+            } catch {
+                // App returned to foreground within the grace period.
+            }
+        }
+    }
+
+    private func performBackgroundClose() async {
+        backgroundCloseTask?.cancel()
+        backgroundCloseTask = nil
+        await client.close()
+        endBackgroundTask()
+    }
+
+    private func endBackgroundTask() {
+        if bgTaskID != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTaskID)
+            bgTaskID = .invalid
+        }
+    }
+
+    private func runForegroundLoop() async {
+        defer {
+            reconnecting = false
+            pollTask = nil
+        }
         do {
+            let previousOnline = state?.devices.filter(\.online).count ?? 0
+            let coldResume = !client.isOpen && state != nil
+            if coldResume {
+                reconnecting = true
+            }
             let initial = try await client.start(share: false)
-            apply(initial)
+            guard !Task.isCancelled else { return }
+
+            if coldResume && previousOnline > 0 {
+                _ = try? await client.call("refresh")
+                var resolved = initial
+                for _ in 0..<4 {
+                    if resolved.devices.filter(\.online).count >= previousOnline { break }
+                    try await Task.sleep(nanoseconds: 350_000_000)
+                    guard !Task.isCancelled else { return }
+                    resolved = try await client.call("view")
+                }
+                reconnecting = false
+                apply(resolved)
+            } else {
+                reconnecting = false
+                apply(initial)
+                _ = try? await client.call("refresh")
+            }
+
             while !Task.isCancelled {
                 try await Task.sleep(nanoseconds: 800_000_000)
                 let next = try await client.call("view")
@@ -105,6 +197,7 @@ final class DeviceModel: ObservableObject {
             return
         }
         sending = true
+        activeTab = .transfers
         Task {
             defer {
                 sending = false
@@ -130,7 +223,6 @@ struct DeviceHome: View {
     @State private var name = t("device")
     @State private var invitation = ""
     @State private var scanner = false
-    @State private var refreshID = UUID()
 
     private var state: DeviceState? { model.state }
     private var pending: Request? { state?.requests.first }
@@ -182,16 +274,18 @@ struct DeviceHome: View {
             } else {
                 VStack(spacing: 14) {
                     ProgressView()
-                    Button(t("retry")) { refreshID = UUID() }
+                    Button(t("retry")) { model.handleActive() }
                         .buttonStyle(.bordered)
                 }
             }
         }
-        .task(id: phase) {
-            if phase == .active { await model.refresh() }
-            else if phase == .background { await model.client.close() }
+        .onAppear {
+            if phase == .active { model.handleActive() }
         }
-        .id(refreshID)
+        .onChange(of: phase) { nextPhase in
+            if nextPhase == .active { model.handleActive() }
+            else if nextPhase == .background { model.handleBackground() }
+        }
         .onChange(of: model.activeTab) { tab in
             if tab == .clipboard { model.clipboardUnread = 0 }
         }
@@ -232,9 +326,7 @@ struct DeviceHome: View {
 
     private func mainTabs(_ s: DeviceState) -> some View {
         TabView(selection: $model.activeTab) {
-            DevicesScreen(model: model, state: s) {
-                model.activeTab = .transfers
-            }
+            DevicesScreen(model: model, state: s)
             .tabItem {
                 Label(t("tabDevices"), systemImage: "laptopcomputer.and.iphone")
             }

@@ -139,11 +139,13 @@ struct AccountEntry: View {
                         .textSelection(.enabled)
                 } label: {
                     Label {
-                        Text(t("server"))
+                        Text(t("serverShort"))
+                            .lineLimit(1)
                     } icon: {
                         Image(systemName: "server.rack")
                             .foregroundStyle(Color.accentColor)
                     }
+                    .layoutPriority(1)
                 }
 
                 if center.blocked {

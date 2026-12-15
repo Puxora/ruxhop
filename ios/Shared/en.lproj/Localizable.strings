@@ -44,7 +44,7 @@
 "waiting" = "Waiting";
 "hashing" = "Hashing";
 "verifying" = "Verifying";
-"sending" = "Sending. Keep this window open.";
+"sending" = "Sending";
 "receiving" = "Receiving";
 "cancelled" = "Cancelled";
 "denied" = "Rejected or invitation expired";
@@ -65,6 +65,7 @@
 "saved" = "Saved";
 "account" = "Account";
 "server" = "Device center URL (HTTPS)";
+"serverShort" = "Server";
 "password" = "Password";
 "signIn" = "Sign in to device center";
 "signOut" = "Sign out";
@@ -132,13 +133,15 @@
 "sendFiles" = "Files";
 "deviceInfo" = "Device Details";
 "refresh" = "Refresh";
-"e2eStatus" = "E2E encrypted · %@";
+"e2eStatus" = "E2E encrypted";
+"onlineRatio" = "%d / %d online";
+"shareSendingTitle" = "Send to %@ (%d/%d)";
 "lanOnly" = "LAN only";
 "lanAndWan" = "LAN & Internet";
 "latencyOnly" = "%d ms";
 "syncPasteboard" = "Sync Pasteboard";
 "clipboardEmpty" = "No Shared Clipboard";
-"clipboardEmptyHint" = "Send text, choose a photo, or sync your pasteboard";
+"clipboardEmptyHint" = "Send text or choose a photo to sync across devices";
 "clearClipboard" = "Clear Clipboard";
 "clearClipboardConfirm" = "Clear all shared clipboard items?";
 "fromSelf" = "This device";

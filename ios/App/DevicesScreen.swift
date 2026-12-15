@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct DevicesScreen: View {
     @ObservedObject var model: DeviceModel
     let state: DeviceState
-    let onOpenTransfers: () -> Void
 
     @AppStorage("showOfflineDevices") private var showOffline = false
     @State private var grant: Invite?
@@ -34,59 +33,26 @@ struct DevicesScreen: View {
                         Image(systemName: "lock.shield")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text(String(format: t("e2eStatus"), t(state.internet ? "lanAndWan" : "lanOnly")))
+                        Text(t("e2eStatus"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Spacer()
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
                         if !state.devices.isEmpty {
                             Text(
                                 onlineDevices.isEmpty
                                     ? String(format: t("deviceCountOnly"), state.devices.count)
-                                    : String(format: t("onlineSummary"), state.devices.count, onlineDevices.count)
+                                    : String(format: t("onlineRatio"), onlineDevices.count, state.devices.count)
                             )
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(onlineDevices.isEmpty ? Color.secondary : Color.green)
+                            .lineLimit(1)
                         }
                     }
                     if state.center?.disconnected == true {
                         Label(t("centerOffline"), systemImage: "icloud.slash")
                             .font(.footnote)
                             .foregroundStyle(.orange)
-                    }
-                }
-
-                // Active transfer pill card when a transfer is running
-                if let activeJob = state.jobs.first {
-                    Section {
-                        Button(action: onOpenTransfers) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 8) {
-                                    Image(systemName: activeJob.incoming ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
-                                        .foregroundStyle(Color.accentColor)
-                                    Text(activeJob.name)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(t(activeJob.status))
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(Color.accentColor)
-                                }
-                                if activeJob.size > 0 {
-                                    ProgressView(value: Double(min(activeJob.done, activeJob.size)), total: Double(activeJob.size))
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-                } else if model.sending {
-                    Section {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text(t("sending"))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
                     }
                 }
 
@@ -173,13 +139,13 @@ struct DevicesScreen: View {
                     Button {
                         Task { await triggerRefresh() }
                     } label: {
-                        if isRefreshing {
+                        if isRefreshing || model.reconnecting {
                             ProgressView()
                         } else {
                             Image(systemName: "arrow.clockwise")
                         }
                     }
-                    .disabled(isRefreshing)
+                    .disabled(isRefreshing || model.reconnecting)
                     .accessibilityLabel(t("refresh"))
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -258,13 +224,16 @@ struct DevicesScreen: View {
     private func deviceRow(_ device: Device) -> some View {
         HStack(spacing: 8) {
             Button {
-                sendTarget = device
+                if model.sending {
+                    model.activeTab = .transfers
+                } else {
+                    sendTarget = device
+                }
             } label: {
                 DeviceRowView(device: device)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(model.sending)
 
             Button {
                 editing = device

@@ -43,15 +43,6 @@ struct ClipboardScreen: View {
                         }
                         .buttonStyle(.borderless)
 
-                        Button {
-                            syncSystemPasteboard()
-                        } label: {
-                            Label(t("syncPasteboard"), systemImage: "doc.on.clipboard")
-                                .font(.subheadline)
-                        }
-                        .buttonStyle(.borderless)
-                        .lineLimit(1)
-
                         Spacer(minLength: 4)
 
                         Button {
@@ -257,46 +248,6 @@ struct ClipboardScreen: View {
            let pic = UIImage(data: png) {
             thumbnails[item.id] = pic
         }
-    }
-
-    private func syncSystemPasteboard() {
-        if let img = UIPasteboard.general.image, let png = img.pngData() {
-            guard png.count <= 10 * 1024 * 1024 else {
-                model.show(ClientFailure("limit"))
-                return
-            }
-            pending = true
-            Task {
-                defer { pending = false }
-                do {
-                    model.state = try await model.client.call("clipboardSend", [
-                        "kind": "image/png",
-                        "width": Int(img.size.width * img.scale),
-                        "height": Int(img.size.height * img.scale),
-                        "data": png.base64EncodedString()
-                    ])
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                } catch {
-                    model.show(error)
-                }
-            }
-            return
-        }
-        if let pasted = UIPasteboard.general.string,
-           !pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            pending = true
-            Task {
-                defer { pending = false }
-                do {
-                    model.state = try await model.client.call("clipboardSend", ["kind": "text/plain", "text": pasted])
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                } catch {
-                    model.show(error)
-                }
-            }
-            return
-        }
-        model.message = t("pasteboardEmpty")
     }
 
     private func sendText() {

@@ -52,8 +52,13 @@ const { t } = useI18n()
       >
         <component :is="item.icon" class="mac-nav-icon" />
         <span class="mac-nav-label">{{ item.label }}</span>
-        <span v-if="item.badge" class="mac-nav-badge">{{ item.badge }}</span>
-        <span v-else-if="item.subtleCount" class="mac-nav-count">{{ item.subtleCount }}</span>
+        <span
+          v-if="item.badge || item.subtleCount"
+          class="mac-nav-count"
+          :class="{ 'is-accent': Boolean(item.badge) }"
+        >
+          {{ item.badge || item.subtleCount }}
+        </span>
       </button>
     </nav>
 
@@ -179,21 +184,6 @@ const { t } = useI18n()
   white-space: nowrap;
 }
 
-.mac-nav-badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--brand);
-  color: var(--on-brand);
-  font-size: 10.5px;
-  font-weight: 640;
-  line-height: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
 .mac-nav-count {
   font-size: 11.5px;
   font-weight: 560;
@@ -202,6 +192,7 @@ const { t } = useI18n()
   flex-shrink: 0;
 }
 
+.mac-nav-count.is-accent,
 .mac-nav-item.is-active .mac-nav-count {
   color: var(--brand-text);
 }
