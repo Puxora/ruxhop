@@ -35,13 +35,26 @@ export function decodeGrant(value: string) {
     throw 'invite'
   }
 }
+export interface BatchInfo {
+  id: string
+  index: number
+  count: number
+  totalBytes: number
+  offsetBytes: number
+  kind?: 'image' | 'file'
+}
 export interface BatchItem {
   name: string
+  size?: number
   status: 'queued' | 'sending' | 'done' | 'failed' | 'cancelled' | 'denied'
   error?: string
 }
 export interface Batch {
+  id?: string
   peer: string
+  kind?: 'image' | 'file'
+  totalBytes?: number
+  doneBytes?: number
   running: boolean
   items: BatchItem[]
 }

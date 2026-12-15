@@ -127,11 +127,44 @@ impl Ticket {
         Ok(t)
     }
 }
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchInfo {
+    pub id: String,
+    pub index: u32,
+    pub count: u32,
+    pub total_bytes: u64,
+    pub offset_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+impl BatchInfo {
+    pub fn check(&self) -> Result<()> {
+        ensure!(
+            !self.id.is_empty() && self.id.len() <= 64,
+            "invalid"
+        );
+        ensure!(
+            self.count >= 1 && self.count <= 500 && self.index >= 1 && self.index <= self.count,
+            "limit"
+        );
+        ensure!(self.offset_bytes <= self.total_bytes, "file");
+        ensure!(
+            self.kind
+                .as_deref()
+                .is_none_or(|k| matches!(k, "image" | "file")),
+            "invalid"
+        );
+        Ok(())
+    }
+}
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct FileInfo {
     pub name: String,
     pub size: u64,
     pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<BatchInfo>,
 }
 impl FileInfo {
     pub fn check(&self) -> Result<()> {
@@ -167,6 +200,9 @@ impl FileInfo {
                 && self.hash.bytes().all(|c| c.is_ascii_hexdigit()),
             "file"
         );
+        if let Some(batch) = &self.batch {
+            batch.check()?;
+        }
         Ok(())
     }
 }
@@ -266,11 +302,52 @@ mod tests {
                 FileInfo {
                     name: n.into(),
                     size: 8,
-                    hash: "a".repeat(64)
+                    hash: "a".repeat(64),
+                    batch: None,
                 }
                 .check()
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn validates_optional_batch_metadata() {
+        let legacy = serde_json::json!({
+            "name": "photo.jpg",
+            "size": 1024,
+            "hash": "a".repeat(64)
+        });
+        let parsed: FileInfo = serde_json::from_value(legacy).unwrap();
+        assert!(parsed.batch.is_none());
+        assert!(parsed.check().is_ok());
+
+        let batched = FileInfo {
+            name: "photo.jpg".into(),
+            size: 1024,
+            hash: "a".repeat(64),
+            batch: Some(BatchInfo {
+                id: "b1".into(),
+                index: 2,
+                count: 3,
+                total_bytes: 3072,
+                offset_bytes: 1024,
+                kind: Some("image".into()),
+            }),
+        };
+        assert!(batched.check().is_ok());
+
+        let invalid = FileInfo {
+            batch: Some(BatchInfo {
+                id: "b1".into(),
+                index: 4,
+                count: 3,
+                total_bytes: 3072,
+                offset_bytes: 1024,
+                kind: None,
+            }),
+            ..batched
+        };
+        assert!(invalid.check().is_err());
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::bail;
 use iroh::endpoint::{RecvStream, SendStream};
-use ruxhop_wire::{FileInfo, MAX_FILE, Reply, Request, WEB_LIMIT, read, write};
+use ruxhop_wire::{BatchInfo, FileInfo, MAX_FILE, Reply, Request, WEB_LIMIT, read, write};
 use sha2::{Digest, Sha256};
 use state::{Job, token};
 use std::path::Path;
@@ -68,7 +68,8 @@ async fn publish(part: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
 }
 impl Engine {
     pub async fn send(&self, peer: &str, source: &Path, name: &str) -> Result<()> {
-        self.send_with_origin(peer, source, name, Some(source)).await
+        self.send_with_batch(peer, source, name, Some(source), None)
+            .await
     }
     pub async fn send_with_origin(
         &self,
@@ -77,6 +78,19 @@ impl Engine {
         name: &str,
         origin: Option<&Path>,
     ) -> Result<()> {
+        self.send_with_batch(peer, source, name, origin, None).await
+    }
+    pub async fn send_with_batch(
+        &self,
+        peer: &str,
+        source: &Path,
+        name: &str,
+        origin: Option<&Path>,
+        batch: Option<BatchInfo>,
+    ) -> Result<()> {
+        if let Some(info) = &batch {
+            info.check()?;
+        }
         let member = {
             let s = self.lock();
             ensure!(s.trusted(&self.id(), peer), "unknown");
@@ -101,10 +115,11 @@ impl Engine {
                 status: "hashing".into(),
                 time: now(),
                 path: origin.map(|p| p.to_string_lossy().into_owned()),
+                batch: batch.clone(),
             },
         );
         let result = tokio::select! {
-            res=self.upload(&id,member,source,name,size)=>res,
+            res=self.upload(&id,member,source,name,size,batch)=>res,
             _=self.wait_cancelled(&id,peer)=>Err(anyhow::anyhow!("cancelled"))
         };
         self.complete(&id, &result);
@@ -134,6 +149,7 @@ impl Engine {
         source: &Path,
         name: &str,
         size: u64,
+        batch: Option<BatchInfo>,
     ) -> Result<()> {
         struct SendAbortGuard {
             conn: iroh::endpoint::Connection,
@@ -159,6 +175,7 @@ impl Engine {
             name: name.into(),
             size,
             hash: digest(&mut f).await?,
+            batch,
         };
         file.check()?;
         self.progress(id, 0, "connecting")?;
@@ -224,8 +241,13 @@ impl Engine {
             )
         };
         if !auto {
-            let prompt =
-                self.ask(json!({"type":"offer","name":name,"file":file.name,"size":file.size}));
+            let prompt = self.ask(json!({
+                "type": "offer",
+                "name": name,
+                "file": file.name,
+                "size": file.size,
+                "batch": file.batch,
+            }));
             let consent = tokio::select! {
                 yes=prompt=>yes,
                 _=tx.stopped()=>false,
@@ -259,6 +281,7 @@ impl Engine {
                     status: "receiving".into(),
                     time: now(),
                     path: None,
+                    batch: file.batch.clone(),
                 },
             );
         }

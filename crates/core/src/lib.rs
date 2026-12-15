@@ -14,6 +14,7 @@ mod transfer;
 
 use anyhow::{Context, Result, ensure};
 use iroh::{Endpoint, RelayMode, SecretKey, endpoint::presets};
+pub use ruxhop_wire::BatchInfo;
 use ruxhop_wire::{ALPN, Member};
 use serde_json::{Value, json};
 use state::{Disk, State, now};

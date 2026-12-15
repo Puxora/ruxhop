@@ -94,6 +94,8 @@ pub struct Job {
     pub time: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<ruxhop_wire::BatchInfo>,
 }
 pub struct Pending {
     pub details: Value,

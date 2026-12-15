@@ -1,9 +1,10 @@
 use anyhow::{Context, Result, ensure};
-use ruxhop_core::Engine;
+use ruxhop_core::{BatchInfo, Engine};
 use std::{
     fs::File,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tempfile::NamedTempFile;
 use walkdir::WalkDir;
@@ -42,7 +43,57 @@ fn zip_folder(root: &Path) -> Result<NamedTempFile> {
     out.finish()?;
     Ok(temp)
 }
-async fn send_one(queue: &Queue, app: &Engine, peer: &str, path: PathBuf) -> Result<()> {
+fn is_image_path(path: &Path) -> bool {
+    if path.is_dir() {
+        return false;
+    }
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "heic" | "heif" | "avif" | "svg"
+    )
+}
+
+fn measure_item_size(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.is_file() {
+        return meta.len();
+    }
+    if meta.is_dir() {
+        let mut total = 0u64;
+        for entry in WalkDir::new(path).follow_links(false).min_depth(1).into_iter().take(10_000) {
+            let Ok(entry) = entry else { continue };
+            if !entry.file_type().is_symlink()
+                && entry.file_type().is_file()
+                && let Ok(m) = entry.metadata()
+            {
+                total = total.saturating_add(m.len());
+            }
+        }
+        return total;
+    }
+    0
+}
+
+fn next_batch_id() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!("b{nanos:x}")
+}
+
+async fn send_one(
+    queue: &Queue,
+    app: &Engine,
+    peer: &str,
+    path: PathBuf,
+    batch_meta: Option<BatchInfo>,
+) -> Result<u64> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -52,13 +103,30 @@ async fn send_one(queue: &Queue, app: &Engine, peer: &str, path: PathBuf) -> Res
         let origin = path.clone();
         let file = tokio::task::spawn_blocking(move || zip_folder(&path)).await??;
         ensure!(!queue.lock().stopped, "cancelled");
-        app.send_with_origin(peer, file.path(), &format!("{name}.zip"), Some(&origin))
-            .await?;
+        let actual_size = file.as_file().metadata().map(|m| m.len()).unwrap_or(0);
+        let adjusted = batch_meta.map(|mut info| {
+            let min_total = info.offset_bytes.saturating_add(actual_size);
+            if info.total_bytes < min_total {
+                info.total_bytes = min_total;
+            }
+            info
+        });
+        app.send_with_batch(
+            peer,
+            file.path(),
+            &format!("{name}.zip"),
+            Some(&origin),
+            adjusted,
+        )
+        .await?;
+        Ok(actual_size)
     } else {
         ensure!(!queue.lock().stopped, "cancelled");
-        app.send(peer, &path, &name).await?
+        let actual_size = std::fs::symlink_metadata(&path).map(|m| m.len()).unwrap_or(0);
+        app.send_with_batch(peer, &path, &name, Some(&path), batch_meta)
+            .await?;
+        Ok(actual_size)
     }
-    Ok(())
 }
 
 use serde_json::{Value, json};
@@ -66,13 +134,18 @@ use serde_json::{Value, json};
 pub struct Queue(Mutex<Batch>);
 #[derive(Default)]
 struct Batch {
+    id: String,
     peer: String,
+    kind: Option<String>,
+    total_bytes: u64,
+    done_bytes: u64,
     running: bool,
     stopped: bool,
     items: Vec<Item>,
 }
 struct Item {
     path: PathBuf,
+    size: u64,
     status: &'static str,
     problem: Option<String>,
 }
@@ -86,9 +159,20 @@ impl Queue {
     pub fn attach(&self, mut view: Value) -> Value {
         let batch = self.lock();
         if !batch.items.is_empty() {
-            view["batch"] = json!({"peer":batch.peer,"running":batch.running,"items":batch.items.iter().map(|item|
-                json!({"name":item.path.file_name().unwrap_or_default().to_string_lossy(),
-                "status":item.status,"error":item.problem})).collect::<Vec<_>>()});
+            view["batch"] = json!({
+                "id": batch.id,
+                "peer": batch.peer,
+                "kind": batch.kind,
+                "totalBytes": batch.total_bytes,
+                "doneBytes": batch.done_bytes,
+                "running": batch.running,
+                "items": batch.items.iter().map(|item| json!({
+                    "name": item.path.file_name().unwrap_or_default().to_string_lossy(),
+                    "size": item.size,
+                    "status": item.status,
+                    "error": item.problem
+                })).collect::<Vec<_>>()
+            });
         }
         view
     }
@@ -124,56 +208,106 @@ impl Queue {
             ensure!(!batch.running, "busy");
             if let Some(paths) = paths {
                 ensure!(!paths.is_empty() && paths.len() <= 500, "limit");
-                *batch = Batch {
-                    peer: peer.into(),
-                    items: paths
-                        .into_iter()
-                        .map(|path| Item {
+                let all_images = paths.iter().all(|p| is_image_path(p));
+                let items: Vec<Item> = paths
+                    .into_iter()
+                    .map(|path| {
+                        let size = measure_item_size(&path);
+                        Item {
                             path,
+                            size,
                             status: "queued",
                             problem: None,
-                        })
-                        .collect(),
+                        }
+                    })
+                    .collect();
+                let total_bytes: u64 = items.iter().map(|it| it.size).sum();
+                *batch = Batch {
+                    id: next_batch_id(),
+                    peer: peer.into(),
+                    kind: all_images.then(|| "image".to_owned()),
+                    total_bytes,
+                    done_bytes: 0,
+                    items,
                     ..Default::default()
                 };
             } else {
                 ensure!(peer == batch.peer && !batch.items.is_empty(), "invalid");
+                batch.id = next_batch_id();
+                let mut total_bytes = 0u64;
+                let mut done_bytes = 0u64;
                 for item in &mut batch.items {
                     if !matches!(item.status, "done" | "denied") {
+                        item.size = measure_item_size(&item.path);
                         item.status = "queued";
                         item.problem = None;
+                    } else {
+                        done_bytes = done_bytes.saturating_add(item.size);
                     }
+                    total_bytes = total_bytes.saturating_add(item.size);
                 }
+                batch.total_bytes = total_bytes;
+                batch.done_bytes = done_bytes;
             }
             batch.stopped = false;
             batch.running = true;
             batch.items.len()
         };
         for i in 0..count {
-            let path = {
+            let (path, batch_meta) = {
                 let mut batch = self.lock();
                 if batch.stopped {
                     break;
                 }
-                let item = &mut batch.items[i];
-                if item.status != "queued" {
+                if batch.items[i].status != "queued" {
                     continue;
                 }
-                item.status = "sending";
-                item.path.clone()
+                batch.items[i].status = "sending";
+                let path = batch.items[i].path.clone();
+                let meta = if count > 1 {
+                    Some(BatchInfo {
+                        id: batch.id.clone(),
+                        index: (i + 1) as u32,
+                        count: count as u32,
+                        total_bytes: batch.total_bytes,
+                        offset_bytes: batch.done_bytes,
+                        kind: batch.kind.clone(),
+                    })
+                } else {
+                    None
+                };
+                (path, meta)
             };
-            let result = send_one(self, &app, peer, path).await;
+            let result = send_one(self, &app, peer, path, batch_meta).await;
             let mut batch = self.lock();
             let stopped = batch.stopped;
-            let item = &mut batch.items[i];
-            item.status = match result {
-                Ok(()) => "done",
-                Err(_) if stopped => "cancelled",
-                Err(e) if e.to_string() == "denied" => "denied",
-                Err(e) if e.to_string() == "cancelled" => "cancelled",
+            let prev_size = batch.items[i].size;
+            match result {
+                Ok(actual_size) => {
+                    if actual_size != prev_size {
+                        batch.total_bytes = batch
+                            .total_bytes
+                            .saturating_sub(prev_size)
+                            .saturating_add(actual_size);
+                        batch.items[i].size = actual_size;
+                    }
+                    batch.done_bytes = batch.done_bytes.saturating_add(batch.items[i].size);
+                    batch.items[i].status = "done";
+                }
+                Err(_) if stopped => {
+                    batch.items[i].status = "cancelled";
+                }
+                Err(e) if e.to_string() == "denied" => {
+                    batch.done_bytes = batch.done_bytes.saturating_add(prev_size);
+                    batch.items[i].status = "denied";
+                }
+                Err(e) if e.to_string() == "cancelled" => {
+                    batch.items[i].status = "cancelled";
+                }
                 Err(e) => {
-                    item.problem = Some(Engine::public_error(&e));
-                    "failed"
+                    batch.done_bytes = batch.done_bytes.saturating_add(prev_size);
+                    batch.items[i].problem = Some(Engine::public_error(&e));
+                    batch.items[i].status = "failed";
                 }
             }
         }

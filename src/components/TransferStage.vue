@@ -35,8 +35,14 @@ const props = defineProps<{
   fileName?: string
   doneBytes?: number
   totalBytes?: number
+  batchId?: string
+  batchKind?: string
+  batchDoneBytes?: number
+  batchTotalBytes?: number
   itemIndex?: number
   itemCount?: number
+  outcomeCount?: number
+  outcomeKind?: string
   errorCode?: string
   allowFolder?: boolean
   canReveal?: boolean
@@ -62,15 +68,31 @@ const speedText = ref('')
 const etaSeconds = ref<number | null>(null)
 
 const isActive = computed(() => props.mode === 'active')
+const batchCount = computed(() => Math.max(1, props.itemCount || 1))
+const isMultiBatch = computed(() => batchCount.value > 1)
+const displayDoneBytes = computed(() =>
+  isMultiBatch.value && (props.batchTotalBytes || 0) > 0
+    ? props.batchDoneBytes || 0
+    : props.doneBytes || 0,
+)
+const displayTotalBytes = computed(() =>
+  isMultiBatch.value && (props.batchTotalBytes || 0) > 0
+    ? props.batchTotalBytes || 0
+    : props.totalBytes || 0,
+)
 const isDataTransferring = computed(
-  () => isActive.value && (props.phase === 'sending' || props.phase === 'receiving'),
+  () =>
+    isActive.value &&
+    (props.phase === 'sending' ||
+      props.phase === 'receiving' ||
+      (isMultiBatch.value && displayDoneBytes.value > 0)),
 )
 const isIndeterminate = computed(() => isActive.value && !isDataTransferring.value)
 
 const percent = computed(() => {
   if (!isActive.value) return 0
-  const total = props.totalBytes || 1
-  return Math.min(100, Math.max(0, Math.round(((props.doneBytes || 0) / total) * 100)))
+  const total = displayTotalBytes.value || 1
+  return Math.min(100, Math.max(0, Math.round((displayDoneBytes.value / total) * 100)))
 })
 
 const progressOffset = computed(() => {
@@ -82,8 +104,17 @@ const progressOffset = computed(() => {
 })
 
 watch(
-  () => [props.mode, props.fileName, props.phase, props.doneBytes, props.totalBytes] as const,
-  ([mode, fileName, phase, done, total]) => {
+  () =>
+    [
+      props.mode,
+      props.fileName,
+      props.phase,
+      props.batchId,
+      isMultiBatch.value,
+      displayDoneBytes.value,
+      displayTotalBytes.value,
+    ] as const,
+  ([mode, fileName, phase, batchId, multi, done, total]) => {
     if (mode !== 'active') {
       confirmStop.value = false
       tracker.reset()
@@ -92,10 +123,13 @@ watch(
       return
     }
     if (phase === 'sending' || phase === 'receiving') {
-      const stats = tracker.update(`${fileName || ''}:${total || 0}`, done || 0, total || 0)
-      speedText.value = stats.speedText
-      etaSeconds.value = stats.etaSeconds
-    } else {
+      const key = multi ? `batch:${batchId || batchCount.value}:${total}` : `${fileName || ''}:${total}`
+      const stats = tracker.update(key, done, total)
+      if (stats.speedText || !multi) {
+        speedText.value = stats.speedText
+        etaSeconds.value = stats.etaSeconds
+      }
+    } else if (!multi) {
       tracker.reset()
       speedText.value = ''
       etaSeconds.value = null
@@ -117,7 +151,15 @@ const pillState = computed(() => {
 })
 
 const pillLabel = computed(() => {
+  const count = batchCount.value
+  const isImage = props.batchKind === 'image'
   if (props.mode === 'active') {
+    if (count > 1) {
+      if (props.incoming) {
+        return t(isImage ? 'stageReceivingImages' : 'stageReceivingCount', { n: count })
+      }
+      return t(isImage ? 'stageSendingImages' : 'stageSendingCount', { n: count })
+    }
     if (
       props.phase === 'hashing' ||
       props.phase === 'connecting' ||
@@ -127,14 +169,22 @@ const pillLabel = computed(() => {
     ) {
       return t('status.' + props.phase)
     }
-    if (props.incoming) return t('stageReceivingCount')
-    const count = props.itemCount || 1
-    if (count > 1) {
-      return t('stageSendingIndex', { i: props.itemIndex || 1, n: count })
+    if (props.incoming) {
+      return t(isImage ? 'stageReceivingImages' : 'stageReceivingCount', { n: 1 })
     }
-    return t('stageSendingCount', { n: count })
+    return t(isImage ? 'stageSendingImages' : 'stageSendingCount', { n: 1 })
   }
-  if (props.mode === 'done') return t(props.incoming ? 'stageReceiveDone' : 'stageSendDone')
+  if (props.mode === 'done') {
+    const doneCount = props.outcomeCount || 1
+    if (doneCount > 1) {
+      const doneImage = props.outcomeKind === 'image'
+      if (props.incoming) {
+        return t(doneImage ? 'stageReceiveImagesDone' : 'stageReceiveFilesDone', { n: doneCount })
+      }
+      return t(doneImage ? 'stageSendImagesDone' : 'stageSendFilesDone', { n: doneCount })
+    }
+    return t(props.incoming ? 'stageReceiveDone' : 'stageSendDone')
+  }
   if (props.mode === 'cancelled') return t('stageCancelled')
   return t(props.incoming ? 'stageReceiveFailed' : 'stageSendFailed')
 })
@@ -155,8 +205,8 @@ const hasSpeed = computed(() => isDataTransferring.value && Boolean(speedText.va
 const telemetryPhaseLabel = computed(() => (props.fileName ? phaseLabel.value : ''))
 
 const bytesProgressText = computed(() => {
-  if (!props.totalBytes || props.totalBytes <= 0) return ''
-  return `${formatSize(props.doneBytes || 0)} / ${formatSize(props.totalBytes)}`
+  if (!displayTotalBytes.value || displayTotalBytes.value <= 0) return ''
+  return `${formatSize(displayDoneBytes.value)} / ${formatSize(displayTotalBytes.value)}`
 })
 
 const showTelemetryFooter = computed(() =>
@@ -165,6 +215,17 @@ const showTelemetryFooter = computed(() =>
 
 const outcomeMessage = computed(() => {
   if (props.mode === 'done') {
+    if ((props.outcomeCount || 1) > 1) {
+      const total = props.totalBytes ? formatSize(props.totalBytes) : ''
+      if (props.incoming) {
+        if (props.canReveal) {
+          return total ? `${t('savedToInbox')} · ${total}` : t('savedToInbox')
+        }
+        return total || props.fileName || t('savedToInbox')
+      }
+      const summary = t('batchResult', { ok: props.outcomeCount, n: props.outcomeCount })
+      return total ? `${summary} · ${total}` : summary
+    }
     if (props.fileName) {
       return props.totalBytes
         ? `${props.fileName} · ${formatSize(props.totalBytes)}`
@@ -457,6 +518,10 @@ function handleConfirmStop() {
                   <span class="telemetry-file">{{ telemetryTitle }}</span>
                 </AppTooltip>
               </div>
+
+              <span v-if="isMultiBatch" class="telemetry-count">
+                {{ Math.min(props.itemIndex || 1, batchCount) }} / {{ batchCount }}
+              </span>
 
               <AppTooltip :content="t('stopTransfer')">
                 <button
@@ -1014,6 +1079,19 @@ function handleConfirmStop() {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.telemetry-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .telemetry-stop {

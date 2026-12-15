@@ -29,8 +29,9 @@ import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
 import { useChrome } from './chrome'
+import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDirectory, type Member } from './web/directory'
-import { GRANT_PREFIX, type Credentials } from './account'
+import { GRANT_PREFIX, type BatchInfo, type Credentials } from './account'
 import { useBatch, type BatchRecord } from './web/batch'
 import {
   cleanupStaleParts,
@@ -67,6 +68,7 @@ interface IncomingOffer {
   key: string
   peerId: string
   sender: string
+  batch?: BatchInfo
 }
 
 interface ActiveReceive {
@@ -76,12 +78,15 @@ interface ActiveReceive {
   size: number
   done: number
   phase: string
+  batch?: BatchInfo
 }
 
 interface StageOutcome {
   mode: Exclude<StageMode, 'idle' | 'active'>
   fileName?: string
   totalBytes?: number
+  outcomeCount?: number
+  outcomeKind?: string
   errorCode?: string
   downloadUrl?: string
   canRetry?: boolean
@@ -128,6 +133,12 @@ const stagePeerId = ref('')
 const stagePeerName = ref('')
 const stagePeerKind = ref('desktop')
 const stageDirection = ref<'send' | 'receive'>('send')
+const {
+  state: incomingBatch,
+  start: startIncomingBatch,
+  finishItem: finishIncomingBatchItem,
+  clear: clearIncomingBatch,
+} = useIncomingBatch()
 const stageOutcome = ref<StageOutcome>()
 const webDragOver = ref(false)
 
@@ -229,17 +240,48 @@ const footerHintKey = computed(() => {
 
 const activeSendItem = computed(() => batch.value?.items.find((i) => i.status === 'sending'))
 const stageBatchMeta = computed(() => {
+  if (stageDirection.value === 'receive') {
+    const rec = receiving.value
+    const info = rec?.batch
+    if (info && info.count > 1) {
+      const totalBytes = Math.max(info.totalBytes, info.offsetBytes + (rec?.size || 0))
+      const doneBytes = Math.min(totalBytes, info.offsetBytes + (rec?.done || 0))
+      return { id: info.id, index: info.index, count: info.count, kind: info.kind, doneBytes, totalBytes }
+    }
+    const pending = incomingBatch.value
+    if (pending && pending.count > 1) {
+      return {
+        id: pending.id,
+        index: Math.min(pending.index + (pending.waitingNext ? 1 : 0), pending.count),
+        count: pending.count,
+        kind: pending.kind,
+        doneBytes: pending.doneBytes,
+        totalBytes: pending.totalBytes,
+      }
+    }
+    return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
+  }
   const b = batch.value
-  if (!b || stageDirection.value !== 'send') return { index: 1, count: 1 }
-  const done = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
+  if (!b) return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
+  const count = b.items.length
+  const sendingIdx = b.items.findIndex((i) => i.status === 'sending')
+  const doneCount = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
+  const activeDone = sendPhase.value === 'sending' || sendPhase.value === 'verifying' ? progress.value : 0
+  const totalBytes = Math.max(b.totalBytes || 0, (b.doneBytes || 0) + total.value)
   return {
-    index: Math.min(done + 1, b.items.length),
-    count: b.items.length,
+    id: b.id,
+    index: sendingIdx >= 0 ? sendingIdx + 1 : Math.min(doneCount + 1, count),
+    count,
+    kind: b.kind,
+    doneBytes: Math.min(totalBytes, (b.doneBytes || 0) + activeDone),
+    totalBytes,
   }
 })
 
 const stageMode = computed<StageMode>(() => {
-  if (stageDirection.value === 'receive' && receiving.value) return 'active'
+  if (stageDirection.value === 'receive' && (receiving.value || incomingBatch.value?.waitingNext)) {
+    return 'active'
+  }
   if (stageDirection.value === 'send' && busy.value && batch.value?.peer === stagePeerId.value) {
     return 'active'
   }
@@ -482,6 +524,7 @@ function openMiniStage() {
 }
 
 function leaveStage() {
+  clearIncomingBatch()
   stageOpen.value = false
   stageOutcome.value = undefined
   if (batch.value && !batch.value.running) {
@@ -490,6 +533,7 @@ function leaveStage() {
 }
 
 function resetStage() {
+  clearIncomingBatch()
   stageOutcome.value = undefined
   stageDirection.value = 'send'
   if (batch.value && !batch.value.running) {
@@ -499,6 +543,7 @@ function resetStage() {
 
 function triggerFilePick() {
   if (busy.value || expired.value) return
+  clearIncomingBatch()
   target.value = stagePeerId.value
   input.value?.click()
 }
@@ -509,12 +554,14 @@ function handleStageDrop(event: DragEvent) {
   const files = Array.from(event.dataTransfer?.files || [])
   const ep = guest.value || endpoint.value
   if (!ep || !files.length) return
+  clearIncomingBatch()
   stageOutcome.value = undefined
   stageDirection.value = 'send'
   void runSend(ep, stagePeerId.value, files)
 }
 
 function stageCancel() {
+  clearIncomingBatch()
   if (stageDirection.value === 'receive' && receiving.value) {
     cancelReceive()
   } else if (busy.value) {
@@ -568,6 +615,7 @@ function clearRecords() {
 
 function reset() {
   void answer(false)
+  clearIncomingBatch()
   receiving.value = undefined
   stageOpen.value = false
   stageOutcome.value = undefined
@@ -616,15 +664,33 @@ async function acceptIntoSink(incoming: IncomingOffer): Promise<ReceiveSink | fa
         cleanup: completed.cleanup,
       })
       if (stageOpen.value && stageDirection.value === 'receive') {
-        stageOutcome.value = {
-          mode: 'done',
-          fileName: incoming.name,
-          totalBytes: incoming.size,
-          downloadUrl: completed.url,
+        if (incoming.batch && incoming.batch.count > 1) {
+          const doneBatch = finishIncomingBatchItem(
+            {
+              peerId: incoming.peerId,
+              fileName: incoming.name,
+              size: incoming.size,
+              batch: incoming.batch,
+              downloadUrl: completed.url,
+            },
+            (res) => {
+              stageOutcome.value = { mode: 'done', ...res }
+            },
+          )
+          if (doneBatch) stageOutcome.value = { mode: 'done', ...doneBatch }
+        } else {
+          clearIncomingBatch()
+          stageOutcome.value = {
+            mode: 'done',
+            fileName: incoming.name,
+            totalBytes: incoming.size,
+            downloadUrl: completed.url,
+          }
         }
       }
     })
     closeSettings()
+    startIncomingBatch(incoming.peerId, incoming.name, incoming.batch)
     stagePeerId.value = incoming.peerId
     stagePeerName.value = incoming.sender || matched?.name || owner.value
     stagePeerKind.value = matched?.kind || 'desktop'
@@ -717,6 +783,7 @@ function handle(raw: string, bytes?: Uint8Array) {
         key: e.key,
         peerId: e.peer || '',
         sender: peers.value.find((m) => m.id === e.peer)?.name || owner.value,
+        batch: e.file.batch,
       }
       if (autoReceive.value && directory.value) {
         return acceptIntoSink(incoming)
@@ -737,12 +804,14 @@ function handle(raw: string, bytes?: Uint8Array) {
         size: e.size,
         done: e.done,
         phase: e.phase,
+        batch: e.batch,
       }
       break
     case 'recvDone':
       receiving.value = undefined
       break
     case 'recvEnded':
+      clearIncomingBatch()
       if (receiving.value) {
         const status = e.status === 'cancelled' ? 'cancelled' : 'failed'
         pushRecord({
@@ -842,7 +911,8 @@ async function runSend(ep: Guest, peerId: string, files?: File[]) {
   if (!b) return
   const failed = b.items.find((i) => i.status === 'failed')
   const cancelled = b.items.find((i) => i.status === 'cancelled' || i.status === 'denied')
-  const lastDone = [...b.items].reverse().find((i) => i.status === 'done')
+  const doneItems = b.items.filter((i) => i.status === 'done')
+  const lastDone = doneItems[doneItems.length - 1]
   if (failed) {
     stageOutcome.value = {
       mode: 'failed',
@@ -860,10 +930,10 @@ async function runSend(ep: Guest, peerId: string, files?: File[]) {
   } else if (lastDone) {
     stageOutcome.value = {
       mode: 'done',
-      fileName:
-        b.items.length > 1
-          ? t('batchResult', { ok: b.items.length, n: b.items.length })
-          : lastDone.name,
+      fileName: lastDone.name,
+      totalBytes: b.totalBytes,
+      outcomeCount: doneItems.length,
+      outcomeKind: b.kind,
     }
   }
 }
@@ -895,6 +965,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearIncomingBatch()
   setSubpage(null)
   clearTimeout(notice)
   disconnect()
@@ -954,16 +1025,32 @@ onUnmounted(() => {
       :peer-online="stagePeerOnline"
       :mode="stageMode"
       :incoming="stageDirection === 'receive'"
-      :phase="stageDirection === 'receive' ? receiving?.phase : sendPhase"
+      :phase="
+        stageDirection === 'receive'
+          ? receiving?.phase || (incomingBatch?.waitingNext ? 'receiving' : undefined)
+          : sendPhase
+      "
       :file-name="
         stageDirection === 'receive'
-          ? receiving?.name || stageOutcome?.fileName
+          ? receiving?.name ||
+            (incomingBatch?.waitingNext ? incomingBatch.lastFileName : undefined) ||
+            stageOutcome?.fileName
           : activeSendItem?.name || stageOutcome?.fileName
       "
       :done-bytes="stageDirection === 'receive' ? receiving?.done : progress"
-      :total-bytes="stageDirection === 'receive' ? receiving?.size || stageOutcome?.totalBytes : total"
+      :total-bytes="
+        stageDirection === 'receive'
+          ? receiving?.size || stageOutcome?.totalBytes
+          : total || stageOutcome?.totalBytes
+      "
+      :batch-id="stageBatchMeta.id"
+      :batch-kind="stageBatchMeta.kind"
+      :batch-done-bytes="stageBatchMeta.doneBytes"
+      :batch-total-bytes="stageBatchMeta.totalBytes"
       :item-index="stageBatchMeta.index"
       :item-count="stageBatchMeta.count"
+      :outcome-count="stageOutcome?.outcomeCount"
+      :outcome-kind="stageOutcome?.outcomeKind"
       :error-code="stageOutcome?.errorCode"
       :download-url="stageOutcome?.downloadUrl"
       :can-retry="stageOutcome?.canRetry"
@@ -1347,7 +1434,12 @@ onUnmounted(() => {
     <template v-if="offer">
       <div class="modal-center">
         <strong class="break">{{ offer.name }}</strong>
-        <span class="info-sub">{{ size(offer.size) }}</span>
+        <span class="info-sub">
+          {{ size(offer.size) }}
+          <template v-if="offer.batch && offer.batch.count > 1">
+            · {{ t('batchItemTag', { i: offer.batch.index, n: offer.batch.count }) }}
+          </template>
+        </span>
       </div>
     </template>
 

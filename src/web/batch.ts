@@ -1,9 +1,29 @@
 import { ref } from 'vue'
-import type { Batch } from '../account'
+import type { Batch, BatchInfo } from '../account'
 import type { Guest } from '../wasm/ruxhop_web'
 
 export const WEB_LIMIT = 128 * 1024 * 1024 * 1024
 const IDLE_TIMEOUT_MS = 120_000
+const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif|svg)$/i
+
+function isImageFile(file: File): boolean {
+  return file.type.startsWith('image/') || IMAGE_EXT_RE.test(file.name)
+}
+
+function nextBatchId(): string {
+  return `b${Date.now().toString(16)}${Math.random().toString(16).slice(2, 6)}`
+}
+
+type BatchAwareGuest = Guest & {
+  send_file: (name: string, size: number, reader: unknown, batchJson?: string) => Promise<void>
+  send_file_to: (
+    peer: string,
+    name: string,
+    size: number,
+    reader: unknown,
+    batchJson?: string,
+  ) => Promise<void>
+}
 
 export interface BatchRecord {
   name: string
@@ -69,24 +89,42 @@ export function useBatch(onRecord?: (record: BatchRecord) => void) {
     if (picked) {
       if (picked.length > 500) throw 'limit'
       files = picked
+      const allImages = picked.length > 0 && picked.every(isImageFile)
+      const totalBytes = picked.reduce((sum, f) => sum + (f?.size || 0), 0)
       batch.value = {
+        id: nextBatchId(),
         peer,
+        kind: allImages ? 'image' : undefined,
+        totalBytes,
+        doneBytes: 0,
         running: false,
-        items: files.map((file) => ({ name: file!.name, status: 'queued' })),
+        items: files.map((file) => ({ name: file!.name, size: file!.size, status: 'queued' })),
       }
     }
     const current = batch.value
     if (!current || current.peer !== peer) return
-    current.running = true
-    running = endpoint
-    stopped = false
-    for (const item of current.items) {
-      if (item.status !== 'done' && item.status !== 'denied') {
+    current.id = current.id || nextBatchId()
+    let totalBytes = 0
+    let completedBytes = 0
+    for (const [idx, item] of current.items.entries()) {
+      const size = files[idx]?.size ?? item.size ?? 0
+      item.size = size
+      totalBytes += size
+      if (item.status === 'done' || item.status === 'denied') {
+        completedBytes += size
+      } else {
         item.status = 'queued'
         item.error = undefined
       }
     }
+    current.totalBytes = totalBytes
+    current.doneBytes = completedBytes
+    current.running = true
+    running = endpoint
+    stopped = false
+    const sender = endpoint as BatchAwareGuest
     try {
+      const totalCount = current.items.length
       for (const [index, item] of current.items.entries()) {
         if (stopped || batch.value !== current) break
         const file = files[index]
@@ -95,14 +133,27 @@ export function useBatch(onRecord?: (record: BatchRecord) => void) {
         phase.value = 'hashing'
         progress.value = 0
         total.value = file.size
+        const batchMeta: BatchInfo | undefined =
+          totalCount > 1
+            ? {
+                id: current.id!,
+                index: index + 1,
+                count: totalCount,
+                totalBytes: current.totalBytes || file.size,
+                offsetBytes: Math.min(current.doneBytes || 0, current.totalBytes || file.size),
+                kind: current.kind,
+              }
+            : undefined
+        const batchJson = batchMeta ? JSON.stringify(batchMeta) : undefined
         try {
           if (file.size > WEB_LIMIT) throw 'limit'
           const reader = async (offset: number, length: number) =>
             new Uint8Array(await file.slice(offset, offset + length).arrayBuffer())
           touchProgress(0, 'hashing', file.size)
-          if (peer) await endpoint.send_file_to(peer, file.name, file.size, reader)
-          else await endpoint.send_file(file.name, file.size, reader)
+          if (peer) await sender.send_file_to(peer, file.name, file.size, reader, batchJson)
+          else await sender.send_file(file.name, file.size, reader, batchJson)
           item.status = 'done'
+          current.doneBytes = (current.doneBytes || 0) + file.size
           files[index] = undefined
           onRecord?.({ name: file.name, size: file.size, status: 'done' })
         } catch (e) {
@@ -111,10 +162,12 @@ export function useBatch(onRecord?: (record: BatchRecord) => void) {
             onRecord?.({ name: file.name, size: file.size, status: 'cancelled' })
           } else if (e === 'denied') {
             item.status = 'denied'
+            current.doneBytes = (current.doneBytes || 0) + file.size
             files[index] = undefined
             onRecord?.({ name: file.name, size: file.size, status: 'denied' })
           } else {
             item.status = 'failed'
+            current.doneBytes = (current.doneBytes || 0) + file.size
             item.error =
               typeof e === 'string' && ['limit', 'filename', 'offline', 'file', 'save'].includes(e)
                 ? e

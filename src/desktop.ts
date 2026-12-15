@@ -2,7 +2,7 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import type { Center, Batch } from './account'
+import type { Batch, BatchInfo, Center } from './account'
 
 export interface Device {
   guest?: boolean
@@ -24,6 +24,7 @@ export interface Job {
   time: number
   peer: string
   path?: string
+  batch?: BatchInfo
 }
 
 interface Request {
@@ -34,6 +35,7 @@ interface Request {
   kind?: string
   file?: string
   size?: number
+  batch?: BatchInfo
   until: number
 }
 

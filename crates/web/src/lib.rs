@@ -8,8 +8,8 @@ use iroh::{
 };
 use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
 use ruxhop_wire::{
-    ALPN, ClipboardInfo, FileInfo, Member, Reply, Request, Ticket, WEB_LIMIT, match_code, read,
-    valid_name, write,
+    ALPN, BatchInfo, ClipboardInfo, FileInfo, Member, Reply, Request, Ticket, WEB_LIMIT,
+    match_code, read, valid_name, write,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -171,9 +171,15 @@ impl Guest {
         }
     }
 
-    pub async fn send_file(&self, name: String, size: f64, reader: Function) -> Result<(), JsValue> {
+    pub async fn send_file(
+        &self,
+        name: String,
+        size: f64,
+        reader: Function,
+        batch_json: Option<String>,
+    ) -> Result<(), JsValue> {
         let owner = self.owner.ok_or(JsValue::from_str("denied"))?;
-        self.send_file_to(owner.to_string(), name, size, reader)
+        self.send_file_to(owner.to_string(), name, size, reader, batch_json)
             .await
     }
 
@@ -183,12 +189,19 @@ impl Guest {
         name: String,
         size: f64,
         reader: Function,
+        batch_json: Option<String>,
     ) -> Result<(), JsValue> {
         let id = peer.parse().map_err(|_| JsValue::from_str("invalid"))?;
         if !allowed(&self.peers, id) || self.cancel.borrow().is_some() {
             return Err("denied".into());
         }
-        let (task, handle) = abortable(self.upload_stream(id, name, size, reader));
+        let batch: Option<BatchInfo> = match batch_json {
+            Some(raw) if !raw.trim().is_empty() => Some(
+                serde_json::from_str(&raw).map_err(|_| JsValue::from_str("invalid"))?,
+            ),
+            _ => None,
+        };
+        let (task, handle) = abortable(self.upload_stream(id, name, size, reader, batch));
         *self.cancel.borrow_mut() = Some(handle);
         let result = task.await;
         self.cancel.borrow_mut().take();
@@ -334,6 +347,7 @@ impl Guest {
         name: String,
         size: f64,
         reader: Function,
+        batch: Option<BatchInfo>,
     ) -> Result<()> {
         ensure!(
             size.is_finite() && size >= 0.0 && size <= MAX_SAFE_JS_INT,
@@ -341,11 +355,12 @@ impl Guest {
         );
         let total = size as u64;
         ensure!(total <= WEB_LIMIT, "limit");
-        // Validate filename before hashing a large file.
+        // Validate filename and batch metadata before hashing a large file.
         FileInfo {
             name: name.clone(),
             size: total,
             hash: "0".repeat(64),
+            batch: batch.clone(),
         }
         .check()?;
 
@@ -372,6 +387,7 @@ impl Guest {
             name,
             size: total,
             hash: hex::encode(hasher.finalize()),
+            batch,
         };
         file.check()?;
 
@@ -496,7 +512,7 @@ async fn stream_into_sink(
     let mut buf = vec![0u8; STREAM_CHUNK];
     event(
         cb,
-        json!({"type":"recvProgress","phase":"receiving","done":done,"size":file.size,"name":file.name}),
+        json!({"type":"recvProgress","phase":"receiving","done":done,"size":file.size,"name":file.name,"batch":file.batch}),
         JsValue::NULL,
     );
     while done < file.size {
@@ -508,7 +524,7 @@ async fn stream_into_sink(
         done += need as u64;
         event(
             cb,
-            json!({"type":"recvProgress","phase":"receiving","done":done,"size":file.size,"name":file.name}),
+            json!({"type":"recvProgress","phase":"receiving","done":done,"size":file.size,"name":file.name,"batch":file.batch}),
             JsValue::NULL,
         );
     }
@@ -518,7 +534,7 @@ async fn stream_into_sink(
     call_sink(sink, "closeWriter", &[]).await?;
     event(
         cb,
-        json!({"type":"recvProgress","phase":"verifying","done":file.size,"size":file.size,"name":file.name}),
+        json!({"type":"recvProgress","phase":"verifying","done":file.size,"size":file.size,"name":file.name,"batch":file.batch}),
         JsValue::NULL,
     );
 

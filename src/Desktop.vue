@@ -35,6 +35,7 @@ import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
 import DesktopSetup from './components/DesktopSetup.vue'
 import { useChrome } from './chrome'
+import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDesktop, type Device, type Job } from './desktop'
 import { size } from './i18n'
 import { formatHistoryTime, groupByDate, type DateGroupKey } from './utils/format'
@@ -82,11 +83,19 @@ const qr = ref('')
 // Immersive transfer stage state
 const stagePeerId = ref('')
 const stageDirection = ref<'send' | 'receive'>('send')
+const {
+  state: incomingBatch,
+  start: startIncomingBatch,
+  finishItem: finishIncomingBatchItem,
+  clear: clearIncomingBatch,
+} = useIncomingBatch()
 const stageOutcome = ref<{
   mode: Exclude<StageMode, 'idle' | 'active'>
   jobId?: string
   fileName?: string
   totalBytes?: number
+  outcomeCount?: number
+  outcomeKind?: string
   errorCode?: string
   canReveal?: boolean
   canRetry?: boolean
@@ -188,19 +197,67 @@ const stageMode = computed<StageMode>(() => {
   ) {
     return 'active'
   }
+  if (
+    stageDirection.value === 'receive' &&
+    incomingBatch.value?.waitingNext &&
+    incomingBatch.value.peerId === stagePeerId.value
+  ) {
+    return 'active'
+  }
   if (stageOutcome.value) return stageOutcome.value.mode
   return 'idle'
 })
 
 const stageBatchMeta = computed(() => {
-  const b = v.value?.batch
-  if (!b || b.peer !== stagePeerId.value || stageDirection.value !== 'send') {
-    return { index: 1, count: 1 }
+  if (stageDirection.value === 'receive') {
+    const job = stageActiveJob.value
+    const info = job?.batch
+    if (info && info.count > 1) {
+      const totalBytes = Math.max(info.totalBytes, info.offsetBytes + (job?.size || 0))
+      const doneBytes = Math.min(totalBytes, info.offsetBytes + (job?.done || 0))
+      return {
+        id: info.id,
+        index: info.index,
+        count: info.count,
+        kind: info.kind,
+        doneBytes,
+        totalBytes,
+      }
+    }
+    const pending = incomingBatch.value
+    if (pending && pending.peerId === stagePeerId.value && pending.count > 1) {
+      return {
+        id: pending.id,
+        index: Math.min(pending.index + (pending.waitingNext ? 1 : 0), pending.count),
+        count: pending.count,
+        kind: pending.kind,
+        doneBytes: pending.doneBytes,
+        totalBytes: pending.totalBytes,
+      }
+    }
+    return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
   }
-  const done = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
+
+  const b = v.value?.batch
+  if (!b || b.peer !== stagePeerId.value) {
+    return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
+  }
+  const count = b.items.length
+  const sendingIdx = b.items.findIndex((i) => i.status === 'sending')
+  const doneCount = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
+  const index = sendingIdx >= 0 ? sendingIdx + 1 : Math.min(doneCount + 1, count)
+  const job = stageActiveJob.value
+  const activeContribution =
+    job && (job.status === 'sending' || job.status === 'verifying') ? job.done : 0
+  const totalBytes = Math.max(b.totalBytes || 0, (b.doneBytes || 0) + (job?.size || 0))
+  const doneBytes = Math.min(totalBytes, (b.doneBytes || 0) + activeContribution)
   return {
-    index: Math.min(done + 1, b.items.length),
-    count: b.items.length,
+    id: b.id,
+    index,
+    count,
+    kind: b.kind,
+    doneBytes,
+    totalBytes,
   }
 })
 
@@ -251,6 +308,7 @@ watchEffect(() => {
 })
 
 onBeforeUnmount(() => {
+  clearIncomingBatch()
   setSubpage(null)
   setHasUpdate(false)
 })
@@ -448,6 +506,7 @@ function openMiniJob() {
 }
 
 function leaveStage() {
+  clearIncomingBatch()
   const shouldClearBatch =
     v.value?.batch && !v.value.batch.running && v.value.batch.peer === stagePeerId.value
   stagePeerId.value = ''
@@ -458,6 +517,7 @@ function leaveStage() {
 }
 
 function resetStage() {
+  clearIncomingBatch()
   stageOutcome.value = undefined
   stageDirection.value = 'send'
   if (v.value?.batch && !v.value.batch.running) {
@@ -467,12 +527,14 @@ function resetStage() {
 
 function stagePick(op: 'pick' | 'folder') {
   if (!stagePeerId.value || sending.value) return
+  clearIncomingBatch()
   stageOutcome.value = undefined
   stageDirection.value = 'send'
   void send(op, stagePeerId.value)
 }
 
 function stageCancel() {
+  clearIncomingBatch()
   if (stageDirection.value === 'receive' && incomingJob.value) {
     void act('cancel', { id: incomingJob.value.id })
   } else if (v.value?.batch?.running) {
@@ -577,12 +639,14 @@ watch(
   () => incomingJob.value?.id,
   (id) => {
     if (id && id !== lastIncomingJobId && incomingJob.value) {
+      const job = incomingJob.value
       lastIncomingJobId = id
       closeSettings()
       close()
-      stagePeerId.value = incomingJob.value.peer
+      stagePeerId.value = job.peer
       stageDirection.value = 'receive'
       stageOutcome.value = undefined
+      startIncomingBatch(job.peer, job.name, job.batch)
     }
   },
 )
@@ -597,18 +661,64 @@ watch(
       return
     }
     if (!stagePeerId.value) return
+    if (
+      stageDirection.value === 'send' &&
+      batchRunning &&
+      v.value?.batch?.peer === stagePeerId.value
+    ) {
+      return
+    }
     if (lastActiveJobId) {
       const finished = recentJobs.value.find((j) => j.id === lastActiveJobId)
       if (finished) {
         lastActiveJobId = ''
         const batch = v.value?.batch
         const failedBatch = batch?.items.find((i) => i.status === 'failed')
+        if (finished.incoming && finished.batch && finished.batch.count > 1 && finished.status === 'done') {
+          const doneBatch = finishIncomingBatchItem(
+            {
+              peerId: finished.peer,
+              fileName: finished.name,
+              size: finished.size,
+              batch: finished.batch,
+              jobId: finished.id,
+            },
+            (res) => {
+              stageOutcome.value = {
+                mode: 'done',
+                jobId: res.jobId,
+                fileName: res.fileName,
+                totalBytes: res.totalBytes,
+                outcomeCount: res.outcomeCount,
+                outcomeKind: res.outcomeKind,
+                canReveal: true,
+              }
+            },
+          )
+          if (doneBatch) {
+            stageOutcome.value = {
+              mode: 'done',
+              jobId: doneBatch.jobId,
+              fileName: doneBatch.fileName,
+              totalBytes: doneBatch.totalBytes,
+              outcomeCount: doneBatch.outcomeCount,
+              outcomeKind: doneBatch.outcomeKind,
+              canReveal: canRevealJob(finished),
+            }
+          }
+          return
+        }
+        if (finished.incoming) clearIncomingBatch()
         if (finished.status === 'done') {
+          const isSendMulti = !finished.incoming && batch && batch.peer === stagePeerId.value && batch.items.length > 1
+          const doneItems = isSendMulti ? batch.items.filter((i) => i.status === 'done').length : 1
           stageOutcome.value = {
             mode: 'done',
             jobId: finished.id,
             fileName: finished.name,
-            totalBytes: finished.size,
+            totalBytes: isSendMulti ? batch.totalBytes || finished.size : finished.size,
+            outcomeCount: isSendMulti ? doneItems : 1,
+            outcomeKind: isSendMulti ? batch.kind : undefined,
             canReveal: canRevealJob(finished),
           }
         } else if (finished.status === 'cancelled' || finished.status === 'denied') {
@@ -642,10 +752,12 @@ watch(
       v.value.batch.peer === stagePeerId.value &&
       !stageOutcome.value
     ) {
-      const items = v.value.batch.items
+      const b = v.value.batch
+      const items = b.items
       const failed = items.find((i) => i.status === 'failed')
       const cancelled = items.find((i) => i.status === 'cancelled' || i.status === 'denied')
-      const lastDone = [...items].reverse().find((i) => i.status === 'done')
+      const doneItems = items.filter((i) => i.status === 'done')
+      const lastDone = doneItems[doneItems.length - 1]
       if (failed) {
         stageOutcome.value = {
           mode: 'failed',
@@ -664,6 +776,9 @@ watch(
         stageOutcome.value = {
           mode: 'done',
           fileName: lastDone.name,
+          totalBytes: b.totalBytes,
+          outcomeCount: doneItems.length,
+          outcomeKind: b.kind,
         }
       }
     }
@@ -838,12 +953,31 @@ watch(
     :peer-online="Boolean(stageDevice.route)"
     :mode="stageMode"
     :incoming="stageDirection === 'receive'"
-    :phase="stageActiveJob?.status || (v.batch?.running ? 'packing' : undefined)"
-    :file-name="stageActiveJob?.name || stageOutcome?.fileName"
+    :phase="
+      stageActiveJob?.status ||
+      (stageDirection === 'receive' && incomingBatch?.waitingNext
+        ? 'receiving'
+        : v.batch?.running
+          ? 'packing'
+          : undefined)
+    "
+    :file-name="
+      stageActiveJob?.name ||
+      (stageDirection === 'receive' && incomingBatch?.waitingNext
+        ? incomingBatch.lastFileName
+        : undefined) ||
+      stageOutcome?.fileName
+    "
     :done-bytes="stageActiveJob?.done"
     :total-bytes="stageActiveJob?.size || stageOutcome?.totalBytes"
+    :batch-id="stageBatchMeta.id"
+    :batch-kind="stageBatchMeta.kind"
+    :batch-done-bytes="stageBatchMeta.doneBytes"
+    :batch-total-bytes="stageBatchMeta.totalBytes"
     :item-index="stageBatchMeta.index"
     :item-count="stageBatchMeta.count"
+    :outcome-count="stageOutcome?.outcomeCount"
+    :outcome-kind="stageOutcome?.outcomeKind"
     :error-code="stageOutcome?.errorCode"
     :can-reveal="stageOutcome?.canReveal"
     :can-retry="stageOutcome?.canRetry"
@@ -1090,7 +1224,12 @@ watch(
     <template v-if="req">
       <div class="modal-center">
         <strong class="break">{{ req.name }}</strong>
-        <p v-if="req.file" class="info-sub break">{{ req.file }} · {{ size(req.size || 0) }}</p>
+        <p v-if="req.file" class="info-sub break">
+          {{ req.file }} · {{ size(req.size || 0) }}
+          <template v-if="req.batch && req.batch.count > 1">
+            · {{ t('batchItemTag', { i: req.batch.index, n: req.batch.count }) }}
+          </template>
+        </p>
         <template v-if="req.code">
           <p v-if="req.type !== 'verify'" class="info-sub">{{ t('verify') }}</p>
           <strong class="verify-code">{{ req.code }}</strong>
