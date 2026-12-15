@@ -8,7 +8,8 @@ use iroh::{
 };
 use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
 use relayleaf_wire::{
-    ALPN, FileInfo, Member, Reply, Request, Ticket, WEB_LIMIT, match_code, read, valid_name, write,
+    ALPN, ClipboardInfo, FileInfo, Member, Reply, Request, Ticket, WEB_LIMIT, match_code, read,
+    valid_name, write,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -193,6 +194,21 @@ impl Guest {
         self.cancel.borrow_mut().take();
         result
             .map_err(|_| JsValue::from_str("cancelled"))?
+            .map_err(err)
+    }
+
+    pub async fn send_clipboard(
+        &self,
+        peer: String,
+        kind: String,
+        data: Uint8Array,
+    ) -> Result<(), JsValue> {
+        let id: EndpointId = peer.parse().map_err(|_| JsValue::from_str("invalid"))?;
+        if !allowed(&self.peers, id) {
+            return Err("denied".into());
+        }
+        self.push_clipboard(id, kind, data.to_vec())
+            .await
             .map_err(err)
     }
 }
@@ -434,6 +450,29 @@ impl Guest {
         guard.armed = false;
         Ok(())
     }
+
+    async fn push_clipboard(&self, peer: EndpointId, kind: String, bytes: Vec<u8>) -> Result<()> {
+        let mut raw_id = [0u8; 16];
+        getrandom::fill(&mut raw_id).map_err(|_| anyhow::anyhow!("invalid"))?;
+        let item = ClipboardInfo {
+            id: hex::encode(raw_id),
+            kind,
+            size: bytes.len() as u64,
+            hash: hex::encode(Sha256::digest(&bytes)),
+            time: (js_sys::Date::now() / 1000.0) as u64,
+            width: None,
+            height: None,
+        };
+        item.check()?;
+        let c = self.ep.connect(peer, ALPN).await?;
+        let (mut tx, mut rx) = c.open_bi().await?;
+        ensure!(allowed(&self.peers, peer), "denied");
+        write(&mut tx, &Request::Clipboard { item }).await?;
+        tx.write_all(&bytes).await?;
+        tx.finish()?;
+        ensure!(matches!(read(&mut rx).await?, Reply::Saved), "denied");
+        Ok(())
+    }
 }
 
 struct ReceivingGuard<'a>(&'a Cell<bool>, &'a CancelSlot);
@@ -517,6 +556,65 @@ async fn finish_reply(tx: &mut SendStream, reply: Reply) -> Result<()> {
     Ok(())
 }
 
+async fn receive_clipboard(
+    peer: EndpointId,
+    item: ClipboardInfo,
+    tx: &mut SendStream,
+    rx: &mut RecvStream,
+    peers: &Peers,
+    cb: &Function,
+) -> Result<()> {
+    item.check()?;
+    let total = item.size as usize;
+    let mut data = vec![0u8; total];
+    let mut offset = 0usize;
+    while offset < total {
+        ensure!(allowed(peers, peer), "denied");
+        let need = (total - offset).min(STREAM_CHUNK);
+        rx.read_exact(&mut data[offset..offset + need]).await?;
+        offset += need;
+    }
+    let mut extra = [0u8; 1];
+    ensure!(rx.read(&mut extra).await?.is_none(), "file");
+    let actual = hex::encode(Sha256::digest(&data));
+    ensure!(actual == item.hash, "file");
+
+    if item.kind == "text/plain" {
+        let text = String::from_utf8(data).map_err(|_| anyhow::anyhow!("file"))?;
+        ensure!(!text.trim().is_empty(), "file");
+        event(
+            cb,
+            json!({
+                "type": "clipboard",
+                "id": item.id,
+                "peer": peer.to_string(),
+                "kind": item.kind,
+                "size": item.size,
+                "hash": item.hash,
+                "time": item.time,
+                "text": text,
+            }),
+            JsValue::NULL,
+        );
+    } else {
+        let arr = Uint8Array::from(&data[..]);
+        event(
+            cb,
+            json!({
+                "type": "clipboard",
+                "id": item.id,
+                "peer": peer.to_string(),
+                "kind": item.kind,
+                "size": item.size,
+                "hash": item.hash,
+                "time": item.time,
+            }),
+            arr.into(),
+        );
+    }
+    finish_reply(tx, Reply::Saved).await
+}
+
 async fn receive(
     c: Connection,
     cb: &Function,
@@ -529,6 +627,9 @@ async fn receive(
     let file = match read(&mut rx).await? {
         Request::Sync { group: None } if allowed(peers, peer) => {
             return finish_reply(&mut tx, Reply::Pong).await;
+        }
+        Request::Clipboard { item } if allowed(peers, peer) => {
+            return receive_clipboard(peer, item, &mut tx, &mut rx, peers, cb).await;
         }
         Request::Offer { file } if allowed(peers, peer) && !busy.replace(true) => file,
         _ => {

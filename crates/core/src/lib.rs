@@ -1,6 +1,7 @@
 //! Authenticated device group and file transfer engine. No HTTP file server.
 #[cfg(not(target_os = "ios"))]
 mod center;
+pub mod clipboard;
 mod directory;
 mod discovery;
 mod mobile;
@@ -37,6 +38,7 @@ pub struct Engine {
     http: tokio::sync::OnceCell<reqwest::Client>,
     limit: Arc<Semaphore>,
     hints: Mutex<HashMap<String, (SocketAddr, u64)>>,
+    clipboard_tx: tokio::sync::broadcast::Sender<clipboard::ClipboardEvent>,
     pub(crate) port: u16,
 }
 pub fn new_secret() -> [u8; 32] {
@@ -90,6 +92,7 @@ impl Engine {
             http: Default::default(),
             limit: Arc::new(Semaphore::new(24)),
             hints: Mutex::new(HashMap::new()),
+            clipboard_tx: tokio::sync::broadcast::channel(32).0,
         });
         this.start();
         #[cfg(not(target_os = "ios"))]
@@ -134,6 +137,8 @@ impl Engine {
             "dismiss" => self.lock().error = None,
             "clear" => self.clear_history()?,
             "removeHistory" => self.remove_history(id)?,
+            "clipboardRemove" => self.remove_clipboard(id)?,
+            "clipboardClear" => self.clear_clipboard(),
             "cancel" => {
                 let mut s = self.lock();
                 if s.jobs.contains_key(id) {

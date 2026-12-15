@@ -8,6 +8,7 @@ import {
   RefreshCw,
   History,
   Monitor,
+  Clipboard,
   Ellipsis,
   Globe2,
   ArrowLeft,
@@ -26,6 +27,7 @@ import CenterLogin from './CenterLogin.vue'
 import AccountPanel from './AccountPanel.vue'
 import Artwork from './Artwork.vue'
 import AppTooltip from './components/AppTooltip.vue'
+import ClipboardPanel, { type ClipboardDisplayItem } from './components/ClipboardPanel.vue'
 import DeviceIdChip from './components/DeviceIdChip.vue'
 import ModalSheet from './components/ModalSheet.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
@@ -54,6 +56,9 @@ const {
   dragging,
   updateState,
   updateInfo,
+  clipboardImages,
+  loadingClipboardIds,
+  fetchClipboardImage,
   notify,
   act,
   send,
@@ -66,7 +71,9 @@ const { t, locale, te } = useI18n()
 const { setSubpage, setHasUpdate } = useChrome()
 
 const login = ref(false)
-const page = ref<'home' | 'history'>('home')
+const page = ref<'home' | 'clipboard' | 'history'>('home')
+const clipboardUnread = ref(0)
+const clipboardSending = ref(false)
 const mode = ref<'create' | 'join'>('create')
 const name = ref(t('defaultName'))
 const nameTouched = ref(false)
@@ -109,15 +116,50 @@ const dateGroupLabels: Record<DateGroupKey, string> = {
 }
 
 const tabItems = computed<TabItem[]>(() => [
-  { key: 'home', label: t('home'), icon: Monitor },
-  { key: 'history', label: t('history'), icon: History, badge: activeJobs.value.length || undefined },
+  { key: 'home', label: t('tabDevices'), icon: Monitor },
+  {
+    key: 'clipboard',
+    label: t('tabClipboard'),
+    icon: Clipboard,
+    badge: clipboardUnread.value || undefined,
+  },
+  { key: 'history', label: t('tabHistory'), icon: History, badge: activeJobs.value.length || undefined },
 ])
 
 function switchPage(key: string) {
-  if (key === 'home' || key === 'history') {
+  if (key === 'home' || key === 'clipboard' || key === 'history') {
     page.value = key
+    if (key === 'clipboard') clipboardUnread.value = 0
   }
 }
+
+const clipboardItems = computed<ClipboardDisplayItem[]>(() =>
+  (v.value?.clipboard ?? []).map((item) => ({
+    id: item.id,
+    peerName: item.peerName,
+    incoming: item.incoming,
+    kind: item.kind,
+    text: item.text,
+    imageUrl: item.hasImage ? clipboardImages.value[item.id] : undefined,
+    width: item.width,
+    height: item.height,
+    loaded: item.loaded,
+    loading: Boolean(loadingClipboardIds.value[item.id]),
+    size: item.size,
+    time: item.time,
+  })),
+)
+
+watch(
+  () => v.value?.clipboardSeq,
+  (next, prev) => {
+    if (next === undefined || prev === undefined || next === prev) return
+    const latest = v.value?.clipboard?.[0]
+    if (latest?.incoming && page.value !== 'clipboard') {
+      clipboardUnread.value += 1
+    }
+  },
+)
 
 const devices = computed(() => {
   const list = [...(v.value?.devices ?? [])]
@@ -309,6 +351,48 @@ const toggleAutostart = () => act('autostart', { value: !v.value?.autostart })
 const toggleContextMenu = () =>
   act('contextMenu', { value: !v.value?.contextMenu, label: t('contextMenuLabel') })
 const toggleAutoUpdate = () => act('autoUpdate', { value: !(v.value?.autoUpdate ?? true) })
+const toggleClipboardSync = () =>
+  act('clipboardSync', { value: !(v.value?.clipboardSync ?? true) })
+
+async function handleSendClipboardText(text: string) {
+  clipboardSending.value = true
+  try {
+    if (await act('clipboardSend', { kind: 'text/plain', text })) {
+      notify(t(onlineCount.value ? 'clipboardSent' : 'clipboardNoOnline'))
+    }
+  } finally {
+    clipboardSending.value = false
+  }
+}
+
+async function handleSendClipboardImage(_bytes: Uint8Array, dataUrl: string) {
+  clipboardSending.value = true
+  try {
+    if (await act('clipboardSend', { kind: 'image/png', data: dataUrl })) {
+      notify(t(onlineCount.value ? 'clipboardSent' : 'clipboardNoOnline'))
+    }
+  } finally {
+    clipboardSending.value = false
+  }
+}
+
+async function handleCopyClipboard(id: string) {
+  if (await act('clipboardCopy', { id })) {
+    notify(t('copied'))
+  }
+}
+
+function handleSaveClipboard(id: string) {
+  void act('clipboardSave', { id })
+}
+
+function handleRemoveClipboard(id: string) {
+  void act('clipboardRemove', { id })
+}
+
+function handleClearClipboard() {
+  void act('clipboardClear')
+}
 
 async function handleCheckUpdate() {
   const info = await checkUpdate(false)
@@ -684,6 +768,7 @@ watch(
       :host="host"
       :internet="v.internet"
       :auto-all="v.autoAll ?? true"
+      :clipboard-sync="v.clipboardSync ?? true"
       :autostart="v.autostart"
       :context-menu="v.contextMenu"
       :can-context-menu="v.canContextMenu"
@@ -704,6 +789,7 @@ watch(
       "
       @toggle-network="network"
       @toggle-auto-all="toggleAutoAll"
+      @toggle-clipboard-sync="toggleClipboardSync"
       @toggle-autostart="toggleAutostart"
       @toggle-context-menu="toggleContextMenu"
       @toggle-auto-update="toggleAutoUpdate"
@@ -889,6 +975,38 @@ watch(
       </div>
     </div>
 
+    <div v-else-if="page === 'clipboard'" class="page-toolbar">
+      <span class="page-toolbar-title">
+        {{
+          clipboardItems.length
+            ? t('clipboardCount', { n: clipboardItems.length })
+            : t(v.clipboardSync !== false ? 'clipboardSyncOn' : 'clipboardSyncOff')
+        }}
+      </span>
+      <div class="page-toolbar-actions">
+        <AppTooltip :content="t('clipboardSyncInfo')">
+          <button
+            type="button"
+            class="toolbar-text-btn"
+            :class="{ 'is-active-sync': v.clipboardSync !== false }"
+            @click="toggleClipboardSync"
+          >
+            <span class="sync-dot" :class="{ 'is-on': v.clipboardSync !== false }" />
+            <span>{{ t(v.clipboardSync !== false ? 'clipboardSyncOn' : 'clipboardSyncOff') }}</span>
+          </button>
+        </AppTooltip>
+        <button
+          v-if="clipboardItems.length"
+          type="button"
+          class="toolbar-text-btn is-danger"
+          @click="handleClearClipboard"
+        >
+          <Trash2 />
+          <span>{{ t('clear') }}</span>
+        </button>
+      </div>
+    </div>
+
     <div v-else-if="page === 'history' && recentJobs.length" class="page-toolbar">
       <span class="page-toolbar-title">
         {{ t('recordCount', { n: recentJobs.length }) }}
@@ -978,6 +1096,21 @@ watch(
             </AppTooltip>
           </div>
         </div>
+      </div>
+
+      <div v-else-if="page === 'clipboard'" class="content-wrap">
+        <ClipboardPanel
+          :items="clipboardItems"
+          :sending="clipboardSending"
+          can-save
+          @send-text="handleSendClipboardText"
+          @send-image="handleSendClipboardImage"
+          @load-image="(id) => fetchClipboardImage(id, true)"
+          @copy-item="handleCopyClipboard"
+          @save-item="handleSaveClipboard"
+          @remove-item="handleRemoveClipboard"
+          @error="problem"
+        />
       </div>
 
       <div v-else class="content-wrap">
@@ -1307,5 +1440,22 @@ watch(
   white-space: pre-wrap;
   max-height: 180px;
   overflow-y: auto;
+}
+
+.toolbar-text-btn.is-active-sync {
+  color: var(--brand-text);
+}
+
+.sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.6;
+}
+
+.sync-dot.is-on {
+  background: var(--success-dot);
+  opacity: 1;
 }
 </style>

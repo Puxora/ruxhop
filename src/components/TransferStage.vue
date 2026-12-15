@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { isTauri } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AlertCircle,
   Check,
@@ -204,12 +206,20 @@ function handleConfirmStop() {
   confirmStop.value = false
   emit('cancel')
 }
+
+function startStageDrag(event: MouseEvent) {
+  if (!isTauri() || event.button !== 0 || event.detail > 1) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button, a, input, textarea, [role="button"]')) return
+  event.preventDefault()
+  void getCurrentWindow().startDragging().catch(() => {})
+}
 </script>
 
 <template>
   <section class="stage-root">
     <div class="stage-body">
-      <header class="stage-head">
+      <header class="stage-head" @mousedown="startStageDrag">
         <AppTooltip :content="peerName" only-when-truncated>
           <h1 class="stage-peer">{{ peerName }}</h1>
         </AppTooltip>

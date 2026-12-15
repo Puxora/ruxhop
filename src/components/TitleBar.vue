@@ -23,21 +23,22 @@ const desktop = isTauri()
 
 const showSettingsBtn = computed(() => !props.subpage?.hideSettings)
 
-async function startDrag(event: MouseEvent) {
-  if (!desktop || event.button !== 0) return
-  try {
-    await getCurrentWindow().startDragging()
-  } catch {
-    // Ignore when dragging is not permitted
-  }
+function startDrag(event: MouseEvent) {
+  if (!desktop || event.button !== 0 || event.detail > 1) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button, a, input, textarea, [role="button"]')) return
+  event.preventDefault()
+  void getCurrentWindow().startDragging().catch(() => {})
 }
 
-async function minimizeWindow() {
+async function minimizeWindow(event: MouseEvent) {
+  ;(event.currentTarget as HTMLElement | null)?.blur()
   if (!desktop) return
   await getCurrentWindow().minimize()
 }
 
-async function closeWindow() {
+async function closeWindow(event: MouseEvent) {
+  ;(event.currentTarget as HTMLElement | null)?.blur()
   if (!desktop) return
   await getCurrentWindow().close()
 }
@@ -47,7 +48,7 @@ async function closeWindow() {
   <header
     class="titlebar"
     :class="{ 'is-desktop': desktop, 'has-divider': Boolean(subpage?.divider) }"
-    @mousedown.self="startDrag"
+    @mousedown="startDrag"
   >
     <div v-if="subpage" class="titlebar-back-zone">
       <AppTooltip :content="t('back')" placement="bottom">
@@ -64,21 +65,12 @@ async function closeWindow() {
       <span v-if="subpage.title" class="titlebar-sub-title">{{ subpage.title }}</span>
     </div>
 
-    <div
-      v-else
-      class="brand-zone"
-      :data-tauri-drag-region="desktop ? '' : undefined"
-      @mousedown="startDrag"
-    >
+    <div v-else class="brand-zone">
       <img src="/relayleaf.svg" alt="" class="brand-logo" draggable="false" />
       <span class="brand-name">{{ t('title') }}</span>
     </div>
 
-    <div
-      class="drag-spacer"
-      :data-tauri-drag-region="desktop ? '' : undefined"
-      @mousedown="startDrag"
-    />
+    <div class="drag-spacer" />
 
     <div class="titlebar-actions">
       <AppTooltip v-if="showSettingsBtn" :content="t('settings')" placement="bottom">

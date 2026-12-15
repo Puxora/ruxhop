@@ -8,6 +8,7 @@ import {
   X,
   Ellipsis,
   Monitor,
+  Clipboard,
   Laptop,
   Smartphone,
   RefreshCw,
@@ -20,6 +21,7 @@ import Scanner from './Scanner.vue'
 import AccountPanel from './AccountPanel.vue'
 import CenterLogin from './CenterLogin.vue'
 import AppTooltip from './components/AppTooltip.vue'
+import ClipboardPanel, { type ClipboardDisplayItem } from './components/ClipboardPanel.vue'
 import DeviceIdChip from './components/DeviceIdChip.vue'
 import ModalSheet from './components/ModalSheet.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
@@ -51,6 +53,11 @@ interface SessionRecord {
   time: number
   url?: string
   cleanup?: () => Promise<void>
+}
+
+interface WebClipboardItem extends ClipboardDisplayItem {
+  hash?: string
+  blob?: Blob
 }
 
 interface IncomingOffer {
@@ -109,7 +116,10 @@ const selected = ref<Member>()
 const alias = ref('')
 const target = ref('')
 const grantText = ref('')
-const page = ref<'home' | 'history'>('home')
+const page = ref<'home' | 'clipboard' | 'history'>('home')
+const clipboardItems = ref<WebClipboardItem[]>([])
+const clipboardUnread = ref(0)
+const clipboardSending = ref(false)
 
 // Immersive Transfer Stage state
 const stageOpen = ref(false)
@@ -196,10 +206,16 @@ const stagePeerMeta = computed(() => {
 })
 
 const tabItems = computed<TabItem[]>(() => [
-  { key: 'home', label: t('home'), icon: Monitor },
+  { key: 'home', label: t('tabDevices'), icon: Monitor },
+  {
+    key: 'clipboard',
+    label: t('tabClipboard'),
+    icon: Clipboard,
+    badge: clipboardUnread.value || undefined,
+  },
   {
     key: 'history',
-    label: t('history'),
+    label: t('tabHistory'),
     icon: History,
     badge: (receiving.value ? 1 : 0) || undefined,
   },
@@ -286,9 +302,129 @@ watchEffect(() => {
 })
 
 function switchPage(key: string) {
-  if (key === 'home' || key === 'history') {
+  if (key === 'home' || key === 'clipboard' || key === 'history') {
     page.value = key
+    if (key === 'clipboard') clipboardUnread.value = 0
   }
+}
+
+function pushWebClipboard(entry: WebClipboardItem) {
+  const prevIdx = entry.hash ? clipboardItems.value.findIndex((i) => i.hash === entry.hash) : -1
+  if (prevIdx !== -1) {
+    const [removed] = clipboardItems.value.splice(prevIdx, 1)
+    if (removed?.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(removed.imageUrl)
+  }
+  clipboardItems.value.unshift(entry)
+  let images = 0
+  const kept: WebClipboardItem[] = []
+  for (const item of clipboardItems.value) {
+    if (item.kind === 'image/png') {
+      images += 1
+      if (images > 10) {
+        if (item.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(item.imageUrl)
+        continue
+      }
+    }
+    if (kept.length < 30) {
+      kept.push(item)
+    } else if (item.imageUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(item.imageUrl)
+    }
+  }
+  clipboardItems.value = kept
+  if (entry.incoming && page.value !== 'clipboard') {
+    clipboardUnread.value += 1
+  }
+}
+
+function clearWebClipboard() {
+  for (const item of clipboardItems.value) {
+    if (item.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(item.imageUrl)
+  }
+  clipboardItems.value = []
+  clipboardUnread.value = 0
+}
+
+function removeWebClipboard(id: string) {
+  const idx = clipboardItems.value.findIndex((i) => i.id === id)
+  if (idx === -1) return
+  const [removed] = clipboardItems.value.splice(idx, 1)
+  if (removed?.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(removed.imageUrl)
+}
+
+async function copyWebClipboard(id: string) {
+  const item = clipboardItems.value.find((i) => i.id === id)
+  if (!item) return
+  try {
+    if (item.kind === 'text/plain' && item.text) {
+      await navigator.clipboard.writeText(item.text)
+      showMessage(t('copied'))
+      return
+    }
+    if (item.kind === 'image/png' && item.blob && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': item.blob })])
+      showMessage(t('copied'))
+      return
+    }
+    saveWebClipboard(id)
+  } catch {
+    if (item.kind === 'image/png') saveWebClipboard(id)
+    else error('failed')
+  }
+}
+
+function saveWebClipboard(id: string) {
+  const item = clipboardItems.value.find((i) => i.id === id)
+  if (!item?.imageUrl) return
+  const a = document.createElement('a')
+  a.href = item.imageUrl
+  a.download = `Clipboard-${item.time}.png`
+  a.click()
+}
+
+async function broadcastWebClipboard(kind: 'text/plain' | 'image/png', bytes: Uint8Array, text?: string, dataUrl?: string) {
+  const ep = guest.value || endpoint.value
+  const sender = ep as
+    | (Guest & { send_clipboard?: (peer: string, kind: string, data: Uint8Array) => Promise<void> })
+    | undefined
+  const id = `${Date.now()}-${++recordSeq}`
+  const time = Math.floor(Date.now() / 1000)
+  const blob = kind === 'image/png' ? new Blob([bytes.slice()], { type: 'image/png' }) : undefined
+  const imageUrl = blob ? URL.createObjectURL(blob) : dataUrl
+  pushWebClipboard({
+    id,
+    peerName: me.value?.name || name.value,
+    incoming: false,
+    kind,
+    text,
+    imageUrl,
+    blob,
+    size: bytes.byteLength,
+    time,
+  })
+  const targets = directory.value
+    ? peers.value.filter((p) => p.online && !directory.value?.disconnected).map((p) => p.id)
+    : []
+  if (!sender?.send_clipboard || !targets.length) {
+    showMessage(t('clipboardNoOnline'))
+    return
+  }
+  clipboardSending.value = true
+  try {
+    await Promise.allSettled(targets.map((peerId) => sender.send_clipboard!(peerId, kind, bytes)))
+    showMessage(t('clipboardSent'))
+  } finally {
+    clipboardSending.value = false
+  }
+}
+
+function handleSendWebClipboardText(text: string) {
+  const bytes = new TextEncoder().encode(text)
+  void broadcastWebClipboard('text/plain', bytes, text)
+}
+
+function handleSendWebClipboardImage(bytes: Uint8Array, dataUrl: string) {
+  void broadcastWebClipboard('image/png', bytes, undefined, dataUrl)
 }
 
 const fmt = (secs: number) =>
@@ -437,6 +573,7 @@ function reset() {
   panel.value = ''
   clear()
   clearRecords()
+  clearWebClipboard()
   page.value = 'home'
 }
 
@@ -518,9 +655,31 @@ function cancelReceive() {
   ep?.cancel_receive()
 }
 
-function handle(raw: string) {
+function handle(raw: string, bytes?: Uint8Array) {
   const e = JSON.parse(raw)
   switch (e.type) {
+    case 'clipboard': {
+      const senderName = peers.value.find((m) => m.id === e.peer)?.name || owner.value
+      const kind = e.kind === 'image/png' ? 'image/png' : 'text/plain'
+      const blob =
+        kind === 'image/png' && bytes?.byteLength
+          ? new Blob([bytes.slice()], { type: 'image/png' })
+          : undefined
+      const imageUrl = blob ? URL.createObjectURL(blob) : undefined
+      pushWebClipboard({
+        id: e.id || `${Date.now()}-${++recordSeq}`,
+        peerName: senderName,
+        incoming: true,
+        kind,
+        text: kind === 'text/plain' ? e.text : undefined,
+        imageUrl,
+        blob,
+        hash: e.hash,
+        size: Number(e.size || 0),
+        time: Number(e.time || Math.floor(Date.now() / 1000)),
+      })
+      break
+    }
     case 'lookup':
       joinStep.value = 'guestLookup'
       break
@@ -847,6 +1006,18 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <div v-else-if="page === 'clipboard' && clipboardItems.length" class="page-toolbar">
+      <span class="page-toolbar-title">
+        {{ t('clipboardCount', { n: clipboardItems.length }) }}
+      </span>
+      <div class="page-toolbar-actions">
+        <button type="button" class="toolbar-text-btn is-danger" @click="clearWebClipboard">
+          <Trash2 />
+          <span>{{ t('clear') }}</span>
+        </button>
+      </div>
+    </div>
+
     <div v-else-if="page === 'history' && records.length" class="page-toolbar">
       <span class="page-toolbar-title">
         {{ t('recordCount', { n: records.length }) }}
@@ -986,6 +1157,20 @@ onUnmounted(() => {
             />
           </div>
         </template>
+      </div>
+
+      <div v-else-if="page === 'clipboard'" class="content-wrap">
+        <ClipboardPanel
+          :items="clipboardItems"
+          :sending="clipboardSending"
+          can-save
+          @send-text="handleSendWebClipboardText"
+          @send-image="handleSendWebClipboardImage"
+          @copy-item="copyWebClipboard"
+          @save-item="saveWebClipboard"
+          @remove-item="removeWebClipboard"
+          @error="error"
+        />
       </div>
 
       <div v-else class="content-wrap">

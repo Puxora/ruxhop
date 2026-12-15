@@ -12,6 +12,8 @@ pub const ALPN: &[u8] = b"relayleaf/v1";
 pub const MAX_HEADER: usize = 64 * 1024;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024 * 1024;
 pub const WEB_LIMIT: u64 = MAX_FILE;
+pub const MAX_CLIPBOARD_TEXT: u64 = 64 * 1024;
+pub const MAX_CLIPBOARD_IMAGE: u64 = 10 * 1024 * 1024;
 const DOMAIN: &[u8] = b"Relayleaf/roster/1\0";
 pub const PREFIX: &str = "relayleaf:1:";
 
@@ -163,12 +165,48 @@ impl FileInfo {
         Ok(())
     }
 }
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct ClipboardInfo {
+    pub id: String,
+    pub kind: String,
+    pub size: u64,
+    pub hash: String,
+    pub time: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+impl ClipboardInfo {
+    pub fn check(&self) -> Result<()> {
+        ensure!(
+            !self.id.is_empty() && self.id.len() <= 64,
+            "invalid"
+        );
+        let max = match self.kind.as_str() {
+            "text/plain" => MAX_CLIPBOARD_TEXT,
+            "image/png" => MAX_CLIPBOARD_IMAGE,
+            _ => anyhow::bail!("invalid"),
+        };
+        ensure!(
+            self.size > 0
+                && self.size <= max
+                && self.hash.len() == 64
+                && self.hash.bytes().all(|c| c.is_ascii_hexdigit()),
+            "limit"
+        );
+        Ok(())
+    }
+}
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
     Join { nonce: String, member: Member },
     Sync { group: Option<Group> },
     Offer { file: FileInfo },
+    Clipboard { item: ClipboardInfo },
+    ClipboardOffer { item: ClipboardInfo },
+    ClipboardFetch { id: String },
 }
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -178,6 +216,7 @@ pub enum Reply {
     Pong,
     Denied,
     Ready { offset: u64 },
+    ClipboardData { size: u64 },
     Saved,
 }
 pub fn match_code(c: &Connection) -> Result<String> {

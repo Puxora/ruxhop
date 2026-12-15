@@ -37,6 +37,22 @@ interface Request {
   until: number
 }
 
+export interface ClipboardRecord {
+  id: string
+  peer: string
+  peerName: string
+  incoming: boolean
+  kind: 'text/plain' | 'image/png'
+  text?: string
+  size: number
+  hash: string
+  time: number
+  width?: number
+  height?: number
+  hasImage?: boolean
+  loaded?: boolean
+}
+
 export interface View {
   center?: Center
   batch?: Batch
@@ -53,6 +69,9 @@ export interface View {
   version?: string
   autoUpdate?: boolean
   repoUrl?: string
+  clipboardSync?: boolean
+  clipboard?: ClipboardRecord[]
+  clipboardSeq?: number
   devices: Device[]
   inbox: string
   invite?: { ticket: string; code: string; until: number }
@@ -93,6 +112,8 @@ export function useDesktop() {
   const dragging = ref(false)
   const updateState = ref<UpdateState>('idle')
   const updateInfo = ref<UpdateInfo>()
+  const clipboardImages = ref<Record<string, string>>({})
+  const loadingClipboardIds = ref<Record<string, boolean>>({})
   const pending = computed(() => view.value?.requests[0])
   const host = computed(
     () => !!view.value && (!!view.value.center || view.value.id === view.value.owner),
@@ -170,6 +191,49 @@ export function useDesktop() {
       notify(t(te('error.' + e) ? 'error.' + e : 'error.failed'))
     }
   }
+
+  async function fetchClipboardImage(id: string, notifyOnError = false) {
+    if (clipboardImages.value[id] || loadingClipboardIds.value[id]) return
+    loadingClipboardIds.value = { ...loadingClipboardIds.value, [id]: true }
+    try {
+      const res = await invoke<{ dataUrl?: string }>('device', {
+        args: { op: 'clipboardImage', id },
+      })
+      if (res?.dataUrl) {
+        clipboardImages.value = { ...clipboardImages.value, [id]: res.dataUrl }
+      }
+    } catch (e) {
+      if (notifyOnError) {
+        notify(t(te('error.' + e) ? 'error.' + e : 'error.offline'))
+      }
+    } finally {
+      const next = { ...loadingClipboardIds.value }
+      delete next[id]
+      loadingClipboardIds.value = next
+    }
+  }
+
+  watch(
+    () => view.value?.clipboardSeq,
+    () => {
+      const items = view.value?.clipboard ?? []
+      const liveIds = new Set(items.map((i) => i.id))
+      const nextCache: Record<string, string> = {}
+      let pruned = false
+      for (const [k, url] of Object.entries(clipboardImages.value)) {
+        if (liveIds.has(k)) nextCache[k] = url
+        else pruned = true
+      }
+      if (pruned) clipboardImages.value = nextCache
+      for (const item of items) {
+        // Only auto-load thumbnails already cached locally; lazy remote screenshots pull on demand!
+        if (item.hasImage && item.loaded !== false && !clipboardImages.value[item.id]) {
+          void fetchClipboardImage(item.id, false)
+        }
+      }
+    },
+    { immediate: true },
+  )
 
   async function checkUpdate(silent = false): Promise<UpdateInfo | undefined> {
     if (updateState.value === 'checking') return updateInfo.value
@@ -261,6 +325,9 @@ export function useDesktop() {
     dragging,
     updateState,
     updateInfo,
+    clipboardImages,
+    loadingClipboardIds,
+    fetchClipboardImage,
     notify,
     act,
     send,

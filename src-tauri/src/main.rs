@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod clipboard;
 mod identity;
 mod send;
 mod system;
@@ -9,6 +10,7 @@ use directories::{ProjectDirs, UserDirs};
 use relayleaf_core::Engine;
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     fs,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -19,6 +21,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tauri_plugin_notification::NotificationExt;
 use tokio::sync::RwLock;
 
 #[derive(Default)]
@@ -28,7 +31,8 @@ struct PendingDrop {
 }
 
 struct Host {
-    engine: RwLock<Arc<Engine>>,
+    engine: Arc<RwLock<Arc<Engine>>>,
+    clipboard: Arc<clipboard::ClipboardBridge>,
     dir: PathBuf,
     hostname: Option<String>,
     dropped: Mutex<PendingDrop>,
@@ -103,12 +107,32 @@ fn detect_hostname() -> Option<String> {
         None
     }
 }
-fn focus(app: &tauri::AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut val = bytes as f64;
+    let mut idx = 0usize;
+    while val >= 1024.0 && idx < UNITS.len() - 1 {
+        val /= 1024.0;
+        idx += 1;
     }
+    if idx == 0 {
+        format!("{} {}", bytes, UNITS[idx])
+    } else {
+        format!("{:.1} {}", val, UNITS[idx])
+    }
+}
+
+fn focus(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = handle.get_webview_window("main") {
+            if w.is_minimized().unwrap_or(false) {
+                let _ = w.unminimize();
+            }
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    });
 }
 fn reveal_in_file_manager(path: &std::path::Path) -> Result<()> {
     ensure!(path.exists(), "missing");
@@ -226,6 +250,7 @@ impl Host {
         v["version"] = json!(update::CURRENT_VERSION);
         v["autoUpdate"] = json!(self.auto_update_enabled());
         v["repoUrl"] = json!(update::REPO_URL);
+        v["clipboardSync"] = json!(self.clipboard.is_enabled());
         v
     }
     async fn perform(&self, a: Value) -> Result<Value> {
@@ -241,9 +266,14 @@ impl Host {
                 let prev = engine.internet();
                 engine.close().await;
                 match Engine::open(*seed, self.dir.clone(), inbox.clone(), online).await {
-                    Ok(new) => *engine = new,
+                    Ok(new) => {
+                        self.clipboard.spawn_incoming_listener(new.clone());
+                        *engine = new;
+                    }
                     Err(err) => {
-                        *engine = Engine::open(*seed, self.dir.clone(), inbox, prev).await?;
+                        let fallback = Engine::open(*seed, self.dir.clone(), inbox, prev).await?;
+                        self.clipboard.spawn_incoming_listener(fallback.clone());
+                        *engine = fallback;
                         return Err(err);
                     }
                 }
@@ -299,6 +329,55 @@ impl Host {
             }
             "checkUpdate" => {
                 return update::check_latest().await;
+            }
+            "clipboardSync" => {
+                self.clipboard.set_enabled(a["value"] == true)?;
+            }
+            "clipboardSend" => {
+                let kind = a["kind"].as_str().unwrap_or("text/plain");
+                if kind == "image/png" {
+                    let b64 = a["data"].as_str().context("invalid")?;
+                    let (bytes, w, h, pixel_hash) = tokio::task::spawn_blocking({
+                        let raw = b64.to_owned();
+                        move || clipboard::decode_png_with_meta(&raw)
+                    })
+                    .await??;
+                    let hash = clipboard::sha256_hex(&bytes);
+                    self.clipboard.remember_hash(hash, Some(pixel_hash.clone()));
+                    let _ = app.broadcast_clipboard(kind, bytes, Some(w), Some(h), Some(pixel_hash))?;
+                } else {
+                    let text = a["text"].as_str().context("invalid")?;
+                    ensure!(!text.trim().is_empty(), "invalid");
+                    let bytes = text.as_bytes().to_vec();
+                    let hash = clipboard::sha256_hex(&bytes);
+                    self.clipboard.remember_hash(hash, None);
+                    let _ = app.broadcast_clipboard(kind, bytes, None, None, None)?;
+                }
+            }
+            "clipboardCopy" => {
+                let entry = app.fetch_clipboard_entry(peer).await?;
+                let bytes = entry.data.context("missing")?;
+                self.clipboard
+                    .apply_to_os(entry.kind, bytes, entry.hash)
+                    .await?;
+            }
+            "clipboardImage" => {
+                let entry = app.fetch_clipboard_entry(peer).await?;
+                ensure!(entry.kind == "image/png", "invalid");
+                let bytes = entry.data.context("missing")?;
+                let data_url = clipboard::encode_png_data_url(&bytes);
+                return Ok(json!({ "dataUrl": data_url }));
+            }
+            "clipboardSave" => {
+                let entry = app.fetch_clipboard_entry(peer).await?;
+                ensure!(entry.kind == "image/png", "invalid");
+                let bytes = entry.data.context("missing")?;
+                let inbox = app.inbox().to_path_buf();
+                let saved = tokio::task::spawn_blocking(move || {
+                    clipboard::save_png_to_inbox(&inbox, &bytes)
+                })
+                .await??;
+                reveal_in_file_manager(&saved)?;
             }
             "inbox" => {
                 let program = if cfg!(windows) {
@@ -370,6 +449,7 @@ async fn device(state: tauri::State<'_, Host>, args: Value) -> Result<Value, Str
 }
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             let (_, send_paths) = system::parse_cli_args(&args);
             if !send_paths.is_empty()
@@ -439,8 +519,20 @@ fn main() {
                 })
                 .build(app)?;
             let has_cli_send = !cli_send_paths.is_empty();
+            let engine_slot = Arc::new(RwLock::new(engine.clone()));
+            let clipboard_bridge = clipboard::ClipboardBridge::new(dir.clone());
+            tauri::async_runtime::spawn({
+                let bridge = clipboard_bridge.clone();
+                let eng = engine.clone();
+                let slot = engine_slot.clone();
+                async move {
+                    bridge.spawn_incoming_listener(eng);
+                    bridge.spawn_os_watcher(slot);
+                }
+            });
             app.manage(Host {
-                engine: RwLock::new(engine),
+                engine: engine_slot,
+                clipboard: clipboard_bridge,
                 dir,
                 hostname: detect_hostname(),
                 dropped: Mutex::new(PendingDrop {
@@ -456,15 +548,72 @@ fn main() {
             }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let mut last = String::new();
+                let mut last_req = String::new();
+                let mut seen_incoming_jobs: HashSet<String> = HashSet::new();
+                let mut seen_done_recent: HashSet<String> = {
+                    let initial = handle.state::<Host>().engine.read().await.view();
+                    initial["recent"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|j| j["id"].as_str().map(ToOwned::to_owned))
+                        .collect()
+                };
                 loop {
-                    tokio::time::sleep(Duration::from_millis(900)).await;
+                    tokio::time::sleep(Duration::from_millis(650)).await;
                     let view = handle.state::<Host>().engine.read().await.view();
+
+                    // 1. Manual approval requests -> wake window + system notification
                     let request = view["requests"][0]["id"].as_str().unwrap_or("");
-                    if !request.is_empty() && request != last {
-                        focus(&handle)
+                    if !request.is_empty() && request != last_req {
+                        focus(&handle);
+                        let sender = view["requests"][0]["name"].as_str().unwrap_or("");
+                        let file = view["requests"][0]["file"].as_str().unwrap_or("");
+                        let body = if !file.is_empty() {
+                            format!("{sender} · {file}")
+                        } else {
+                            sender.to_owned()
+                        };
+                        if !body.is_empty() {
+                            let _ = handle
+                                .notification()
+                                .builder()
+                                .title("Relayleaf")
+                                .body(body)
+                                .show();
+                        }
                     }
-                    last = request.into();
+                    last_req = request.into();
+
+                    // 2. Incoming active file transfers -> wake tray-hidden main window
+                    for job in view["jobs"].as_array().into_iter().flatten() {
+                        if job["incoming"] == true
+                            && let Some(id) = job["id"].as_str()
+                            && seen_incoming_jobs.insert(id.to_owned())
+                        {
+                            focus(&handle);
+                        }
+                    }
+
+                    // 3. Newly completed incoming transfers -> native Windows system notification
+                    for job in view["recent"].as_array().into_iter().flatten() {
+                        if let Some(id) = job["id"].as_str()
+                            && seen_done_recent.insert(id.to_owned())
+                            && job["incoming"] == true
+                            && job["status"] == "done"
+                        {
+                            let name = job["name"].as_str().unwrap_or("");
+                            let bytes = job["size"].as_u64().unwrap_or(0);
+                            if !name.is_empty() {
+                                let _ = handle
+                                    .notification()
+                                    .builder()
+                                    .title("Relayleaf")
+                                    .body(format!("已接收文件：{name}（{}）", format_bytes(bytes)))
+                                    .show();
+                            }
+                        }
+                    }
                 }
             });
             Ok(())

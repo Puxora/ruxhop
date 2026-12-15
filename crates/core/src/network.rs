@@ -159,6 +159,34 @@ impl Engine {
                     }
                 }
             }
+            Request::Clipboard { item } => {
+                if self.lock().trusted(&self.id(), &peer) {
+                    self.lock().online(&peer, path(&c));
+                    self.receive_clipboard(&peer, item, &mut rx)
+                        .await
+                        .unwrap_or(Reply::Denied)
+                } else {
+                    Reply::Denied
+                }
+            }
+            Request::ClipboardOffer { item } => {
+                if self.lock().trusted(&self.id(), &peer) {
+                    self.lock().online(&peer, path(&c));
+                    self.receive_clipboard_offer(&peer, item)
+                        .unwrap_or(Reply::Denied)
+                } else {
+                    Reply::Denied
+                }
+            }
+            Request::ClipboardFetch { id } => {
+                if self.lock().trusted(&self.id(), &peer) {
+                    self.lock().online(&peer, path(&c));
+                    let _ = self.serve_clipboard_fetch(&peer, &id, &mut tx).await;
+                    return Ok(());
+                } else {
+                    Reply::Denied
+                }
+            }
             Request::Offer { file } => {
                 if self.lock().trusted(&self.id(), &peer) {
                     self.lock().online(&peer, path(&c));

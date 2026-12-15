@@ -117,6 +117,8 @@ pub struct State {
     pub invite: Option<Invite>,
     pub joining: Option<String>,
     pub error: Option<String>,
+    pub clipboard: Vec<crate::clipboard::ClipboardEntry>,
+    pub clipboard_seq: u64,
 }
 impl State {
     pub fn member(&self, id: &str) -> Option<&Member> {
@@ -184,7 +186,9 @@ impl Engine {
             "center":center.map(|c|json!({"url":c.url,"account":c.account,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
             "internet":self.internet,"autoAll":s.disk.auto_all,"devices":devices,"invite":invite,"joining":s.joining,
             "requests":s.pending.values().map(|p|&p.details).collect::<Vec<_>>(),
-            "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox})
+            "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox,
+            "clipboard":s.clipboard.iter().map(crate::clipboard::ClipboardEntry::to_view_json).collect::<Vec<_>>(),
+            "clipboardSeq":s.clipboard_seq})
     }
     pub fn create(&self, name: &str, kind: &str) -> Result<()> {
         let mut s = self.lock();

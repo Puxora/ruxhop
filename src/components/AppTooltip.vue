@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -98,9 +98,35 @@ function close(immediate = false) {
   }, 60)
 }
 
+function onFocusIn(event: FocusEvent) {
+  const target = event.target as HTMLElement | null
+  if (!target) return
+  try {
+    if (!target.matches(':focus-visible')) return
+  } catch {
+    return
+  }
+  open()
+}
+
+function handleWindowBlur() {
+  close(true)
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) close(true)
+}
+
+onMounted(() => {
+  window.addEventListener('blur', handleWindowBlur)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+})
+
 onBeforeUnmount(() => {
   window.clearTimeout(showTimer)
   window.clearTimeout(hideTimer)
+  window.removeEventListener('blur', handleWindowBlur)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
 
@@ -111,7 +137,7 @@ onBeforeUnmount(() => {
     :class="{ 'is-block': block }"
     @mouseenter="open"
     @mouseleave="close(false)"
-    @focusin="open"
+    @focusin="onFocusIn"
     @focusout="close(true)"
     @mousedown="close(true)"
   >

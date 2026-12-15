@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ChevronRight,
+  Clipboard,
   Download,
   ExternalLink,
   FolderOpen,
@@ -30,6 +31,7 @@ const props = defineProps<{
   host?: boolean
   internet?: boolean
   autoAll?: boolean
+  clipboardSync?: boolean
   autostart?: boolean
   contextMenu?: boolean
   canContextMenu?: boolean
@@ -49,6 +51,7 @@ defineEmits<{
   login: []
   toggleNetwork: []
   toggleAutoAll: []
+  toggleClipboardSync: []
   toggleAutostart: []
   toggleContextMenu: []
   toggleAutoUpdate: []
@@ -148,6 +151,22 @@ function onLocaleChange(value: string) {
         </div>
         <span class="toggle-track" :class="{ 'is-on': autoAll }" />
       </button>
+
+      <AppTooltip v-if="desktop && clipboardSync !== undefined" :content="t('clipboardSyncInfo')" block>
+        <button
+          type="button"
+          class="group-row"
+          role="switch"
+          :aria-checked="clipboardSync"
+          @click="$emit('toggleClipboardSync')"
+        >
+          <Clipboard class="settings-icon" />
+          <div class="info">
+            <span class="info-title">{{ t('clipboardSync') }}</span>
+          </div>
+          <span class="toggle-track" :class="{ 'is-on': clipboardSync }" />
+        </button>
+      </AppTooltip>
 
       <AppTooltip v-if="desktop && internet !== undefined" :content="t('networkInfo')" block>
         <button
