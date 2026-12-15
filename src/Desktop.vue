@@ -11,7 +11,6 @@ import {
   Clipboard,
   Ellipsis,
   Globe2,
-  ArrowLeft,
   X,
   LockKeyhole,
   Files,
@@ -34,6 +33,7 @@ import TabBar, { type TabItem } from './components/TabBar.vue'
 import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
+import DesktopSetup from './components/DesktopSetup.vue'
 import { useChrome } from './chrome'
 import { useDesktop, type Device, type Job } from './desktop'
 import { size } from './i18n'
@@ -73,10 +73,6 @@ const login = ref(false)
 const page = ref<'home' | 'clipboard' | 'history'>('home')
 const clipboardUnread = ref(0)
 const clipboardSending = ref(false)
-const mode = ref<'create' | 'join'>('create')
-const name = ref(t('defaultName'))
-const nameTouched = ref(false)
-const ticket = ref('')
 const panel = ref('')
 const selected = ref<Device>()
 const alias = ref('')
@@ -555,12 +551,8 @@ async function commit(action: string) {
     close()
 }
 
-function submit() {
-  void act(mode.value, { name: name.value.trim(), ticket: ticket.value.trim(), kind: 'desktop' })
-}
-
-function toggleMode() {
-  mode.value = mode.value === 'create' ? 'join' : 'create'
+function submitSetup(payload: { mode: 'create' | 'join'; name: string; ticket: string }) {
+  void act(payload.mode, { name: payload.name, ticket: payload.ticket, kind: 'desktop' })
 }
 
 const modalTitle = computed(() => {
@@ -699,16 +691,6 @@ watch(
 )
 
 watch(
-  () => v.value?.hostname,
-  (hostName) => {
-    if (hostName && !nameTouched.value) {
-      name.value = hostName
-    }
-  },
-  { immediate: true },
-)
-
-watch(
   () => v.value?.center?.blocked,
   (blocked) => {
     if (blocked) {
@@ -838,84 +820,14 @@ watch(
     </div>
   </section>
 
-  <section v-else-if="!v.me" class="centered-view">
-    <div class="centered-card">
-      <div v-if="mode === 'join'" class="setup-head">
-        <AppTooltip :content="t('back')">
-          <button type="button" class="icon-btn" :aria-label="t('back')" @click="toggleMode">
-            <ArrowLeft />
-          </button>
-        </AppTooltip>
-        <h1 class="page-title">{{ t('join') }}</h1>
-      </div>
-      <template v-else>
-        <Artwork />
-        <h1 class="page-title setup-title">{{ t('intro') }}</h1>
-      </template>
-
-      <form class="stack" @submit.prevent="submit">
-        <button
-          v-if="mode === 'create'"
-          type="button"
-          class="btn btn-primary btn-block"
-          @click="login = true"
-        >
-          <Globe2 />{{ t('signIn') }}
-        </button>
-
-        <label class="field-label">
-          {{ t('myName') }}
-          <input
-            v-model="name"
-            class="text-input"
-            maxlength="30"
-            required
-            @input="nameTouched = true"
-          />
-        </label>
-
-        <label v-if="mode === 'join'" class="field-label">
-          {{ t('invitation') }}
-          <textarea
-            v-model="ticket"
-            class="text-area"
-            :placeholder="t('ticket')"
-            required
-            rows="3"
-            maxlength="2048"
-          />
-        </label>
-
-        <AppTooltip :content="t('networkInfo')" block>
-          <button
-            type="button"
-            class="switch-row"
-            role="switch"
-            :aria-checked="v.internet"
-            @click="network"
-          >
-            <Globe2 />
-            <span>{{ t('network') }}</span>
-            <span class="toggle-track" :class="{ 'is-on': v.internet }" />
-          </button>
-        </AppTooltip>
-
-        <button
-          type="submit"
-          class="btn btn-block"
-          :class="mode === 'create' ? 'btn-secondary' : 'btn-primary'"
-          :disabled="!name.trim()"
-        >
-          {{ mode === 'create' ? t('create') : t('joinShort') }}
-          <ChevronRight />
-        </button>
-
-        <button type="button" class="btn btn-ghost btn-block" @click="toggleMode">
-          {{ t(mode === 'create' ? 'join' : 'create') }}
-        </button>
-      </form>
-    </div>
-  </section>
+  <DesktopSetup
+    v-else-if="!v.me"
+    :hostname="v.hostname"
+    :internet="v.internet"
+    @submit="submitSetup"
+    @toggle-network="network"
+    @login="login = true"
+  />
 
   <!-- Immersive Single-Device Transfer Stage -->
   <TransferStage
@@ -980,28 +892,12 @@ watch(
       </div>
     </div>
 
-    <div v-else-if="page === 'clipboard'" class="page-toolbar">
+    <div v-else-if="page === 'clipboard' && clipboardItems.length" class="page-toolbar">
       <span class="page-toolbar-title">
-        {{
-          clipboardItems.length
-            ? t('clipboardCount', { n: clipboardItems.length })
-            : t(v.clipboardSync !== false ? 'clipboardSyncOn' : 'clipboardSyncOff')
-        }}
+        {{ t('clipboardCount', { n: clipboardItems.length }) }}
       </span>
       <div class="page-toolbar-actions">
-        <AppTooltip :content="t('clipboardSyncInfo')">
-          <button
-            type="button"
-            class="toolbar-text-btn"
-            :class="{ 'is-active-sync': v.clipboardSync !== false }"
-            @click="toggleClipboardSync"
-          >
-            <span class="sync-dot" :class="{ 'is-on': v.clipboardSync !== false }" />
-            <span>{{ t(v.clipboardSync !== false ? 'clipboardSyncOn' : 'clipboardSyncOff') }}</span>
-          </button>
-        </AppTooltip>
         <button
-          v-if="clipboardItems.length"
           type="button"
           class="toolbar-text-btn is-danger"
           @click="handleClearClipboard"
@@ -1394,16 +1290,6 @@ watch(
 </template>
 
 <style scoped>
-.setup-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.setup-title {
-  text-align: center;
-}
-
 .modal-center {
   display: flex;
   flex-direction: column;
@@ -1444,22 +1330,5 @@ watch(
   white-space: pre-wrap;
   max-height: 180px;
   overflow-y: auto;
-}
-
-.toolbar-text-btn.is-active-sync {
-  color: var(--brand-text);
-}
-
-.sync-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-  opacity: 0.6;
-}
-
-.sync-dot.is-on {
-  background: var(--success-dot);
-  opacity: 1;
 }
 </style>
