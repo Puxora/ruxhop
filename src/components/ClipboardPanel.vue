@@ -13,6 +13,7 @@ import {
 } from 'lucide-vue-next'
 import ClipboardPreview from './ClipboardPreview.vue'
 import AppTooltip from './AppTooltip.vue'
+import { isMacDesktop } from '../chrome'
 import { size as formatSize } from '../i18n'
 import { blobToPng } from '../utils/image'
 
@@ -44,6 +45,7 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
+const mac = isMacDesktop()
 const draft = ref('')
 const imageInput = ref<HTMLInputElement>()
 const copiedId = ref('')
@@ -150,7 +152,7 @@ onBeforeUnmount(() => {
         class="composer-input"
         rows="2"
         maxlength="65536"
-        :placeholder="t('clipboardPlaceholder')"
+        :placeholder="t(mac ? 'clipboardPlaceholderMac' : 'clipboardPlaceholder')"
         @keydown="onKeydown"
         @paste="onPaste"
       />

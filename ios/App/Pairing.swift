@@ -8,27 +8,65 @@ struct InviteCard: View {
     let invite: Invite
     var account = false
     @Environment(\.dismiss) var dismiss
+    @State private var copied = false
+
     var body: some View {
-        VStack(spacing: 18) {
-            Text(t(account ? "grantTitle" : "invite")).font(.title2.bold())
-            if let image = code {
-                Image(uiImage:image).interpolation(.none).resizable().scaledToFit().frame(maxWidth:300)
+        NavigationStack {
+            VStack(spacing: 20) {
+                Spacer(minLength: 8)
+                if let image = code {
+                    Image(uiImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 240, maxHeight: 240)
+                        .padding(18)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                }
+                Text(t(account ? "grantHint" : "newinvite"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
+                Button {
+                    UIPasteboard.general.setItems(
+                        [["public.utf8-plain-text": invite.ticket]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)]
+                    )
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    copied = true
+                } label: {
+                    Label(t(copied ? "copied" : "copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                Spacer(minLength: 8)
             }
-            Text(t(account ? "grantHint" : "newinvite")).font(.callout)
-            Button(t("copy")) {
-                UIPasteboard.general.setItems([["public.utf8-plain-text":invite.ticket]],
-                                             options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
-            }.buttonStyle(.borderedProminent)
-            Button(t("close")) { dismiss() }
-        }.padding()
+            .padding(24)
+            .navigationTitle(t(account ? "grantTitle" : "invite"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(t("close")) { dismiss() }
+                }
+            }
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                if !Task.isCancelled { copied = false }
+            }
+        }
     }
+
     private var code: UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(invite.ticket.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage,
-              let bitmap = CIContext().createCGImage(output,from:output.extent) else {return nil}
-        return UIImage(cgImage:bitmap)
+              let bitmap = CIContext().createCGImage(output, from: output.extent) else { return nil }
+        return UIImage(cgImage: bitmap)
     }
 }
 

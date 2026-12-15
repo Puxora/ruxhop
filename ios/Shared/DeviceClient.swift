@@ -12,6 +12,7 @@ struct CenterState: Decodable {
     let blocked, disconnected: Bool
     let expires: UInt64
 }
+
 struct LinkInfo: Decodable {
     struct Change: Decodable {
         let label: String
@@ -25,46 +26,84 @@ struct LinkInfo: Decodable {
     let changes: [Change]
     let partial, switched, traversal: Bool
 }
+
 struct Clip: Decodable, Identifiable {
     let id, peerName, kind: String
     let text: String?
     let hasImage: Bool
+    let incoming: Bool?
+    let size: Int64?
+    let time: UInt64?
+    let width: Int?
+    let height: Int?
+
+    var isIncoming: Bool { incoming ?? true }
 }
+
 struct Device: Decodable, Identifiable {
     let id, name, kind: String
     let route: String?
     let online: Bool
     let link: LinkInfo?
+    let auto: Bool
+    let guest: Bool?
+    let last: UInt64?
+
+    var routeLabel: String {
+        guard online else { return t("offline") }
+        return t(link?.label ?? route ?? "detecting")
+    }
+
+    var latencyMs: Int? {
+        online ? link?.rttMs : nil
+    }
+
     var connectionLabel: String {
         guard online else { return t("offline") }
-        let label = t(link?.label ?? route ?? "detecting")
+        let label = routeLabel
         if let rtt = link?.rttMs { return String(format: t("latency"), label, rtt) }
         return label
     }
-    let auto: Bool
-    var icon: String { kind == "phone" ? "iphone" : (kind == "web" ? "globe" : "desktopcomputer") }
+
+    var icon: String {
+        switch kind {
+        case "phone": return "iphone"
+        case "web": return "globe"
+        case "laptop": return "laptopcomputer"
+        default: return "desktopcomputer"
+        }
+    }
 }
+
 struct Request: Decodable, Identifiable {
     let id, type, name: String
     let kind, code, file: String?
     let size: Int64?
 }
+
 struct Invite: Decodable, Identifiable {
     let ticket: String
     var id: String { ticket }
 }
+
 struct Transfer: Decodable, Identifiable {
     let id, name, status: String
+    let peer: String?
     let size, done: Int64
     let incoming: Bool
+    let time: UInt64?
+    let path: String?
 }
+
 struct DeviceState: Decodable {
     let id, inbox: String
     let me, owner, joining, error: String?
     let revoked, internet: Bool
+    let autoAll: Bool?
     let devices: [Device]
     let center: CenterState?
     let clipboard: [Clip]
+    let clipboardSeq: UInt64?
     let requests: [Request]
     let invite: Invite?
     let jobs, recent: [Transfer]
@@ -75,23 +114,31 @@ struct ClientFailure: LocalizedError {
     init(_ code: String = "failed") { self.code = code }
     var errorDescription: String? {
         switch code {
-        case "keyError","notpaired","denied","expired","senderror","unsupported","busy","perm": return t(code)
-        case "invite": return t("inviteError")
-        case "address","removed","centerOffline","credentials","rate","conflict","clock",
-             "invalid","nameError","offline","limit","libraryDenied","saveError","missing":
+        case "keyError", "notpaired", "denied", "expired", "senderror", "unsupported", "busy", "perm":
             return t(code)
-        case "name": return t("nameError")
-        default: return t("failed")
+        case "invite":
+            return t("inviteError")
+        case "address", "removed", "centerOffline", "credentials", "rate", "conflict", "clock",
+             "invalid", "nameError", "offline", "limit", "libraryDenied", "saveError", "missing":
+            return t(code)
+        case "name":
+            return t("nameError")
+        default:
+            return t("failed")
         }
     }
 }
 
 private enum SharedKeychain {
-    static func query(_ account: String) throws -> [String:Any] {
+    static func query(_ account: String) throws -> [String: Any] {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "RuxHopKeychain") as? String,
               !group.isEmpty else { throw ClientFailure("keyError") }
-        return [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
-                kSecAttrService as String: "ruxhop.device.v1", kSecAttrAccessGroup as String: group]
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: account,
+            kSecAttrService as String: "ruxhop.device.v1",
+            kSecAttrAccessGroup as String: group
+        ]
     }
     static func get(_ key: String) throws -> Data? {
         var attributes = try query(key)
@@ -104,7 +151,7 @@ private enum SharedKeychain {
     }
     static func put(_ key: String, _ bytes: Data) throws {
         var attributes = try query(key)
-        let change: [String:Any] = [
+        let change: [String: Any] = [
             kSecValueData as String: bytes,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
@@ -122,143 +169,234 @@ private enum SharedKeychain {
         }
         guard create else { throw ClientFailure("notpaired") }
         var key = Data(count: 32)
-        let status = key.withUnsafeMutableBytes { raw in SecRandomCopyBytes(kSecRandomDefault, 32, raw.baseAddress!) }
+        let status = key.withUnsafeMutableBytes { raw in
+            SecRandomCopyBytes(kSecRandomDefault, 32, raw.baseAddress!)
+        }
         guard status == errSecSuccess else { throw ClientFailure("keyError") }
         try put("key", key)
         return key
     }
 }
 
-// Serializes calls, including shutdown. UI work stays on the main actor.
-actor DeviceClient {
+/// Reader-writer bridge over the Rust C handle: concurrent FFI calls (so long-running `send`
+/// never blocks `view` polling or `cancel`) with exclusive barriers on `open` and `close`.
+final class DeviceClient: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "app.ruxhop.client", qos: .userInitiated, attributes: .concurrent)
+    private let rosterLock = NSLock()
     private var handle: OpaquePointer?
     private var lastRoster: Data?
     private var isShare = false
-    func start(share: Bool, network: Bool? = nil) throws -> DeviceState {
-        if handle != nil && network == nil { return try call("view") }
-        close()
-        isShare = share
-        let files = FileManager.default
-        let dir = try files.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let inbox = try files.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let snapshot = try SharedKeychain.get("membership")
-        let saved = try snapshot.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String:Any] }
-        let center = saved?["center"] as? [String:Any]
-        if share && center == nil && !(saved?["roster"] is [String:Any]) {
-            throw ClientFailure("notpaired")
+
+    func start(share: Bool, network: Bool? = nil) async throws -> DeviceState {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async(flags: .barrier) {
+                do {
+                    if self.handle != nil && network == nil {
+                        let state = try self.callLocked("view", [:])
+                        continuation.resume(returning: state)
+                        return
+                    }
+                    self.closeLocked()
+                    self.isShare = share
+                    let files = FileManager.default
+                    let dir = try files.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                    let inbox = try files.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                    let snapshot = try SharedKeychain.get("membership")
+                    let saved = try snapshot.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                    let center = saved?["center"] as? [String: Any]
+                    if share && center == nil && !(saved?["roster"] is [String: Any]) {
+                        throw ClientFailure("notpaired")
+                    }
+                    let online = network ?? (saved?["internet"] as? Bool ?? false)
+                    let extDir = dir.appendingPathComponent("Share", isDirectory: true)
+                    var config: [String: Any] = ["dir": (share ? extDir : dir).path, "inbox": inbox.path, "internet": online]
+                    let exists = files.fileExists(atPath: dir.appendingPathComponent("devices.json").path)
+                    config["share"] = share
+                    if share || !exists {
+                        if let center {
+                            if let until = center["expires"] as? NSNumber,
+                               until.doubleValue > Date().timeIntervalSince1970 {
+                                config["center"] = center
+                            } else if share { throw ClientFailure("expired") }
+                        } else {
+                            config["roster"] = saved?["roster"]
+                        }
+                    }
+                    var key = try SharedKeychain.identity(create: !share && !exists && snapshot == nil)
+                    defer { key.resetBytes(in: 0..<key.count) }
+                    let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
+                    self.handle = key.withUnsafeBytes { raw in
+                        json.withCString { ruxhop_open(raw.bindMemory(to: UInt8.self).baseAddress, $0) }
+                    }
+                    guard self.handle != nil else { throw ClientFailure(share ? "notpaired" : "failed") }
+                    let state = try self.callLocked("view", [:])
+                    continuation.resume(returning: state)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
         }
-        let online = network ?? (saved?["internet"] as? Bool ?? false)
-        let extDir = dir.appendingPathComponent("Share", isDirectory: true)
-        var config: [String:Any] = ["dir": (share ? extDir : dir).path, "inbox": inbox.path, "internet": online]
-        let exists = files.fileExists(atPath: dir.appendingPathComponent("devices.json").path)
-        config["share"] = share
-        if share || !exists {
-            if let center {
-                if let until = center["expires"] as? NSNumber,
-                   until.doubleValue > Date().timeIntervalSince1970 {
-                    config["center"] = center
-                } else if share { throw ClientFailure("expired") }
-            } else { config["roster"] = saved?["roster"] }
-        }
-        var key = try SharedKeychain.identity(create: !share && !exists && snapshot == nil)
-        defer { key.resetBytes(in: 0..<key.count) }
-        let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
-        handle = key.withUnsafeBytes { raw in
-            json.withCString { ruxhop_open(raw.bindMemory(to: UInt8.self).baseAddress, $0) }
-        }
-        guard handle != nil else { throw ClientFailure(share ? "notpaired" : "failed") }
-        return try call("view")
     }
-    private func raw(_ op: String, _ payload: [String:Any]) throws -> [String:Any] {
+
+    private func rawLocked(_ op: String, _ payload: [String: Any]) throws -> [String: Any] {
         guard let handle else { throw ClientFailure() }
         var body = payload
         body["op"] = op
         let command = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
         guard let result = command.withCString({ ruxhop_call(handle, $0) }) else { throw ClientFailure() }
         defer { ruxhop_free(result) }
-        let value = try JSONSerialization.jsonObject(with: Data(String(cString: result).utf8)) as? [String:Any]
-        guard value?["code"] as? Int == 0, let data = value?["data"] as? [String:Any] else {
+        let value = try JSONSerialization.jsonObject(with: Data(String(cString: result).utf8)) as? [String: Any]
+        guard value?["code"] as? Int == 0, let data = value?["data"] as? [String: Any] else {
             throw ClientFailure(value?["message"] as? String ?? "failed")
         }
         return data
     }
-    func call(_ op: String, _ payload: [String:Any] = [:]) throws -> DeviceState {
-        let value = try raw(op, payload)
+
+    private func callLocked(_ op: String, _ payload: [String: Any]) throws -> DeviceState {
+        let value = try rawLocked(op, payload)
         let state = try JSONDecoder().decode(DeviceState.self, from: JSONSerialization.data(withJSONObject: value))
         if !isShare {
-            var data = try raw("roster", [:])
+            var data = try rawLocked("roster", [:])
             if state.revoked || state.center?.blocked == true { data = [:] }
             data["internet"] = state.internet
             let bytes = try JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])
-            if lastRoster != bytes {
+            rosterLock.lock()
+            let changed = lastRoster != bytes
+            if changed { lastRoster = bytes }
+            rosterLock.unlock()
+            if changed {
                 try SharedKeychain.put("membership", bytes)
-                lastRoster = bytes
             }
         }
         return state
     }
-    func account(_ request: [String:Any]) throws -> DeviceState {
-        _ = try raw("center", ["request": request])
-        return try call("view")
-    }
-    func grant() throws -> Invite {
-        let current = try call("view")
-        guard let center = current.center else { throw ClientFailure("notpaired") }
-        let result = try raw("center", ["request": ["op":"grant"]])
-        guard let token = result["token"] as? String else { throw ClientFailure() }
-        let data = try JSONSerialization.data(withJSONObject:[center.url,token])
-        return Invite(ticket: "ruxhop:login:1:" + data.base64EncodedString())
-    }
-    func loadImage(_ id: String) throws -> Data {
-        let result = try raw("clipboardImage", ["id":id])
-        guard let encoded = result["data"] as? String, let image = Data(base64Encoded:encoded)
-        else { throw ClientFailure("missing") }
-        return image
-    }
-    func send(_ file: URL, to peer: String, batch: [String:Any] = [:]) throws {
-        let accessible = file.startAccessingSecurityScopedResource()
-        defer { if accessible { file.stopAccessingSecurityScopedResource() } }
-        if isShare {
-            let saved = try SharedKeychain.get("membership")
-            let membership = try saved.flatMap { try JSONSerialization.jsonObject(with:$0) as? [String:Any] }
-            let latest = try raw("roster", [:])
-            if let center = latest["center"] as? [String:Any] {
-                let savedCenter = membership?["center"] as? [String:Any]
-                guard let registration = center["registration"] as? String,
-                      savedCenter?["registration"] as? String == registration,
-                      let members = savedCenter?["members"] as? [[String:Any]],
-                      members.contains(where: { $0["id"] as? String == peer })
-                else { throw ClientFailure("removed") }
-            } else {
-                guard let roster = latest["roster"] as? NSDictionary,
-                      roster.isEqual(membership?["roster"]) else { throw ClientFailure("notpaired") }
+
+    func call(_ op: String, _ payload: [String: Any] = [:]) async throws -> DeviceState {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    continuation.resume(returning: try self.callLocked(op, payload))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
             }
         }
-        var fields: [String:Any] = ["id":peer, "path":file.path, "name":file.lastPathComponent]
-        if !batch.isEmpty { fields["batch"] = batch }
-        _ = try raw("send", fields)
     }
-    func close() {
+
+    func account(_ request: [String: Any]) async throws -> DeviceState {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    _ = try self.rawLocked("center", ["request": request])
+                    continuation.resume(returning: try self.callLocked("view", [:]))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func grant() async throws -> Invite {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    let current = try self.callLocked("view", [:])
+                    guard let center = current.center else { throw ClientFailure("notpaired") }
+                    let result = try self.rawLocked("center", ["request": ["op": "grant"]])
+                    guard let token = result["token"] as? String else { throw ClientFailure() }
+                    let data = try JSONSerialization.data(withJSONObject: [center.url, token])
+                    continuation.resume(returning: Invite(ticket: "ruxhop:login:1:" + data.base64EncodedString()))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func loadImage(_ id: String) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    let result = try self.rawLocked("clipboardImage", ["id": id])
+                    guard let encoded = result["data"] as? String, let image = Data(base64Encoded: encoded)
+                    else { throw ClientFailure("missing") }
+                    continuation.resume(returning: image)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func send(_ file: URL, to peer: String, batch: [String: Any] = [:]) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                let accessible = file.startAccessingSecurityScopedResource()
+                defer { if accessible { file.stopAccessingSecurityScopedResource() } }
+                do {
+                    if self.isShare {
+                        let saved = try SharedKeychain.get("membership")
+                        let membership = try saved.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                        let latest = try self.rawLocked("roster", [:])
+                        if let center = latest["center"] as? [String: Any] {
+                            let savedCenter = membership?["center"] as? [String: Any]
+                            guard let registration = center["registration"] as? String,
+                                  savedCenter?["registration"] as? String == registration,
+                                  let members = savedCenter?["members"] as? [[String: Any]],
+                                  members.contains(where: { $0["id"] as? String == peer })
+                            else { throw ClientFailure("removed") }
+                        } else {
+                            guard let roster = latest["roster"] as? NSDictionary,
+                                  roster.isEqual(membership?["roster"]) else { throw ClientFailure("notpaired") }
+                        }
+                    }
+                    var fields: [String: Any] = ["id": peer, "path": file.path, "name": file.lastPathComponent]
+                    if !batch.isEmpty { fields["batch"] = batch }
+                    _ = try self.rawLocked("send", fields)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func closeLocked() {
         if let handle { ruxhop_close(handle) }
         handle = nil
+    }
+
+    func close() async {
+        await withCheckedContinuation { continuation in
+            queue.async(flags: .barrier) {
+                self.closeLocked()
+                continuation.resume()
+            }
+        }
     }
 }
 
 struct FileBatch {
-    private let id=UUID().uuidString
+    private let id = UUID().uuidString
     private let sizes: [Int64]
     private let kind: String
-    init(_ urls:[URL]) {
-        sizes=urls.map { url in
-            let access=url.startAccessingSecurityScopedResource()
+    init(_ urls: [URL]) {
+        sizes = urls.map { url in
+            let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            return Int64((try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+            return Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
-        kind=urls.allSatisfy { UTType(filenameExtension:$0.pathExtension)?.conforms(to:.image) == true } ? "image" : "file"
+        kind = urls.allSatisfy { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true } ? "image" : "file"
     }
-    func info(_ index:Int) -> [String:Any] {
-        guard sizes.count>1, sizes.count<=500 else { return [:] }
-        return ["id":id,"count":sizes.count,"index":index+1,"kind":kind,
-                "offsetBytes":sizes.prefix(index).reduce(0,+),"totalBytes":sizes.reduce(0,+)]
+    func info(_ index: Int) -> [String: Any] {
+        guard sizes.count > 1, sizes.count <= 500 else { return [:] }
+        return [
+            "id": id,
+            "count": sizes.count,
+            "index": index + 1,
+            "kind": kind,
+            "offsetBytes": sizes.prefix(index).reduce(0, +),
+            "totalBytes": sizes.reduce(0, +)
+        ]
     }
 }

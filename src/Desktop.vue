@@ -15,7 +15,6 @@ import {
   X,
   LockKeyhole,
   Files,
-  Copy,
   Trash2,
   ChevronRight,
   UploadCloud,
@@ -24,22 +23,23 @@ import QRCode from 'qrcode'
 import { invoke } from '@tauri-apps/api/core'
 import type { Credentials, Grant } from './account'
 import CenterLogin from './CenterLogin.vue'
-import AccountPanel from './AccountPanel.vue'
 import Artwork from './Artwork.vue'
 import AppTooltip from './components/AppTooltip.vue'
 import ClipboardPanel, { type ClipboardDisplayItem } from './components/ClipboardPanel.vue'
+import DesktopModals from './components/DesktopModals.vue'
 import DeviceIdChip from './components/DeviceIdChip.vue'
-import ModalSheet from './components/ModalSheet.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
+import MacSidebar, { type SidebarNavItem } from './components/MacSidebar.vue'
+import MacToolbar from './components/MacToolbar.vue'
 import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
 import DesktopSetup from './components/DesktopSetup.vue'
-import { useChrome } from './chrome'
+import { isMacDesktop, startWindowDrag, useChrome } from './chrome'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
+import { useMacShortcuts } from './composables/useMacShortcuts'
 import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
-import ConnectionDetails from './components/ConnectionDetails.vue'
 import { linkLabel } from './utils/links'
 import { size } from './i18n'
 import { formatHistoryTime, groupByDate, type DateGroupKey } from './utils/format'
@@ -73,6 +73,7 @@ const {
 
 const { t, locale, te } = useI18n()
 const { setSubpage, setHasUpdate } = useChrome()
+const mac = isMacDesktop()
 
 const login = ref(false)
 const page = ref<'home' | 'clipboard' | 'history'>('home')
@@ -312,6 +313,102 @@ watchEffect(() => {
   setSubpage(null)
 })
 
+const showMacSplit = computed(
+  () =>
+    mac &&
+    Boolean(v.value?.me) &&
+    !v.value?.revoked &&
+    !v.value?.center?.blocked &&
+    v.value?.joining == null,
+)
+
+const sidebarItems = computed<SidebarNavItem[]>(() => [
+  {
+    key: 'home',
+    label: t('tabDevices'),
+    icon: Monitor,
+    subtleCount: onlineCount.value || undefined,
+  },
+  {
+    key: 'clipboard',
+    label: t('tabClipboard'),
+    icon: Clipboard,
+    badge: clipboardUnread.value || undefined,
+  },
+  {
+    key: 'history',
+    label: t('tabHistory'),
+    icon: History,
+    badge: activeJobs.value.length || undefined,
+  },
+])
+
+const macShowBack = computed(
+  () => login.value || Boolean(stagePeerId.value && stageDevice.value),
+)
+
+const macBackLabel = computed(() => {
+  if (stagePeerId.value && stageDevice.value) return t('tabDevices')
+  return t('back')
+})
+
+const macHeaderTitle = computed(() => {
+  if (props.settingsOpen) return t('settings')
+  if (page.value === 'clipboard') return t('tabClipboard')
+  if (page.value === 'history') return t('history')
+  return t('home')
+})
+
+const macHeaderSubtitle = computed(() => {
+  if (props.settingsOpen) return ''
+  if (page.value === 'home' && devices.value.length) {
+    const total = t('deviceCount', { n: devices.value.length })
+    return onlineCount.value ? `${total} · ${t('onlineCount', { n: onlineCount.value })}` : total
+  }
+  if (page.value === 'clipboard' && clipboardItems.value.length) {
+    return t('clipboardCount', { n: clipboardItems.value.length })
+  }
+  if (page.value === 'history' && recentJobs.value.length) {
+    return t('recordCount', { n: recentJobs.value.length })
+  }
+  return ''
+})
+
+function handleMacBack() {
+  if (login.value) {
+    login.value = false
+    return
+  }
+  if (stagePeerId.value) leaveStage()
+}
+
+function selectMacTab(key: 'home' | 'clipboard' | 'history') {
+  login.value = false
+  closeSettings()
+  if (stagePeerId.value) leaveStage()
+  switchPage(key)
+}
+
+function openMacSettings() {
+  login.value = false
+  if (stagePeerId.value) leaveStage()
+  emit('update:settingsOpen', true)
+}
+
+useMacShortcuts(mac, {
+  enabled: showMacSplit,
+  blocked: computed(() => Boolean(req.value || panel.value)),
+  canBack: macShowBack,
+  settingsOpen: computed(() => Boolean(props.settingsOpen)),
+  onTab: selectMacTab,
+  onSettings: openMacSettings,
+  onRefresh: () => {
+    void refresh()
+  },
+  onBack: handleMacBack,
+  onCloseSettings: closeSettings,
+})
+
 onBeforeUnmount(() => {
   resetIncomingBatch()
   setSubpage(null)
@@ -391,7 +488,6 @@ async function rename(nextName: string) {
 }
 
 const issue = () => center<Grant>({ op: 'grant' })
-const countdown = (end: number) => Math.max(0, Math.ceil(end - clock.value))
 const fmt = (secs: number) =>
   new Date(secs * 1000).toLocaleString(locale.value, {
     month: 'short',
@@ -761,20 +857,107 @@ watch(
 </script>
 
 <template>
-  <div v-if="!v" class="centered-view">
-    <div class="centered-card is-text-center">
-      <p class="info-sub">{{ t('loading') }}</p>
-    </div>
-  </div>
+  <div :class="showMacSplit ? 'mac-workspace' : 'shell-workspace'">
+    <MacSidebar
+      v-if="showMacSplit"
+      :active-key="page"
+      :items="sidebarItems"
+      :settings-open="settingsOpen"
+      :has-update="Boolean(updateInfo?.available)"
+      :internet="v?.internet"
+      :mini-name="miniJob?.name"
+      :mini-status="miniJob ? `${t('status.' + miniJob.status)} · ${miniPercent}%` : undefined"
+      @select="selectMacTab"
+      @open-settings="openMacSettings"
+      @open-mini-job="openMiniJob"
+    />
 
-  <CenterLogin
-    v-else-if="login"
-    desktop
-    hide-back
-    :initial-name="preferredLoginName"
-    :submit="signIn"
-    @back="login = false"
-  />
+    <div :class="showMacSplit ? 'mac-main' : 'shell-workspace'">
+      <header
+        v-if="mac && !showMacSplit"
+        class="mac-standalone-bar window-drag-region"
+        @mousedown="startWindowDrag"
+      >
+        <div class="mac-standalone-brand">
+          <img src="/ruxhop.png" alt="" class="mac-standalone-logo" draggable="false" />
+          <span class="mac-standalone-name">{{ t('title') }}</span>
+        </div>
+      </header>
+
+      <MacToolbar
+        v-else-if="showMacSplit"
+        :title="macHeaderTitle"
+        :subtitle="macHeaderSubtitle"
+        :show-back="macShowBack"
+        :back-label="macBackLabel"
+        :divider="!stagePeerId"
+        @back="handleMacBack"
+      >
+        <template #actions>
+          <template v-if="stagePeerId && stageDevice">
+            <AppTooltip :content="t('manage')" placement="bottom">
+              <button
+                type="button"
+                class="icon-btn"
+                :aria-label="t('manage')"
+                @click="selectEdit(stageDevice)"
+              >
+                <Ellipsis />
+              </button>
+            </AppTooltip>
+          </template>
+          <template v-else-if="!settingsOpen && !login && page === 'home'">
+            <AppTooltip :content="t('refresh')" placement="bottom">
+              <button type="button" class="icon-btn" :aria-label="t('refresh')" @click="refresh">
+                <RefreshCw />
+              </button>
+            </AppTooltip>
+            <AppTooltip v-if="host && devices.length" :content="t('invite')" placement="bottom">
+              <button
+                type="button"
+                class="icon-btn is-soft"
+                :aria-label="t('invite')"
+                @click="add"
+              >
+                <Plus />
+              </button>
+            </AppTooltip>
+          </template>
+          <button
+            v-else-if="!settingsOpen && !login && page === 'clipboard' && clipboardItems.length"
+            type="button"
+            class="toolbar-text-btn is-danger"
+            @click="handleClearClipboard"
+          >
+            <Trash2 />
+            <span>{{ t('clear') }}</span>
+          </button>
+          <button
+            v-else-if="!settingsOpen && !login && page === 'history' && recentJobs.length"
+            type="button"
+            class="toolbar-text-btn is-danger"
+            @click="panel = 'clear'"
+          >
+            <Trash2 />
+            <span>{{ t('clear') }}</span>
+          </button>
+        </template>
+      </MacToolbar>
+
+      <div v-if="!v" class="centered-view">
+        <div class="centered-card is-text-center">
+          <p class="info-sub">{{ t('loading') }}</p>
+        </div>
+      </div>
+
+      <CenterLogin
+        v-else-if="login"
+        desktop
+        :hide-back="!mac || showMacSplit"
+        :initial-name="preferredLoginName"
+        :submit="signIn"
+        @back="login = false"
+      />
 
   <section v-else-if="settingsOpen" class="scroll-area">
     <DesktopSettings
@@ -914,13 +1097,14 @@ watch(
 
   <template v-else>
     <TabBar
+      v-if="!showMacSplit"
       :model-value="page"
       :tabs="tabItems"
       :label="t('title')"
       @update:model-value="switchPage"
     />
 
-    <div v-if="page === 'home'" class="page-toolbar">
+    <div v-if="!showMacSplit && page === 'home'" class="page-toolbar">
       <span class="page-toolbar-title">
         <template v-if="devices.length">
           {{ t('deviceCount', { n: devices.length }) }}
@@ -946,7 +1130,7 @@ watch(
       </div>
     </div>
 
-    <div v-else-if="page === 'clipboard' && clipboardItems.length" class="page-toolbar">
+    <div v-else-if="!showMacSplit && page === 'clipboard' && clipboardItems.length" class="page-toolbar">
       <span class="page-toolbar-title">
         {{ t('clipboardCount', { n: clipboardItems.length }) }}
       </span>
@@ -962,7 +1146,7 @@ watch(
       </div>
     </div>
 
-    <div v-else-if="page === 'history' && recentJobs.length" class="page-toolbar">
+    <div v-else-if="!showMacSplit && page === 'history' && recentJobs.length" class="page-toolbar">
       <span class="page-toolbar-title">
         {{ t('recordCount', { n: recentJobs.length }) }}
       </span>
@@ -1134,7 +1318,7 @@ watch(
       </div>
     </section>
 
-    <div v-if="miniJob" class="mini-pill-dock">
+    <div v-if="!showMacSplit && miniJob" class="mini-pill-dock">
       <button type="button" class="mini-transfer-pill" @click="openMiniJob">
         <span class="mini-dot" />
         <span class="mini-name">{{ miniJob.name }}</span>
@@ -1142,268 +1326,107 @@ watch(
       </button>
     </div>
 
-    <div class="bottom-dock">
+    <div v-if="!showMacSplit" class="bottom-dock">
       <footer class="status-foot">
         <LockKeyhole />
         <span>{{ t('e2e') }} · {{ t(v.internet ? 'wan' : 'local') }}</span>
       </footer>
     </div>
   </template>
+    </div>
+  </div>
 
   <div v-if="dragging && v?.me && !stagePeerId" class="drop-overlay">
     <UploadCloud />
     <span>{{ t('dropRelease') }}</span>
   </div>
 
-  <ModalSheet v-if="req || panel" :title="modalTitle" :dismissible="!req" @close="close">
-    <template v-if="req">
-      <div class="modal-center">
-        <strong class="break">{{ req.name }}</strong>
-        <p v-if="req.file" class="info-sub break">
-          {{ req.file }} · {{ size(req.size || 0) }}
-          <template v-if="req.batch && req.batch.count > 1">
-            · {{ t('batchItemTag', { i: req.batch.index, n: req.batch.count }) }}
-          </template>
-        </p>
-        <template v-if="req.code">
-          <p v-if="req.type !== 'verify'" class="info-sub">{{ t('verify') }}</p>
-          <strong class="verify-code">{{ req.code }}</strong>
-        </template>
-      </div>
-    </template>
-
-    <template v-else-if="panel === 'internet'">
-      <p class="modal-copy">{{ t(v?.center?.relay ? 'privateNetworkInfo' : 'networkInfo') }}</p>
-    </template>
-
-    <template v-else-if="panel === 'add'">
-      <div class="stack">
-        <button type="button" class="btn btn-primary btn-block" @click="panel = 'grant'">
-          {{ t('authorize') }}
-        </button>
-        <button
-          v-if="v?.internet && !v.center?.relay"
-          type="button"
-          class="btn btn-secondary btn-block"
-          @click="inviteGuest"
-        >
-          {{ t('inviteGuest') }}
-        </button>
-        <button
-          v-else-if="!v?.internet"
-          type="button"
-          class="btn btn-secondary btn-block"
-          @click="panel = 'internet'"
-        >
-          {{ t('enableNetwork') }}
-        </button>
-      </div>
-    </template>
-
-    <AccountPanel
-      v-else-if="panel === 'grant' && v?.center && v.me"
-      initial-grant
-      :center="v.center"
-      :me="v.me"
-      :device-id="v.id"
-      :issue="issue"
-      :busy="sending"
-      :rename="rename"
-      :logout="logout"
-    />
-
-    <template v-else-if="panel === 'invite' && v?.invite">
-      <div class="modal-center">
-        <div v-if="qr" class="qr-frame">
-          <img :src="qr" :alt="t('invitation')" />
-        </div>
-        <template v-if="!v.center">
-          <span class="info-sub">{{ t('code') }}</span>
-          <strong class="verify-code">{{ v.invite.code }}</strong>
-        </template>
-        <span class="info-sub">{{ t('time', { n: countdown(v.invite.until) }) }}</span>
-      </div>
-    </template>
-
-    <template v-else-if="panel === 'clear' || panel === 'revoke'">
-      <p class="modal-copy break">
-        {{ panel === 'clear' ? t('sureClear') : t('sure', { name: selected?.name }) }}
-      </p>
-    </template>
-
-    <template v-else-if="panel === 'update' && updateInfo">
-      <div class="stack">
-        <div class="update-version-row">
-          <span class="pill">v{{ updateInfo.current }}</span>
-          <ChevronRight class="update-arrow" />
-          <span class="pill is-active">v{{ updateInfo.latest }}</span>
-        </div>
-        <div class="update-notes">
-          {{ updateInfo.notes || t('noReleaseNotes') }}
-        </div>
-      </div>
-    </template>
-
-    <template v-else-if="selected && panel === 'edit'">
-      <div class="stack">
-        <DeviceIdChip :id="selected.id" @copied="notify(t('copied'))" @failed="notify(t('copyFailed'))" />
-        <ConnectionDetails :link="devices.find(d => d.id === selected?.id)?.link" :idle="t('noLink')" />
-        <template v-if="selected.kind !== 'web' || (v?.center && !selected.guest)">
-          <label class="field-label">
-            {{ t(v?.center ? 'rename' : 'alias') }}
-            <input v-model="alias" class="text-input" maxlength="30" />
-          </label>
-          <button
-            v-if="selected.kind !== 'web' && !(v?.autoAll ?? true)"
-            type="button"
-            class="switch-row"
-            role="switch"
-            :aria-checked="auto"
-            @click="auto = !auto"
-          >
-            <span>{{ t('auto') }}</span>
-            <span class="toggle-track" :class="{ 'is-on': auto }" />
-          </button>
-        </template>
-      </div>
-    </template>
-
-    <template
-      v-if="
-        req ||
-        panel === 'internet' ||
-        (panel === 'invite' && v?.invite) ||
-        panel === 'clear' ||
-        panel === 'revoke' ||
-        (panel === 'update' && updateInfo) ||
-        (selected && panel === 'edit')
-      "
-      #footer
-    >
-      <div v-if="req" class="btn-row">
-        <button
-          type="button"
-          class="btn btn-secondary"
-          @click="act('answer', { id: req.id, yes: false })"
-        >
-          {{ t('deny') }}
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary"
-          @click="act('answer', { id: req.id, yes: true })"
-        >
-          {{ t(req.file ? 'accept' : 'match') }}
-        </button>
-      </div>
-
-      <template v-else-if="panel === 'internet'">
-        <button
-          type="button"
-          class="btn btn-primary btn-block"
-          @click="
-            () => {
-              network()
-              close()
-            }
-          "
-        >
-          {{ t('enableNetwork') }}
-        </button>
-        <button type="button" class="btn btn-ghost btn-block" @click="close">
-          {{ t('local') }}
-        </button>
-      </template>
-
-      <button
-        v-else-if="panel === 'invite' && v?.invite"
-        type="button"
-        class="btn btn-primary btn-block"
-        @click="copy"
-      >
-        <Copy />{{ t('copy') }}
-      </button>
-
-      <div v-else-if="panel === 'clear' || panel === 'revoke'" class="btn-row">
-        <button type="button" class="btn btn-secondary" @click="close">{{ t('cancel') }}</button>
-        <button type="button" class="btn btn-danger" @click="commit(panel)">
-          {{ t(panel === 'clear' ? 'clear' : 'remove') }}
-        </button>
-      </div>
-
-      <template v-else-if="panel === 'update' && updateInfo">
-        <button type="button" class="btn btn-primary btn-block" @click="openUpdateDownload">
-          {{ t(updateInfo.downloadUrl ? 'downloadUpdate' : 'viewReleasePage') }}
-        </button>
-        <button type="button" class="btn btn-ghost btn-block" @click="close">
-          {{ t('remindLater') }}
-        </button>
-      </template>
-
-      <template v-else-if="selected && panel === 'edit'">
-        <button
-          v-if="selected.kind !== 'web' || (v?.center && !selected.guest)"
-          type="button"
-          class="btn btn-primary btn-block"
-          @click="commit('preference')"
-        >
-          {{ t('save') }}
-        </button>
-        <button
-          v-if="host"
-          type="button"
-          class="btn btn-ghost is-danger btn-block"
-          @click="panel = 'revoke'"
-        >
-          {{ t('remove') }}
-        </button>
-      </template>
-    </template>
-  </ModalSheet>
+  <DesktopModals
+    :req="req"
+    v-model:panel="panel"
+    :modal-title="modalTitle"
+    :view="v"
+    :devices="devices"
+    :selected="selected"
+    v-model:alias="alias"
+    v-model:auto="auto"
+    :host="host"
+    :sending="sending"
+    :qr="qr"
+    :clock="clock"
+    :update-info="updateInfo"
+    :issue="issue"
+    :rename="rename"
+    :logout="logout"
+    @close="close"
+    @answer="(id, yes) => act('answer', { id, yes })"
+    @enable-network="
+      () => {
+        network()
+        close()
+      }
+    "
+    @invite-guest="inviteGuest"
+    @copy-invite="copy"
+    @commit="commit"
+    @open-update-download="openUpdateDownload"
+    @notify="notify"
+  />
 
   <div v-if="message" class="toast" role="status">{{ message }}</div>
 </template>
 
 <style scoped>
-.modal-center {
+.shell-workspace {
+  display: contents;
+}
+
+.mac-workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.mac-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  text-align: center;
+  overflow: hidden;
+  background: var(--surface);
 }
 
-.modal-copy {
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--ink-secondary);
-  line-height: 1.55;
-  text-align: center;
-}
-
-.update-version-row {
+.mac-standalone-bar {
+  height: 52px;
+  flex-shrink: 0;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding-inline: var(--mac-controls);
+  background: var(--surface);
+  user-select: none;
+}
+
+.mac-standalone-brand {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
 }
 
-.update-arrow {
-  width: 14px;
-  height: 14px;
-  color: var(--muted);
+.mac-standalone-logo {
+  width: 20px;
+  height: 20px;
 }
 
-.update-notes {
-  padding: 11px 13px;
-  border-radius: 11px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-  color: var(--ink-secondary);
-  font-size: 12.5px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  max-height: 180px;
-  overflow-y: auto;
+.mac-standalone-name {
+  font-size: 13.5px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 </style>

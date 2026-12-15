@@ -112,27 +112,69 @@ struct CenterLogin: View {
 
 struct AccountEntry: View {
     @ObservedObject var model: DeviceModel
-    @State private var login=false
-    @State private var signOut=false
+    @State private var login = false
+    @State private var signOut = false
+
     var body: some View {
-        Section {
-            if let center=model.state?.center {
-                LabeledContent(t("account"),value:center.account)
-                Text(center.url).font(.footnote).textSelection(.enabled)
-                if center.blocked { Text(t("removed")).foregroundStyle(.secondary) }
-                else if center.disconnected { Text(t("centerOffline")).foregroundStyle(.secondary) }
-                Button(t("signOut"),role:.destructive){signOut=true}
-                    .confirmationDialog(t("signOut"),isPresented:$signOut) {
-                        Button(t("signOut"),role:.destructive){
-                            if let id=model.state?.id {
-                                model.center(center.blocked ? ["op":"leave"] : ["op":"remove","target":id])
-                            }
+        Section(t("sectionAccount")) {
+            if let center = model.state?.center {
+                LabeledContent {
+                    Text(center.account)
+                        .foregroundStyle(.secondary)
+                } label: {
+                    Label {
+                        Text(t("account"))
+                    } icon: {
+                        Image(systemName: "person.crop.circle")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+
+                LabeledContent {
+                    Text(center.url)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                } label: {
+                    Label {
+                        Text(t("server"))
+                    } icon: {
+                        Image(systemName: "server.rack")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+
+                if center.blocked {
+                    Label(t("removed"), systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                } else if center.disconnected {
+                    Label(t("centerOffline"), systemImage: "icloud.slash")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+
+                Button(role: .destructive) {
+                    signOut = true
+                } label: {
+                    Label(t("signOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                .confirmationDialog(t("signOut"), isPresented: $signOut, titleVisibility: .visible) {
+                    Button(t("signOut"), role: .destructive) {
+                        if let id = model.state?.id {
+                            model.center(center.blocked ? ["op": "leave"] : ["op": "remove", "target": id])
                         }
                     }
+                }
             }
             if model.state?.center == nil || model.state?.center?.blocked == true {
-                Button { login=true } label: { Label(t("signIn"),systemImage:"person.crop.circle") }
+                Button { login = true } label: {
+                    Label(t("signIn"), systemImage: "person.crop.circle.badge.plus")
+                }
             }
-        }.sheet(isPresented:$login){ CenterLogin(model:model) }
+        }
+        .sheet(isPresented: $login) { CenterLogin(model: model) }
     }
 }

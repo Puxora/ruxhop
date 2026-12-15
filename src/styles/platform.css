@@ -1,42 +1,62 @@
 /* The macOS title bar is an overlay. AppKit owns the frame and traffic lights. */
 html.mac-window {
-  --mac-controls: 86px;
+  --mac-controls: 88px;
   --window-gutter: 0px;
 }
 .mac-window .desktop-shell {
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   border: none;
   border-radius: 0;
   box-shadow: none;
 }
-.mac-window .titlebar.is-desktop {
-  position: relative;
-  padding-inline: var(--mac-controls) var(--pad);
+.mac-window .photo-preview .photo-tools {
+  padding-inline-start: var(--mac-controls);
 }
-.mac-window .titlebar .brand-zone {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+.mac-window .mac-main .scroll-area {
+  padding: 16px 24px 28px;
 }
-.mac-window .titlebar .brand-logo { width: 18px; height: 18px; }
-.mac-window .photo-preview .photo-tools { padding-inline-start: var(--mac-controls); }
-.mac-window .desktop-shell .tab-bar { padding-block: 0 4px; }
-.mac-window .desktop-shell .tab-btn { min-height: 28px; }
-.mac-window .desktop-shell .tab-segment { border-color: transparent; }
-.shell .modal-body > * { flex-shrink: 0; }
+.mac-window .mac-main .content-wrap {
+  max-width: 680px;
+  gap: 12px;
+}
+.mac-window .mac-main .stage-body {
+  padding: 16px 28px 28px;
+}
+.mac-window .mac-main .stage-bottom {
+  max-width: 420px;
+}
+.mac-window .mac-main .device-main {
+  padding: 11px 8px 11px 14px;
+}
+.shell .modal-body > * {
+  flex-shrink: 0;
+}
 .shell .device-row .info-sub {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 @media (pointer: coarse) {
-  .shell .device-row .device-more { opacity: 1; min-width: 40px; min-height: 40px; }
-  .shell .modal-close { min-width: 40px; min-height: 40px; }
-  .shell .clip-actions .icon-btn { min-width: 36px; min-height: 36px; }
+  .shell .device-row .device-more {
+    opacity: 1;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .shell .modal-close {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .shell .clip-actions .icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shell .tab-thumb, .shell .smooth-thumb, .shell .toggle-track::before,
-  .shell .toggle-track::after, .shell .modal-sheet {
+  .shell .tab-thumb,
+  .shell .smooth-thumb,
+  .shell .toggle-track::before,
+  .shell .toggle-track::after,
+  .shell .modal-sheet {
     transition: none;
     animation: none;
   }

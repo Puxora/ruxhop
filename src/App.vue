@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import TitleBar from './components/TitleBar.vue'
-import { provideChrome } from './chrome'
+import { isMacDesktop, provideChrome } from './chrome'
 import { useTheme } from './theme'
 import { preferences } from './preferences'
 
@@ -13,6 +13,7 @@ useTheme()
 const chrome = provideChrome()
 
 const desktop = isTauri()
+const macDesktop = desktop && isMacDesktop()
 const settingsOpen = ref(false)
 const surface = desktop
   ? defineAsyncComponent(() => import('./Desktop.vue'))
@@ -52,6 +53,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="shell" :class="desktop ? 'desktop-shell' : 'web-shell'">
     <TitleBar
+      v-if="!macDesktop"
       :settings-open="settingsOpen"
       :subpage="chrome.subpage.value"
       :has-update="chrome.hasUpdate.value"

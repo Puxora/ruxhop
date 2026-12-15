@@ -2,6 +2,13 @@ import { inject, provide, ref, type InjectionKey, type Ref } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
+export function isMacDesktop(): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('mac-window')
+  )
+}
+
 // Native drag regions consume the press before it reaches the DOM on WebView2.
 // Other desktop webviews still deliver mousedown and need the Tauri fallback.
 export function startWindowDrag(event: MouseEvent) {

@@ -318,6 +318,7 @@
   "clipboardSyncInfo": "Automatically share copied text and screenshots with online devices over E2E encryption",
   "or": "or",
   "clipboardPlaceholder": "Type text or paste an image (Ctrl+V)…",
+  "clipboardPlaceholderMac": "Type text or paste an image (⌘V)…",
   "clipboardPickImage": "Send image",
   "clipboardEmpty": "No shared clipboard items yet",
   "clipboardSelf": "This device",

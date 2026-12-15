@@ -29,7 +29,7 @@ export interface Job {
   batch?: BatchInfo
 }
 
-interface Request {
+export interface PendingRequest {
   id: string
   type: string
   code?: string
@@ -81,7 +81,7 @@ export interface View {
   devices: Device[]
   inbox: string
   invite?: { ticket: string; code: string; until: number }
-  requests: Request[]
+  requests: PendingRequest[]
   jobs: Job[]
   recent: Job[]
   joining?: string

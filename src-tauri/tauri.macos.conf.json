@@ -4,25 +4,25 @@
       {
         "label": "main",
         "title": "RuxHop",
-        "width": 460,
-        "height": 680,
-        "minWidth": 400,
-        "minHeight": 540,
-        "maxWidth": 560,
-        "maxHeight": 880,
+        "width": 780,
+        "height": 580,
+        "minWidth": 640,
+        "minHeight": 480,
+        "maxWidth": 1180,
+        "maxHeight": 960,
         "center": true,
         "visible": false,
         "transparent": false,
         "decorations": true,
-        "maximizable": false,
+        "maximizable": true,
         "shadow": true,
         "resizable": true,
         "dragDropEnabled": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {
-          "x": 14,
-          "y": 15
+          "x": 18,
+          "y": 20
         }
       }
     ]

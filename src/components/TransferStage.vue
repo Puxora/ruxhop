@@ -205,7 +205,10 @@ const telemetryTitle = computed(() => props.fileName || phaseLabel.value)
 
 const hasSpeed = computed(() => isDataTransferring.value && Boolean(speedText.value))
 
-const telemetryPhaseLabel = computed(() => (props.fileName ? phaseLabel.value : ''))
+const telemetryPhaseLabel = computed(() => {
+  if (!props.fileName) return ''
+  return phaseLabel.value === pillLabel.value ? '' : phaseLabel.value
+})
 
 const bytesProgressText = computed(() => {
   if (!displayTotalBytes.value || displayTotalBytes.value <= 0) return ''

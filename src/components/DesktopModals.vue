@@ -1,0 +1,304 @@
+<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+import { ChevronRight, Copy } from 'lucide-vue-next'
+import type { Grant } from '../account'
+import type { Device, PendingRequest, UpdateInfo, View } from '../desktop'
+import AccountPanel from '../AccountPanel.vue'
+import ConnectionDetails from './ConnectionDetails.vue'
+import DeviceIdChip from './DeviceIdChip.vue'
+import ModalSheet from './ModalSheet.vue'
+import { size } from '../i18n'
+
+const props = defineProps<{
+  req?: PendingRequest
+  panel: string
+  modalTitle: string
+  view?: View
+  devices: Device[]
+  selected?: Device
+  alias: string
+  auto: boolean
+  host: boolean
+  sending: boolean
+  qr: string
+  clock: number
+  updateInfo?: UpdateInfo
+  issue: () => Promise<Grant>
+  rename: (name: string) => Promise<void>
+  logout: () => Promise<void>
+}>()
+
+const emit = defineEmits<{
+  'update:panel': [value: string]
+  'update:alias': [value: string]
+  'update:auto': [value: boolean]
+  close: []
+  answer: [id: string, yes: boolean]
+  enableNetwork: []
+  inviteGuest: []
+  copyInvite: []
+  commit: [action: string]
+  openUpdateDownload: []
+  notify: [msg: string]
+}>()
+
+const { t } = useI18n()
+const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
+</script>
+
+<template>
+  <ModalSheet v-if="req || panel" :title="modalTitle" :dismissible="!req" @close="emit('close')">
+    <template v-if="req">
+      <div class="modal-center">
+        <strong class="break">{{ req.name }}</strong>
+        <p v-if="req.file" class="info-sub break">
+          {{ req.file }} · {{ size(req.size || 0) }}
+          <template v-if="req.batch && req.batch.count > 1">
+            · {{ t('batchItemTag', { i: req.batch.index, n: req.batch.count }) }}
+          </template>
+        </p>
+        <template v-if="req.code">
+          <p v-if="req.type !== 'verify'" class="info-sub">{{ t('verify') }}</p>
+          <strong class="verify-code">{{ req.code }}</strong>
+        </template>
+      </div>
+    </template>
+
+    <template v-else-if="panel === 'internet'">
+      <p class="modal-copy">{{ t(view?.center?.relay ? 'privateNetworkInfo' : 'networkInfo') }}</p>
+    </template>
+
+    <template v-else-if="panel === 'add'">
+      <div class="stack">
+        <button type="button" class="btn btn-primary btn-block" @click="emit('update:panel', 'grant')">
+          {{ t('authorize') }}
+        </button>
+        <button
+          v-if="view?.internet && !view.center?.relay"
+          type="button"
+          class="btn btn-secondary btn-block"
+          @click="emit('inviteGuest')"
+        >
+          {{ t('inviteGuest') }}
+        </button>
+        <button
+          v-else-if="!view?.internet"
+          type="button"
+          class="btn btn-secondary btn-block"
+          @click="emit('update:panel', 'internet')"
+        >
+          {{ t('enableNetwork') }}
+        </button>
+      </div>
+    </template>
+
+    <AccountPanel
+      v-else-if="panel === 'grant' && view?.center && view.me"
+      initial-grant
+      :center="view.center"
+      :me="view.me"
+      :device-id="view.id"
+      :issue="issue"
+      :busy="sending"
+      :rename="rename"
+      :logout="logout"
+    />
+
+    <template v-else-if="panel === 'invite' && view?.invite">
+      <div class="modal-center">
+        <div v-if="qr" class="qr-frame">
+          <img :src="qr" :alt="t('invitation')" />
+        </div>
+        <template v-if="!view.center">
+          <span class="info-sub">{{ t('code') }}</span>
+          <strong class="verify-code">{{ view.invite.code }}</strong>
+        </template>
+        <span class="info-sub">{{ t('time', { n: countdown(view.invite.until) }) }}</span>
+      </div>
+    </template>
+
+    <template v-else-if="panel === 'clear' || panel === 'revoke'">
+      <p class="modal-copy break">
+        {{ panel === 'clear' ? t('sureClear') : t('sure', { name: selected?.name }) }}
+      </p>
+    </template>
+
+    <template v-else-if="panel === 'update' && updateInfo">
+      <div class="stack">
+        <div class="update-version-row">
+          <span class="pill">v{{ updateInfo.current }}</span>
+          <ChevronRight class="update-arrow" />
+          <span class="pill is-active">v{{ updateInfo.latest }}</span>
+        </div>
+        <div class="update-notes">
+          {{ updateInfo.notes || t('noReleaseNotes') }}
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="selected && panel === 'edit'">
+      <div class="stack">
+        <DeviceIdChip
+          :id="selected.id"
+          @copied="emit('notify', t('copied'))"
+          @failed="emit('notify', t('copyFailed'))"
+        />
+        <ConnectionDetails
+          :link="devices.find((d) => d.id === selected?.id)?.link"
+          :idle="t('noLink')"
+        />
+        <template v-if="selected.kind !== 'web' || (view?.center && !selected.guest)">
+          <label class="field-label">
+            {{ t(view?.center ? 'rename' : 'alias') }}
+            <input
+              :value="alias"
+              class="text-input"
+              maxlength="30"
+              @input="emit('update:alias', ($event.target as HTMLInputElement).value)"
+            />
+          </label>
+          <button
+            v-if="selected.kind !== 'web' && !(view?.autoAll ?? true)"
+            type="button"
+            class="switch-row"
+            role="switch"
+            :aria-checked="auto"
+            @click="emit('update:auto', !auto)"
+          >
+            <span>{{ t('auto') }}</span>
+            <span class="toggle-track" :class="{ 'is-on': auto }" />
+          </button>
+        </template>
+      </div>
+    </template>
+
+    <template
+      v-if="
+        req ||
+        panel === 'internet' ||
+        (panel === 'invite' && view?.invite) ||
+        panel === 'clear' ||
+        panel === 'revoke' ||
+        (panel === 'update' && updateInfo) ||
+        (selected && panel === 'edit')
+      "
+      #footer
+    >
+      <div v-if="req" class="btn-row">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="emit('answer', req.id, false)"
+        >
+          {{ t('deny') }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          @click="emit('answer', req.id, true)"
+        >
+          {{ t(req.file ? 'accept' : 'match') }}
+        </button>
+      </div>
+
+      <template v-else-if="panel === 'internet'">
+        <button type="button" class="btn btn-primary btn-block" @click="emit('enableNetwork')">
+          {{ t('enableNetwork') }}
+        </button>
+        <button type="button" class="btn btn-ghost btn-block" @click="emit('close')">
+          {{ t('local') }}
+        </button>
+      </template>
+
+      <button
+        v-else-if="panel === 'invite' && view?.invite"
+        type="button"
+        class="btn btn-primary btn-block"
+        @click="emit('copyInvite')"
+      >
+        <Copy />{{ t('copy') }}
+      </button>
+
+      <div v-else-if="panel === 'clear' || panel === 'revoke'" class="btn-row">
+        <button type="button" class="btn btn-secondary" @click="emit('close')">
+          {{ t('cancel') }}
+        </button>
+        <button type="button" class="btn btn-danger" @click="emit('commit', panel)">
+          {{ t(panel === 'clear' ? 'clear' : 'remove') }}
+        </button>
+      </div>
+
+      <template v-else-if="panel === 'update' && updateInfo">
+        <button type="button" class="btn btn-primary btn-block" @click="emit('openUpdateDownload')">
+          {{ t(updateInfo.downloadUrl ? 'downloadUpdate' : 'viewReleasePage') }}
+        </button>
+        <button type="button" class="btn btn-ghost btn-block" @click="emit('close')">
+          {{ t('remindLater') }}
+        </button>
+      </template>
+
+      <template v-else-if="selected && panel === 'edit'">
+        <button
+          v-if="selected.kind !== 'web' || (view?.center && !selected.guest)"
+          type="button"
+          class="btn btn-primary btn-block"
+          @click="emit('commit', 'preference')"
+        >
+          {{ t('save') }}
+        </button>
+        <button
+          v-if="host"
+          type="button"
+          class="btn btn-ghost is-danger btn-block"
+          @click="emit('update:panel', 'revoke')"
+        >
+          {{ t('remove') }}
+        </button>
+      </template>
+    </template>
+  </ModalSheet>
+</template>
+
+<style scoped>
+.modal-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.modal-copy {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+  text-align: center;
+}
+
+.update-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.update-arrow {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.update-notes {
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+}
+</style>

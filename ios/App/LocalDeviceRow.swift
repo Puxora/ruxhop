@@ -11,19 +11,28 @@ struct LocalDeviceRow: View {
     }
 
     var body: some View {
-        HStack {
-            Image(systemName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
-                .foregroundStyle(.tint)
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.accentColor.opacity(0.14))
+                .frame(width: 38, height: 38)
+                .overlay {
+                    Image(systemName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
                 .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(name).lineLimit(1)
+                    Text(name)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
                     Text(t("thisDevice"))
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
                         .layoutPriority(1)
                 }
                 Text(shortID)
@@ -31,22 +40,28 @@ struct LocalDeviceRow: View {
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(Text(deviceID))
             }
+
             Spacer(minLength: 4)
+
             Button {
                 UIPasteboard.general.string = deviceID
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 copied = true
             } label: {
-                Label(t(copied ? "idCopied" : "copyID"), systemImage: copied ? "checkmark" : "doc.on.doc")
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(copied ? Color.green : Color.accentColor)
+                    .frame(width: 34, height: 34)
+                    .background(Color(.tertiarySystemFill), in: Circle())
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(t(copied ? "idCopied" : "copyID"))
             .task(id: copied) {
                 guard copied else { return }
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 if !Task.isCancelled { copied = false }
             }
         }
+        .padding(.vertical, 2)
     }
 }
