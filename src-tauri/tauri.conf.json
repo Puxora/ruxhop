@@ -21,6 +21,7 @@
         "maxWidth": 540,
         "maxHeight": 860,
         "center": true,
+        "visible": false,
         "decorations": false,
         "maximizable": false,
         "shadow": true,

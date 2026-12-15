@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, LockKeyhole, QrCode } from 'lucide-vue-next'
+import AppTooltip from './components/AppTooltip.vue'
 import { decodeGrant, type Credentials } from './account'
 import { getBrowserDeviceName } from './deviceName'
 import Scanner from './Scanner.vue'
 
 const props = defineProps<{
   desktop?: boolean
+  hideBack?: boolean
   initialName?: string
   initialCode?: string
   submit: (data: Credentials) => Promise<void>
@@ -22,6 +24,7 @@ const server = ref('')
 const name = ref(
   props.initialName || (props.desktop ? t('defaultName') : getBrowserDeviceName()),
 )
+const nameTouched = ref(false)
 const token = ref(props.initialCode || '')
 const useCode = ref(!!props.initialCode)
 const remember = ref(true)
@@ -36,6 +39,15 @@ const parsed = computed(() => {
     return undefined
   }
 })
+
+watch(
+  () => props.initialName,
+  (next) => {
+    if (next && !nameTouched.value) {
+      name.value = next
+    }
+  },
+)
 
 async function go() {
   if (pending.value) return
@@ -70,21 +82,29 @@ async function go() {
   <section class="centered-view">
     <form class="centered-card" @submit.prevent="go">
       <div class="login-head">
-        <button
-          type="button"
-          class="icon-btn"
-          :disabled="pending"
-          :title="t('back')"
-          @click="emit('back')"
-        >
-          <ArrowLeft />
-        </button>
+        <AppTooltip v-if="!hideBack" :content="t('back')">
+          <button
+            type="button"
+            class="icon-btn"
+            :disabled="pending"
+            :aria-label="t('back')"
+            @click="emit('back')"
+          >
+            <ArrowLeft />
+          </button>
+        </AppTooltip>
         <h1 class="page-title">{{ t(useCode ? 'fromCode' : 'signIn') }}</h1>
       </div>
 
       <label class="field-label">
         {{ t('myName') }}
-        <input v-model="name" class="text-input" maxlength="30" required />
+        <input
+          v-model="name"
+          class="text-input"
+          maxlength="30"
+          required
+          @input="nameTouched = true"
+        />
       </label>
 
       <template v-if="useCode">
@@ -112,15 +132,16 @@ async function go() {
             maxlength="2048"
             autocomplete="off"
           />
-          <button
-            v-if="!desktop"
-            type="button"
-            class="icon-btn"
-            :title="t('scan')"
-            @click="scan = !scan"
-          >
-            <QrCode />
-          </button>
+          <AppTooltip v-if="!desktop" :content="t('scan')">
+            <button
+              type="button"
+              class="icon-btn"
+              :aria-label="t('scan')"
+              @click="scan = !scan"
+            >
+              <QrCode />
+            </button>
+          </AppTooltip>
         </div>
         <div v-if="parsed" class="banner is-brand break">{{ parsed.url }}</div>
       </template>

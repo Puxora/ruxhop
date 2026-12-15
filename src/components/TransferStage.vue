@@ -1,15 +1,31 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronLeft, Download, FolderArchive, FolderOpen, RefreshCw, X } from 'lucide-vue-next'
+import {
+  AlertCircle,
+  Check,
+  Download,
+  FilePlus2,
+  FolderPlus,
+  FolderOpen,
+  RefreshCw,
+  UploadCloud,
+  X,
+} from 'lucide-vue-next'
+import AppTooltip from './AppTooltip.vue'
 import { size as formatSize } from '../i18n'
 import { createSpeedTracker } from '../speed'
 
 export type StageMode = 'idle' | 'active' | 'done' | 'failed' | 'cancelled'
 
+const RING_RADIUS = 88
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
 const props = defineProps<{
   peerName: string
   peerKind?: string
+  peerMeta?: string
+  peerOnline?: boolean
   mode: StageMode
   incoming?: boolean
   phase?: string
@@ -46,11 +62,20 @@ const isActive = computed(() => props.mode === 'active')
 const isDataTransferring = computed(
   () => isActive.value && (props.phase === 'sending' || props.phase === 'receiving'),
 )
+const isIndeterminate = computed(() => isActive.value && !isDataTransferring.value)
 
 const percent = computed(() => {
   if (!isActive.value) return 0
   const total = props.totalBytes || 1
   return Math.min(100, Math.max(0, Math.round(((props.doneBytes || 0) / total) * 100)))
+})
+
+const progressOffset = computed(() => {
+  if (props.mode === 'done') return 0
+  if (isDataTransferring.value) {
+    return RING_CIRCUMFERENCE * (1 - percent.value / 100)
+  }
+  return RING_CIRCUMFERENCE
 })
 
 watch(
@@ -90,7 +115,13 @@ const pillState = computed(() => {
 
 const pillLabel = computed(() => {
   if (props.mode === 'active') {
-    if (props.phase === 'hashing' || props.phase === 'connecting' || props.phase === 'waiting' || props.phase === 'verifying' || props.phase === 'packing') {
+    if (
+      props.phase === 'hashing' ||
+      props.phase === 'connecting' ||
+      props.phase === 'waiting' ||
+      props.phase === 'verifying' ||
+      props.phase === 'packing'
+    ) {
       return t('status.' + props.phase)
     }
     if (props.incoming) return t('stageReceivingCount')
@@ -114,7 +145,7 @@ const etaText = computed(() => {
 
 const activeStripText = computed(() => {
   if (isDataTransferring.value && speedText.value) {
-    return etaText.value ? `${speedText.value}  |  ${etaText.value}` : speedText.value
+    return etaText.value ? `${speedText.value} · ${etaText.value}` : speedText.value
   }
   if (props.totalBytes && props.totalBytes > 0) {
     return `${formatSize(props.doneBytes || 0)} / ${formatSize(props.totalBytes)}`
@@ -140,13 +171,34 @@ const outcomeMessage = computed(() => {
   return t('error.failed')
 })
 
-function handleClose() {
-  if (isActive.value) {
-    confirmStop.value = true
-  } else {
-    emit('back')
-  }
+interface DropAction {
+  key: 'files' | 'folder'
+  label: string
+  icon: Component
+  primary?: boolean
+  onClick: () => void
 }
+
+const dropActions = computed<DropAction[]>(() => {
+  const list: DropAction[] = [
+    {
+      key: 'files',
+      label: t('chooseFiles'),
+      icon: FilePlus2,
+      primary: true,
+      onClick: () => emit('pickFiles'),
+    },
+  ]
+  if (props.allowFolder) {
+    list.push({
+      key: 'folder',
+      label: t('chooseFolder'),
+      icon: FolderPlus,
+      onClick: () => emit('pickFolder'),
+    })
+  }
+  return list
+})
 
 function handleConfirmStop() {
   confirmStop.value = false
@@ -156,25 +208,77 @@ function handleConfirmStop() {
 
 <template>
   <section class="stage-root">
-    <div class="stage-nav">
-      <button type="button" class="stage-nav-btn" :title="t('back')" @click="emit('back')">
-        <ChevronLeft />
-      </button>
-      <button type="button" class="stage-nav-btn" :title="t('close')" @click="handleClose">
-        <X />
-      </button>
-    </div>
-
     <div class="stage-body">
-      <h1 class="stage-peer" :title="peerName">{{ peerName }}</h1>
+      <header class="stage-head">
+        <AppTooltip :content="peerName" only-when-truncated>
+          <h1 class="stage-peer">{{ peerName }}</h1>
+        </AppTooltip>
+        <div v-if="peerMeta" class="stage-peer-meta">
+          <span class="stage-meta-dot" :class="{ 'is-online': peerOnline }" />
+          <span>{{ peerMeta }}</span>
+        </div>
+      </header>
 
       <div class="stage-visual">
         <div
-          class="halo-outer"
-          :class="{ 'is-pulsing': isActive, 'is-drag': dragActive && mode === 'idle' }"
+          class="halo-arena"
+          :class="{
+            'is-idle': mode === 'idle',
+            'is-active': isActive,
+            'is-done': mode === 'done',
+            'is-danger': mode === 'failed' || mode === 'cancelled',
+            'is-drag': dragActive && mode === 'idle',
+          }"
         >
-          <div class="halo-inner">
-            <div class="silhouette-wrap" :class="{ 'is-active': isActive, 'is-done': mode === 'done' }">
+          <!-- Ambient ready/active concentric signal pulses -->
+          <span v-if="mode === 'idle' || isActive" class="signal-wave" aria-hidden="true" />
+          <span
+            v-if="mode === 'idle' || isActive"
+            class="signal-wave is-delayed"
+            aria-hidden="true"
+          />
+
+          <!-- Precision SVG Circular Progress Ring -->
+          <svg class="progress-ring" viewBox="0 0 200 200" aria-hidden="true">
+            <circle class="ring-track" cx="100" cy="100" :r="RING_RADIUS" />
+            <circle
+              v-if="isIndeterminate"
+              class="ring-arc is-indeterminate"
+              cx="100"
+              cy="100"
+              :r="RING_RADIUS"
+              :stroke-dasharray="`${RING_CIRCUMFERENCE * 0.24} ${RING_CIRCUMFERENCE}`"
+            />
+            <circle
+              v-else-if="isDataTransferring || mode === 'done'"
+              class="ring-arc"
+              :class="{ 'is-done': mode === 'done' }"
+              cx="100"
+              cy="100"
+              :r="RING_RADIUS"
+              :stroke-dasharray="RING_CIRCUMFERENCE"
+              :stroke-dashoffset="progressOffset"
+            />
+            <circle
+              v-else-if="mode === 'failed' || mode === 'cancelled'"
+              class="ring-arc is-danger"
+              cx="100"
+              cy="100"
+              :r="RING_RADIUS"
+              :stroke-dasharray="RING_CIRCUMFERENCE"
+              stroke-dashoffset="0"
+            />
+          </svg>
+
+          <div class="halo-core">
+            <div
+              class="silhouette-wrap"
+              :class="{
+                'is-active': isActive,
+                'is-done': mode === 'done',
+                'is-danger': mode === 'failed' || mode === 'cancelled',
+              }"
+            >
               <!-- Phone silhouette -->
               <svg
                 v-if="deviceType === 'phone'"
@@ -183,8 +287,24 @@ function handleConfirmStop() {
                 fill="none"
                 aria-hidden="true"
               >
-                <rect x="14" y="6" width="60" height="112" rx="14" stroke="currentColor" stroke-width="2.6" />
-                <line x1="36" y1="15" x2="52" y2="15" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                <rect
+                  x="14"
+                  y="6"
+                  width="60"
+                  height="112"
+                  rx="14"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                />
+                <line
+                  x1="36"
+                  y1="15"
+                  x2="52"
+                  y2="15"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                />
               </svg>
 
               <!-- Web browser silhouette -->
@@ -195,8 +315,23 @@ function handleConfirmStop() {
                 fill="none"
                 aria-hidden="true"
               >
-                <rect x="10" y="12" width="104" height="72" rx="12" stroke="currentColor" stroke-width="2.6" />
-                <line x1="11" y1="28" x2="113" y2="28" stroke="currentColor" stroke-width="2.2" />
+                <rect
+                  x="10"
+                  y="12"
+                  width="104"
+                  height="72"
+                  rx="12"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                />
+                <line
+                  x1="11"
+                  y1="28"
+                  x2="113"
+                  y2="28"
+                  stroke="currentColor"
+                  stroke-width="2"
+                />
                 <circle cx="22" cy="20" r="2" fill="currentColor" />
                 <circle cx="30" cy="20" r="2" fill="currentColor" />
               </svg>
@@ -209,64 +344,131 @@ function handleConfirmStop() {
                 fill="none"
                 aria-hidden="true"
               >
-                <rect x="10" y="10" width="108" height="72" rx="12" stroke="currentColor" stroke-width="2.6" />
-                <line x1="50" y1="82" x2="46" y2="94" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
-                <line x1="78" y1="82" x2="82" y2="94" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
-                <line x1="38" y1="94" x2="90" y2="94" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+                <rect
+                  x="10"
+                  y="10"
+                  width="108"
+                  height="72"
+                  rx="12"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                />
+                <line
+                  x1="50"
+                  y1="82"
+                  x2="46"
+                  y2="94"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                />
+                <line
+                  x1="78"
+                  y1="82"
+                  x2="82"
+                  y2="94"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                />
+                <line
+                  x1="38"
+                  y1="94"
+                  x2="90"
+                  y2="94"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                />
               </svg>
 
-              <span v-if="isActive" class="stage-percent">{{ percent }}%</span>
-              <span v-else-if="mode === 'done'" class="stage-check"><Check /></span>
+              <span v-if="isDataTransferring" class="stage-percent">{{ percent }}%</span>
+              <span v-else-if="isIndeterminate" class="stage-loading-dots" aria-hidden="true">
+                <i /><i /><i />
+              </span>
+              <span v-else-if="mode === 'done'" class="stage-badge-icon is-done">
+                <Check />
+              </span>
+              <span
+                v-else-if="mode === 'failed' || mode === 'cancelled'"
+                class="stage-badge-icon is-danger"
+              >
+                <AlertCircle />
+              </span>
             </div>
           </div>
         </div>
 
         <div v-if="mode !== 'idle'" class="stage-pill" :class="pillState">
-          <span class="stage-pill-dot" />
+          <span class="stage-pill-dot" :class="{ 'is-pulsing': isActive }" />
           <span>{{ pillLabel }}</span>
         </div>
       </div>
 
       <div class="stage-bottom">
+        <!-- Idle: Cohesive Architectural Drop Zone -->
         <template v-if="mode === 'idle'">
-          <button
-            type="button"
-            class="stage-drop-card"
+          <div
+            class="drop-zone"
             :class="{ 'is-drag': dragActive }"
-            @click="emit('pickFiles')"
+            @click.self="emit('pickFiles')"
           >
-            <span>{{ t('stageDropLead') }}</span>
-            <span class="stage-choose-link">{{ t('stageChooseLink') }}</span>
-          </button>
+            <div class="drop-zone-lead" @click="emit('pickFiles')">
+              <UploadCloud class="drop-zone-icon" />
+              <span>{{ t(allowFolder ? 'stageDropPrompt' : 'stageDropFilesOnly') }}</span>
+            </div>
 
-          <button
-            v-if="allowFolder"
-            type="button"
-            class="stage-subtle-link"
-            @click="emit('pickFolder')"
-          >
-            <FolderArchive />
-            <span>{{ t('folder') }}</span>
-          </button>
-        </template>
-
-        <template v-else-if="mode === 'active'">
-          <div class="stage-info-strip">
-            <span class="stage-strip-main">{{ activeStripText }}</span>
-            <span v-if="fileName" class="stage-strip-file" :title="fileName">{{ fileName }}</span>
+            <div class="drop-zone-actions" :class="{ 'is-single': dropActions.length === 1 }">
+              <button
+                v-for="action in dropActions"
+                :key="action.key"
+                type="button"
+                class="drop-action-btn"
+                :class="action.primary ? 'is-primary' : 'is-neutral'"
+                @click="action.onClick"
+              >
+                <component :is="action.icon" />
+                <span>{{ action.label }}</span>
+              </button>
+            </div>
           </div>
         </template>
 
+        <!-- Active: Telemetry Strip + Dedicated Stop Control -->
+        <template v-else-if="mode === 'active'">
+          <div class="stage-telemetry">
+            <div class="telemetry-info">
+              <span class="telemetry-main">{{ activeStripText }}</span>
+              <AppTooltip v-if="fileName" :content="fileName" only-when-truncated block>
+                <span class="telemetry-file">{{ fileName }}</span>
+              </AppTooltip>
+            </div>
+            <AppTooltip :content="t('stopTransfer')">
+              <button
+                type="button"
+                class="icon-btn is-danger telemetry-stop"
+                :aria-label="t('stopTransfer')"
+                @click="confirmStop = true"
+              >
+                <X />
+              </button>
+            </AppTooltip>
+          </div>
+        </template>
+
+        <!-- Outcome: Result Summary + Clear Primary/Secondary Actions -->
         <template v-else>
-          <div class="stage-info-strip">
-            <span class="stage-strip-main" :title="outcomeMessage">{{ outcomeMessage }}</span>
+          <div class="stage-summary">
+            <AppTooltip :content="outcomeMessage" only-when-truncated block>
+              <span class="summary-text">{{ outcomeMessage }}</span>
+            </AppTooltip>
           </div>
 
           <div class="stage-outcome-actions">
             <button
               v-if="mode === 'done' && canReveal"
               type="button"
-              class="btn btn-soft"
+              class="btn btn-secondary"
               @click="emit('reveal')"
             >
               <FolderOpen />{{ t('reveal') }}
@@ -274,7 +476,7 @@ function handleConfirmStop() {
 
             <a
               v-else-if="mode === 'done' && downloadUrl"
-              class="btn btn-primary"
+              class="btn btn-soft"
               :download="fileName"
               :href="downloadUrl"
             >
@@ -290,7 +492,12 @@ function handleConfirmStop() {
               <RefreshCw />{{ t('retry') }}
             </button>
 
-            <button type="button" class="btn btn-secondary" @click="emit('reset')">
+            <button
+              type="button"
+              class="btn"
+              :class="mode === 'done' || !canRetry ? 'btn-primary' : 'btn-secondary'"
+              @click="emit('reset')"
+            >
               {{ t('sendMore') }}
             </button>
           </div>
@@ -331,39 +538,6 @@ function handleConfirmStop() {
   animation: stage-enter 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.stage-nav {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px 4px;
-}
-
-.stage-nav-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-secondary);
-  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
-}
-
-.stage-nav-btn:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-.stage-nav-btn:active {
-  transform: scale(0.92);
-}
-
-.stage-nav-btn .lucide {
-  width: 19px;
-  height: 19px;
-}
-
 .stage-body {
   flex: 1 1 0;
   min-height: 0;
@@ -371,18 +545,26 @@ function handleConfirmStop() {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 4px var(--pad) 22px;
+  padding: 10px var(--pad) 22px;
   gap: 12px;
   overflow-y: auto;
+}
+
+.stage-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 8px;
 }
 
 .stage-peer {
   margin: 0;
   max-width: 100%;
-  padding: 0 12px;
-  font-size: clamp(20px, 5vw, 24px);
-  font-weight: 530;
-  letter-spacing: -0.02em;
+  font-size: clamp(19px, 4.8vw, 22px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
   color: var(--ink);
   text-align: center;
   white-space: nowrap;
@@ -390,6 +572,29 @@ function handleConfirmStop() {
   text-overflow: ellipsis;
 }
 
+.stage-peer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stage-meta-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.55;
+}
+
+.stage-meta-dot.is-online {
+  background: var(--success-dot);
+  opacity: 1;
+}
+
+/* Center Halo Arena */
 .stage-visual {
   position: relative;
   display: flex;
@@ -397,29 +602,94 @@ function handleConfirmStop() {
   align-items: center;
   justify-content: center;
   margin: auto 0;
-  padding-bottom: 14px;
+  padding-bottom: 10px;
 }
 
-.halo-outer {
-  width: clamp(192px, 44vmin, 248px);
-  height: clamp(192px, 44vmin, 248px);
-  border-radius: 50%;
-  background: var(--stage-halo-outer);
+.halo-arena {
+  position: relative;
+  width: clamp(198px, 46vmin, 232px);
+  height: clamp(198px, 46vmin, 232px);
   display: grid;
   place-items: center;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.halo-outer.is-drag {
-  transform: scale(1.04);
-  box-shadow: 0 0 0 2px var(--brand);
+.halo-arena.is-drag {
+  transform: scale(1.045);
 }
 
-.halo-outer.is-pulsing {
-  animation: halo-breathe 2.6s ease-in-out infinite;
+.signal-wave {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  background: var(--stage-halo-outer);
+  border: 1px solid var(--stage-halo-mid);
+  pointer-events: none;
+  animation: radar-ripple 3.6s cubic-bezier(0.16, 0.72, 0.32, 1) infinite;
 }
 
-.halo-inner {
+.signal-wave.is-delayed {
+  animation-delay: 1.8s;
+}
+
+.halo-arena.is-active .signal-wave {
+  animation-duration: 2.4s;
+}
+
+.halo-arena.is-active .signal-wave.is-delayed {
+  animation-delay: 1.2s;
+}
+
+.halo-arena.is-drag .signal-wave {
+  animation: none;
+  inset: 4px;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.progress-ring {
+  position: absolute;
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ring-track {
+  fill: none;
+  stroke: var(--stage-track);
+  stroke-width: 2.5;
+}
+
+.ring-arc {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition:
+    stroke-dashoffset 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 0.24s ease;
+}
+
+.ring-arc.is-indeterminate {
+  transform-origin: center;
+  animation: ring-spin 1.25s linear infinite;
+}
+
+.ring-arc.is-done {
+  stroke: var(--success);
+}
+
+.ring-arc.is-danger {
+  stroke: var(--danger);
+  opacity: 0.72;
+}
+
+.halo-core {
+  position: relative;
+  z-index: 1;
   width: 72%;
   height: 72%;
   border-radius: 50%;
@@ -427,6 +697,11 @@ function handleConfirmStop() {
   box-shadow: var(--shadow-halo);
   display: grid;
   place-items: center;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s ease;
+}
+
+.halo-arena.is-drag .halo-core {
+  box-shadow: 0 0 0 2px var(--brand), var(--shadow-halo);
 }
 
 .silhouette-wrap {
@@ -445,50 +720,86 @@ function handleConfirmStop() {
   color: var(--success);
 }
 
+.silhouette-wrap.is-danger {
+  color: var(--danger);
+}
+
 .silhouette-svg {
-  width: 76px;
+  width: 68px;
   height: auto;
 }
 
 .silhouette-svg.is-wide {
-  width: 96px;
+  width: 88px;
 }
 
 .stage-percent {
   position: absolute;
-  font-size: 21px;
-  font-weight: 640;
-  letter-spacing: -0.02em;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
   color: var(--brand-text);
-  transform: translateY(-2px);
+  transform: translateY(-4px);
 }
 
-.stage-check {
+.stage-loading-dots {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transform: translateY(-4px);
+}
+
+.stage-loading-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+  animation: dot-bounce 1.2s ease-in-out infinite;
+}
+
+.stage-loading-dots i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.stage-loading-dots i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+.stage-badge-icon {
   position: absolute;
   display: grid;
   place-items: center;
-  color: var(--success);
-  transform: translateY(-2px);
+  transform: translateY(-4px);
+  animation: badge-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.stage-check .lucide {
-  width: 28px;
-  height: 28px;
-  stroke-width: 2.4;
+.stage-badge-icon.is-done {
+  color: var(--success);
+}
+
+.stage-badge-icon.is-danger {
+  color: var(--danger);
+}
+
+.stage-badge-icon .lucide {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2.3;
 }
 
 .stage-pill {
-  margin-top: -22px;
-  z-index: 2;
+  margin-top: -18px;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 15px;
+  padding: 5px 14px;
   border-radius: 999px;
   background: var(--stage-pill-bg);
   box-shadow: var(--shadow-pill);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 560;
   color: var(--brand-text);
 }
@@ -501,6 +812,10 @@ function handleConfirmStop() {
   flex-shrink: 0;
 }
 
+.stage-pill-dot.is-pulsing {
+  animation: dot-pulse 1.4s ease-in-out infinite;
+}
+
 .stage-pill.is-done {
   color: var(--success);
 }
@@ -509,99 +824,174 @@ function handleConfirmStop() {
   color: var(--danger);
 }
 
+/* Bottom Area */
 .stage-bottom {
   width: 100%;
-  max-width: 348px;
+  max-width: 364px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
 }
 
-.stage-drop-card {
+/* Unified Architectural Drop Zone */
+.drop-zone {
   width: 100%;
-  min-height: 76px;
-  padding: 18px 20px;
-  border-radius: 18px;
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-card);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  font-size: 14px;
-  color: var(--ink-secondary);
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background 0.18s ease;
-}
-
-.stage-drop-card:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-card-hover);
-}
-
-.stage-drop-card:active {
-  transform: scale(0.988);
-}
-
-.stage-drop-card.is-drag {
-  box-shadow: 0 0 0 2px var(--brand), var(--shadow-card-hover);
-}
-
-.stage-choose-link {
-  color: var(--brand-text);
-  font-weight: 560;
-}
-
-.stage-subtle-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 520;
-  color: var(--muted);
-}
-
-.stage-subtle-link:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-.stage-subtle-link .lucide {
-  width: 14px;
-  height: 14px;
-}
-
-.stage-info-strip {
-  width: 100%;
-  padding: 13px 16px;
-  border-radius: 14px;
-  background: var(--stage-strip);
+  padding: 16px 14px 13px;
+  border-radius: 16px;
+  background: var(--stage-drop-bg);
+  border: 1px dashed var(--stage-drop-border);
+  box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  text-align: center;
+  gap: 13px;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.2s ease,
+    background 0.18s ease,
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.stage-strip-main {
-  max-width: 100%;
-  font-size: 13.5px;
+.drop-zone:hover {
+  border-color: var(--stage-drop-hover-border);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.drop-zone.is-drag {
+  border-style: solid;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring), var(--shadow-card-hover);
+}
+
+.drop-zone-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
   font-weight: 520;
   color: var(--ink-secondary);
+}
+
+.drop-zone-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--brand-text);
+}
+
+.drop-zone-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.drop-zone-actions.is-single {
+  grid-template-columns: 1fr;
+}
+
+.drop-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.drop-action-btn .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+.drop-action-btn.is-primary {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+.drop-action-btn.is-primary:hover {
+  background: var(--brand-soft-hover);
+}
+
+.drop-action-btn.is-neutral {
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+}
+
+.drop-action-btn.is-neutral:hover {
+  background: var(--surface-active);
+  color: var(--ink);
+}
+
+/* Active Telemetry Card */
+.stage-telemetry {
+  width: 100%;
+  padding: 11px 10px 11px 15px;
+  border-radius: 14px;
+  background: var(--stage-strip);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.telemetry-info {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.telemetry-main {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.stage-strip-file {
-  max-width: 100%;
+.telemetry-file {
+  display: block;
+  width: 100%;
   font-size: 12px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.telemetry-stop {
+  width: 32px;
+  height: 32px;
+  background: var(--surface-subtle);
+}
+
+/* Outcome Summary & Buttons */
+.stage-summary {
+  width: 100%;
+  padding: 11px 15px;
+  border-radius: 13px;
+  background: var(--stage-strip);
+  box-shadow: var(--shadow-card);
+  text-align: center;
+}
+
+.summary-text {
+  display: block;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 530;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -626,6 +1016,7 @@ function handleConfirmStop() {
   inset: 0;
   z-index: 25;
   background: var(--overlay);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -634,19 +1025,19 @@ function handleConfirmStop() {
 .stop-drawer {
   width: 100%;
   background: var(--surface-elevated);
-  border-radius: 22px 22px 0 0;
-  padding: 22px 20px calc(20px + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
 }
 
 .stop-drawer-title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 580;
+  font-size: 15.5px;
+  font-weight: 590;
   color: var(--ink);
 }
 
@@ -655,7 +1046,7 @@ function handleConfirmStop() {
   max-width: 340px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 10px;
 }
 
 .drawer-enter-active,
@@ -681,34 +1072,68 @@ function handleConfirmStop() {
 @keyframes stage-enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
 }
 
-@keyframes halo-breathe {
-  0%,
-  100% {
-    transform: scale(1);
+@keyframes radar-ripple {
+  0% {
+    transform: scale(0.76);
+    opacity: 0.7;
   }
-  50% {
-    transform: scale(1.035);
+  70% {
+    opacity: 0.16;
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+@keyframes ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dot-bounce {
+  0%,
+  80%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes badge-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.72);
   }
 }
 
 @media (max-height: 560px) {
-  .halo-outer {
-    width: 168px;
-    height: 168px;
+  .stage-body {
+    padding: 4px var(--pad) 16px;
+    gap: 8px;
+  }
+  .halo-arena {
+    width: 166px;
+    height: 166px;
   }
   .silhouette-svg {
-    width: 64px;
+    width: 56px;
   }
   .silhouette-svg.is-wide {
-    width: 82px;
+    width: 72px;
   }
-  .stage-drop-card {
-    min-height: 60px;
-    padding: 14px 16px;
+  .drop-zone {
+    padding: 12px;
+    gap: 10px;
   }
 }
 </style>

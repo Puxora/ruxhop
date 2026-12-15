@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, watchEffect, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Laptop,
@@ -25,13 +25,17 @@ import type { Credentials, Grant } from './account'
 import CenterLogin from './CenterLogin.vue'
 import AccountPanel from './AccountPanel.vue'
 import Artwork from './Artwork.vue'
+import AppTooltip from './components/AppTooltip.vue'
+import DeviceIdChip from './components/DeviceIdChip.vue'
 import ModalSheet from './components/ModalSheet.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
 import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
+import { useChrome } from './chrome'
 import { useDesktop, type Device, type Job } from './desktop'
 import { size } from './i18n'
+import { formatHistoryTime, groupByDate, type DateGroupKey } from './utils/format'
 
 const props = defineProps<{ settingsOpen?: boolean }>()
 const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
@@ -44,6 +48,9 @@ const {
   host,
   sending,
   dropped,
+  droppedSize,
+  droppedApprox,
+  dropSource,
   dragging,
   notify,
   act,
@@ -52,6 +59,8 @@ const {
 } = useDesktop()
 
 const { t, locale, te } = useI18n()
+const { setSubpage } = useChrome()
+
 const login = ref(false)
 const page = ref<'home' | 'history'>('home')
 const mode = ref<'create' | 'join'>('create')
@@ -85,8 +94,15 @@ function closeSettings() {
 
 const activeJobs = computed(() => v.value?.jobs ?? [])
 const recentJobs = computed(() => v.value?.recent ?? [])
+const groupedRecentJobs = computed(() => groupByDate(recentJobs.value))
 const sendingJob = computed(() => activeJobs.value.find((j) => !j.incoming))
 const incomingJob = computed(() => activeJobs.value.find((j) => j.incoming))
+
+const dateGroupLabels: Record<DateGroupKey, string> = {
+  today: 'dateToday',
+  yesterday: 'dateYesterday',
+  earlier: 'dateEarlier',
+}
 
 const tabItems = computed<TabItem[]>(() => [
   { key: 'home', label: t('home'), icon: Monitor },
@@ -104,6 +120,17 @@ const devices = computed(() => {
   return list.sort((a, b) => Number(Boolean(b.route)) - Number(Boolean(a.route)))
 })
 const onlineCount = computed(() => devices.value.filter((d) => Boolean(d.route)).length)
+
+const droppedSizeLabel = computed(() => {
+  const text = size(droppedSize.value)
+  return droppedApprox.value ? `≥ ${text}` : text
+})
+
+const droppedPreview = computed(() => {
+  if (!dropped.value.length) return ''
+  const head = dropped.value.slice(0, 8).join('\n')
+  return dropped.value.length > 8 ? `${head}\n…` : head
+})
 
 const stageDevice = computed(() => devices.value.find((d) => d.id === stagePeerId.value))
 const stageActiveJob = computed(() => {
@@ -148,6 +175,77 @@ const miniPercent = computed(() => {
   if (!miniJob.value) return 0
   return Math.min(100, Math.round((miniJob.value.done / (miniJob.value.size || 1)) * 100))
 })
+
+// Synchronize unified single-row TitleBar subpage chrome
+watchEffect(() => {
+  if (!v.value) {
+    setSubpage(null)
+    return
+  }
+  if (login.value) {
+    setSubpage({
+      backLabel: t('back'),
+      hideSettings: true,
+      onBack: () => {
+        login.value = false
+      },
+    })
+    return
+  }
+  if (props.settingsOpen) {
+    setSubpage({
+      title: t('settings'),
+      hideSettings: true,
+      divider: true,
+      onBack: closeSettings,
+    })
+    return
+  }
+  if (stagePeerId.value && stageDevice.value) {
+    setSubpage({
+      backLabel: t('back'),
+      hideSettings: true,
+      onBack: leaveStage,
+    })
+    return
+  }
+  setSubpage(null)
+})
+
+onBeforeUnmount(() => {
+  setSubpage(null)
+})
+
+const DEFAULT_DEVICE_NAMES = new Set(['我的电脑', 'my computer'])
+
+function isGenericDefaultName(value?: string): boolean {
+  const trimmed = value?.trim()
+  if (!trimmed) return true
+  return DEFAULT_DEVICE_NAMES.has(trimmed.toLowerCase()) || trimmed === t('defaultName')
+}
+
+const preferredLoginName = computed(() => {
+  const hostName = v.value?.hostname?.trim()
+  const current = v.value?.me?.trim()
+  if (hostName && isGenericDefaultName(current)) return hostName
+  return current || hostName || ''
+})
+
+let hostnameAutoSynced = false
+
+watch(
+  () => [v.value?.center?.account, v.value?.center?.blocked, v.value?.me, v.value?.hostname] as const,
+  ([account, blocked, current, hostName]) => {
+    if (hostnameAutoSynced || !account || blocked || !hostName) return
+    if (isGenericDefaultName(current) && hostName !== current) {
+      hostnameAutoSynced = true
+      void rename(hostName).catch(() => {
+        hostnameAutoSynced = false
+      })
+    }
+  },
+  { immediate: true },
+)
 
 const center = async <T = unknown,>(request: object) => {
   const data = await invoke<T>('device', { args: { op: 'center', request } })
@@ -198,6 +296,9 @@ const fmt = (secs: number) =>
 
 const network = () => act('network', { value: !v.value?.internet })
 const toggleAutoAll = () => act('autoAll', { value: !(v.value?.autoAll ?? true) })
+const toggleAutostart = () => act('autostart', { value: !v.value?.autostart })
+const toggleContextMenu = () =>
+  act('contextMenu', { value: !v.value?.contextMenu, label: t('contextMenuLabel') })
 
 function deviceIcon(kind: string) {
   if (kind === 'phone') return Smartphone
@@ -363,7 +464,7 @@ const modalTitle = computed(() => {
   if (panel.value === 'invite') return t('qr')
   if (panel.value === 'clear') return t('clear')
   if (panel.value === 'revoke') return t('remove')
-  if (selected.value) return selected.value.name
+  if (panel.value === 'edit') return t('manage')
   return ''
 })
 
@@ -507,12 +608,14 @@ watch(
 
 watch(dropped, (list) => {
   if (!list.length) return
-  if (stagePeerId.value && !sending.value) {
+  if (dropSource.value === 'drop' && stagePeerId.value && !sending.value) {
     stageOutcome.value = undefined
     stageDirection.value = 'send'
     void send('drop', stagePeerId.value)
     return
   }
+  stagePeerId.value = ''
+  stageOutcome.value = undefined
   page.value = 'home'
   closeSettings()
   close()
@@ -538,44 +641,42 @@ watch(
   <CenterLogin
     v-else-if="login"
     desktop
-    :initial-name="v.me || v.hostname"
+    hide-back
+    :initial-name="preferredLoginName"
     :submit="signIn"
     @back="login = false"
   />
 
-  <template v-else-if="settingsOpen">
-    <div class="subpage-bar">
-      <button type="button" class="subpage-back" @click="closeSettings">
-        <ArrowLeft />
-        <span>{{ t('settings') }}</span>
-      </button>
-    </div>
-    <section class="scroll-area">
-      <DesktopSettings
-        desktop
-        :center="v.center"
-        :me="v.me"
-        :id="v.id"
-        :host="host"
-        :internet="v.internet"
-        :auto-all="v.autoAll ?? true"
-        :inbox="v.inbox"
-        :busy="sending"
-        :issue="issue"
-        :rename="rename"
-        :logout="logout"
-        @login="
-          () => {
-            closeSettings()
-            login = true
-          }
-        "
-        @toggle-network="network"
-        @toggle-auto-all="toggleAutoAll"
-        @open-inbox="act('inbox')"
-      />
-    </section>
-  </template>
+  <section v-else-if="settingsOpen" class="scroll-area">
+    <DesktopSettings
+      desktop
+      :center="v.center"
+      :me="v.me"
+      :id="v.id"
+      :host="host"
+      :internet="v.internet"
+      :auto-all="v.autoAll ?? true"
+      :autostart="v.autostart"
+      :context-menu="v.contextMenu"
+      :can-context-menu="v.canContextMenu"
+      :inbox="v.inbox"
+      :busy="sending"
+      :issue="issue"
+      :rename="rename"
+      :logout="logout"
+      @login="
+        () => {
+          closeSettings()
+          login = true
+        }
+      "
+      @toggle-network="network"
+      @toggle-auto-all="toggleAutoAll"
+      @toggle-autostart="toggleAutostart"
+      @toggle-context-menu="toggleContextMenu"
+      @open-inbox="act('inbox')"
+    />
+  </section>
 
   <section v-else-if="v.center?.blocked" class="centered-view">
     <div class="centered-card is-text-center">
@@ -613,9 +714,11 @@ watch(
   <section v-else-if="!v.me" class="centered-view">
     <div class="centered-card">
       <div v-if="mode === 'join'" class="setup-head">
-        <button type="button" class="icon-btn" :title="t('back')" @click="toggleMode">
-          <ArrowLeft />
-        </button>
+        <AppTooltip :content="t('back')">
+          <button type="button" class="icon-btn" :aria-label="t('back')" @click="toggleMode">
+            <ArrowLeft />
+          </button>
+        </AppTooltip>
         <h1 class="page-title">{{ t('join') }}</h1>
       </div>
       <template v-else>
@@ -656,18 +759,19 @@ watch(
           />
         </label>
 
-        <button
-          type="button"
-          class="switch-row"
-          role="switch"
-          :aria-checked="v.internet"
-          :title="t('networkInfo')"
-          @click="network"
-        >
-          <Globe2 />
-          <span>{{ t('network') }}</span>
-          <span class="toggle-track" :class="{ 'is-on': v.internet }" />
-        </button>
+        <AppTooltip :content="t('networkInfo')" block>
+          <button
+            type="button"
+            class="switch-row"
+            role="switch"
+            :aria-checked="v.internet"
+            @click="network"
+          >
+            <Globe2 />
+            <span>{{ t('network') }}</span>
+            <span class="toggle-track" :class="{ 'is-on': v.internet }" />
+          </button>
+        </AppTooltip>
 
         <button
           type="submit"
@@ -691,6 +795,8 @@ watch(
     v-else-if="stagePeerId && stageDevice"
     :peer-name="stageDevice.name"
     :peer-kind="stageDevice.kind"
+    :peer-meta="deviceMeta(stageDevice)"
+    :peer-online="Boolean(stageDevice.route)"
     :mode="stageMode"
     :incoming="stageDirection === 'receive'"
     :phase="stageActiveJob?.status || (v.batch?.running ? 'packing' : undefined)"
@@ -729,23 +835,28 @@ watch(
         </template>
       </span>
       <div class="page-toolbar-actions">
-        <button type="button" class="icon-btn" :title="t('refresh')" @click="refresh">
-          <RefreshCw />
-        </button>
-        <button
-          v-if="host && devices.length"
-          type="button"
-          class="icon-btn is-soft"
-          :title="t('invite')"
-          @click="add"
-        >
-          <Plus />
-        </button>
+        <AppTooltip :content="t('refresh')">
+          <button type="button" class="icon-btn" :aria-label="t('refresh')" @click="refresh">
+            <RefreshCw />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-if="host && devices.length" :content="t('invite')">
+          <button
+            type="button"
+            class="icon-btn is-soft"
+            :aria-label="t('invite')"
+            @click="add"
+          >
+            <Plus />
+          </button>
+        </AppTooltip>
       </div>
     </div>
 
     <div v-else-if="page === 'history' && recentJobs.length" class="page-toolbar">
-      <span class="page-toolbar-title" />
+      <span class="page-toolbar-title">
+        {{ t('recordCount', { n: recentJobs.length }) }}
+      </span>
       <div class="page-toolbar-actions">
         <button type="button" class="toolbar-text-btn is-danger" @click="panel = 'clear'">
           <Trash2 />
@@ -776,10 +887,19 @@ watch(
 
         <div v-if="dropped.length" class="banner is-brand">
           <Files />
-          <span class="info">{{ t('files', { n: dropped.length }) }} · {{ t('choose') }}</span>
-          <button type="button" class="icon-btn" :title="t('cancel')" @click="discard">
-            <X />
-          </button>
+          <div class="info">
+            <AppTooltip :content="droppedPreview" block>
+              <span class="banner-text">
+                {{ t('files', { n: dropped.length }) }} · {{ t('choose') }}
+              </span>
+            </AppTooltip>
+          </div>
+          <span class="banner-size-label">{{ droppedSizeLabel }}</span>
+          <AppTooltip :content="t('cancel')">
+            <button type="button" class="icon-btn" :aria-label="t('cancel')" @click="discard">
+              <X />
+            </button>
+          </AppTooltip>
         </div>
 
         <div v-if="!devices.length" class="empty-state">
@@ -791,36 +911,35 @@ watch(
           </button>
         </div>
 
-        <div v-else class="card-grid">
+        <div v-else class="device-list">
           <div
             v-for="d in devices"
             :key="d.id"
-            class="device-card"
+            class="device-row"
             :class="{ 'is-offline': !d.route }"
           >
-            <button
-              type="button"
-              class="device-main"
-              :title="t('sendTo', { name: d.name })"
-              @click="openStage(d)"
-            >
+            <button type="button" class="device-main" @click="openStage(d)">
               <span class="device-avatar" :class="{ 'is-online': Boolean(d.route) }">
                 <component :is="deviceIcon(d.kind)" />
               </span>
               <span class="info">
-                <span class="info-title">{{ d.name }}</span>
+                <AppTooltip :content="d.name" only-when-truncated block>
+                  <span class="info-title">{{ d.name }}</span>
+                </AppTooltip>
                 <span class="info-sub">{{ deviceMeta(d) }}</span>
               </span>
             </button>
 
-            <button
-              type="button"
-              class="icon-btn device-more"
-              :title="t('manage')"
-              @click="selectEdit(d)"
-            >
-              <Ellipsis />
-            </button>
+            <AppTooltip :content="t('manage')">
+              <button
+                type="button"
+                class="icon-btn device-more"
+                :aria-label="t('manage')"
+                @click="selectEdit(d)"
+              >
+                <Ellipsis />
+              </button>
+            </AppTooltip>
           </div>
         </div>
       </div>
@@ -838,37 +957,40 @@ watch(
             <div class="section-bar">
               <span class="section-label">{{ t('activeTransfers') }}</span>
             </div>
-            <TransferCard
-              v-for="job in activeJobs"
-              :key="job.id"
-              :name="job.name"
-              :bytes="job.size"
-              :time-label="fmt(job.time)"
-              :status="job.status"
-              :incoming="job.incoming"
-              :done-bytes="job.done"
-              active
-              @cancel="act('cancel', { id: job.id })"
-            />
+            <div class="group-card">
+              <TransferCard
+                v-for="job in activeJobs"
+                :key="job.id"
+                :name="job.name"
+                :bytes="job.size"
+                :status="job.status"
+                :incoming="job.incoming"
+                :done-bytes="job.done"
+                active
+                @cancel="act('cancel', { id: job.id })"
+              />
+            </div>
           </template>
 
-          <template v-if="recentJobs.length">
-            <div v-if="activeJobs.length" class="section-bar">
-              <span class="section-label">{{ t('recentTransfers') }}</span>
+          <template v-for="group in groupedRecentJobs" :key="group.key">
+            <div class="section-bar">
+              <span class="section-label">{{ t(dateGroupLabels[group.key]) }}</span>
             </div>
-            <TransferCard
-              v-for="job in recentJobs"
-              :key="job.id"
-              :name="job.name"
-              :bytes="job.size"
-              :time-label="fmt(job.time)"
-              :status="job.status"
-              :incoming="job.incoming"
-              :can-reveal="canRevealJob(job)"
-              can-delete
-              @reveal="act('reveal', { id: job.id })"
-              @remove="act('removeHistory', { id: job.id })"
-            />
+            <div class="group-card">
+              <TransferCard
+                v-for="job in group.items"
+                :key="job.id"
+                :name="job.name"
+                :bytes="job.size"
+                :time-label="formatHistoryTime(job.time, group.key, locale)"
+                :status="job.status"
+                :incoming="job.incoming"
+                :can-reveal="canRevealJob(job)"
+                can-delete
+                @reveal="act('reveal', { id: job.id })"
+                @remove="act('removeHistory', { id: job.id })"
+              />
+            </div>
           </template>
         </template>
       </div>
@@ -940,6 +1062,7 @@ watch(
       initial-grant
       :center="v.center"
       :me="v.me"
+      :device-id="v.id"
       :issue="issue"
       :busy="sending"
       :rename="rename"
@@ -967,7 +1090,7 @@ watch(
 
     <template v-else-if="selected && panel === 'edit'">
       <div class="stack">
-        <span class="id-chip break">{{ selected.id }}</span>
+        <DeviceIdChip :id="selected.id" @copied="notify(t('copied'))" />
         <template v-if="selected.kind !== 'web' || (v?.center && !selected.guest)">
           <label class="field-label">
             {{ t(v?.center ? 'rename' : 'alias') }}
@@ -1095,18 +1218,9 @@ watch(
 
 .modal-copy {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--ink-secondary);
   line-height: 1.55;
-  text-align: center;
-}
-
-.id-chip {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  color: var(--muted);
-  font-size: 12px;
   text-align: center;
 }
 </style>

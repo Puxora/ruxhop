@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { X } from 'lucide-vue-next'
+import AppTooltip from './AppTooltip.vue'
 
 defineProps<{
   title?: string
@@ -17,15 +18,16 @@ const { t } = useI18n()
       <div class="modal-header">
         <h2 v-if="title" class="modal-title break">{{ title }}</h2>
         <div v-else class="modal-title-spacer" />
-        <button
-          v-if="dismissible !== false"
-          type="button"
-          class="icon-btn modal-close"
-          :title="t('close')"
-          @click="emit('close')"
-        >
-          <X />
-        </button>
+        <AppTooltip v-if="dismissible !== false" :content="t('close')">
+          <button
+            type="button"
+            class="icon-btn modal-close"
+            :aria-label="t('close')"
+            @click="emit('close')"
+          >
+            <X />
+          </button>
+        </AppTooltip>
       </div>
       <div class="modal-body">
         <slot />

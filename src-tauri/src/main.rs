@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod identity;
 mod send;
+mod system;
 
 use anyhow::{Context, Result, ensure};
 use directories::{ProjectDirs, UserDirs};
@@ -10,20 +11,26 @@ use std::{
     fs,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{
-    DragDropEvent, Manager, WindowEvent,
+    DragDropEvent, Emitter, Manager, WindowEvent,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tokio::sync::RwLock;
 
+#[derive(Default)]
+struct PendingDrop {
+    paths: Vec<PathBuf>,
+    updated_at: Option<Instant>,
+}
+
 struct Host {
     engine: RwLock<Arc<Engine>>,
     dir: PathBuf,
     hostname: Option<String>,
-    dropped: Mutex<Vec<PathBuf>>,
+    dropped: Mutex<PendingDrop>,
     queue: send::Queue,
     quit: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
@@ -133,12 +140,83 @@ fn reveal_in_file_manager(path: &std::path::Path) -> Result<()> {
     }
     Ok(())
 }
+fn measure_paths(paths: Vec<PathBuf>) -> (Vec<String>, u64, bool) {
+    const MAX_ENTRIES: usize = 50_000;
+    const BUDGET: Duration = Duration::from_millis(800);
+    let started = Instant::now();
+    let mut names = Vec::with_capacity(paths.len());
+    let mut total: u64 = 0;
+    let mut scanned: usize = 0;
+    let mut approx = false;
+
+    for path in &paths {
+        if let Some(name) = path.file_name() {
+            names.push(name.to_string_lossy().into_owned());
+        }
+        if approx {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            continue;
+        };
+        if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        } else if meta.is_dir() {
+            for entry in walkdir::WalkDir::new(path).follow_links(false).min_depth(1) {
+                scanned += 1;
+                if scanned > MAX_ENTRIES || started.elapsed() > BUDGET {
+                    approx = true;
+                    break;
+                }
+                let Ok(entry) = entry else { continue };
+                if !entry.file_type().is_symlink()
+                    && entry.file_type().is_file()
+                    && let Ok(m) = entry.metadata()
+                {
+                    total = total.saturating_add(m.len());
+                }
+            }
+        }
+    }
+    (names, total, approx)
+}
+
 impl Host {
+    fn queue_paths(&self, incoming: Vec<PathBuf>, merge_window: bool) -> bool {
+        let valid: Vec<PathBuf> = incoming.into_iter().filter(|p| p.exists()).collect();
+        if valid.is_empty() {
+            return false;
+        }
+        let Ok(mut pending) = self.dropped.lock() else {
+            return false;
+        };
+        let within_window = merge_window
+            && pending
+                .updated_at
+                .is_some_and(|ts| ts.elapsed() <= Duration::from_millis(1200))
+            && !pending.paths.is_empty();
+        if !within_window {
+            pending.paths.clear();
+        }
+        for path in valid {
+            if pending.paths.len() >= 500 {
+                break;
+            }
+            if !system::has_valid_path(&pending.paths, &path) {
+                pending.paths.push(path);
+            }
+        }
+        pending.updated_at = Some(Instant::now());
+        !pending.paths.is_empty()
+    }
     fn decorate(&self, view: Value) -> Value {
         let mut v = self.queue.attach(view);
         if let Some(name) = &self.hostname {
             v["hostname"] = json!(name);
         }
+        v["autostart"] = json!(system::autostart_enabled());
+        v["contextMenu"] = json!(system::context_menu_enabled());
+        v["canContextMenu"] = json!(system::can_context_menu());
         v
     }
     async fn perform(&self, a: Value) -> Result<Value> {
@@ -186,6 +264,19 @@ impl Host {
             "labels" => {
                 self.show.set_text(a["show"].as_str().context("invalid")?)?;
                 self.quit.set_text(a["quit"].as_str().context("invalid")?)?;
+                if let Some(ctx_label) = a["contextMenuLabel"].as_str()
+                    && !ctx_label.trim().is_empty()
+                    && system::context_menu_enabled()
+                {
+                    let _ = system::set_context_menu(true, ctx_label);
+                }
+            }
+            "autostart" => {
+                system::set_autostart(a["value"] == true)?;
+            }
+            "contextMenu" => {
+                let label = a["label"].as_str().unwrap_or("Send with Relayleaf");
+                system::set_context_menu(a["value"] == true, label)?;
             }
             "inbox" => {
                 let program = if cfg!(windows) {
@@ -204,19 +295,19 @@ impl Host {
                 reveal_in_file_manager(&path)?;
             }
             "dropInfo" => {
-                let files = self.dropped.lock().map_err(|_| anyhow::anyhow!("busy"))?;
-                return Ok(json!(
-                    files
-                        .iter()
-                        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy()))
-                        .collect::<Vec<_>>()
-                ));
+                let paths = {
+                    let pending = self.dropped.lock().map_err(|_| anyhow::anyhow!("busy"))?;
+                    pending.paths.clone()
+                };
+                let (names, size, approx) =
+                    tokio::task::spawn_blocking(move || measure_paths(paths)).await?;
+                return Ok(json!({ "names": names, "size": size, "approx": approx }));
             }
-            "discard" => self
-                .dropped
-                .lock()
-                .map_err(|_| anyhow::anyhow!("busy"))?
-                .clear(),
+            "discard" => {
+                let mut pending = self.dropped.lock().map_err(|_| anyhow::anyhow!("busy"))?;
+                pending.paths.clear();
+                pending.updated_at = None;
+            }
             "pick" | "folder" | "drop" => {
                 let paths = match op {
                     "pick" => rfd::AsyncFileDialog::new()
@@ -232,9 +323,12 @@ impl Host {
                         .iter()
                         .map(|p| p.path().to_owned())
                         .collect(),
-                    _ => std::mem::take(
-                        &mut *self.dropped.lock().map_err(|_| anyhow::anyhow!("busy"))?,
-                    ),
+                    _ => {
+                        let mut pending =
+                            self.dropped.lock().map_err(|_| anyhow::anyhow!("busy"))?;
+                        pending.updated_at = None;
+                        std::mem::take(&mut pending.paths)
+                    }
                 };
                 if !paths.is_empty() {
                     self.queue.run(app.clone(), peer, Some(paths)).await?
@@ -254,9 +348,21 @@ async fn device(state: tauri::State<'_, Host>, args: Value) -> Result<Value, Str
 }
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| focus(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            let (_, send_paths) = system::parse_cli_args(&args);
+            if !send_paths.is_empty()
+                && let Some(host) = app.try_state::<Host>()
+                && host.queue_paths(send_paths, true)
+                && let Some(w) = app.get_webview_window("main")
+            {
+                let _ = w.emit("files-ready", "context");
+            }
+            focus(app);
+        }))
         .invoke_handler(tauri::generate_handler![device])
         .setup(|app| {
+            let (autostart_launch, cli_send_paths) = system::parse_cli_args(std::env::args());
+            system::refresh_paths_if_enabled("使用 Relayleaf 发送");
             let dirs = ProjectDirs::from("app", "Relayleaf", "Relayleaf").context("data")?;
             let dir = dirs.data_local_dir().to_owned();
             fs::create_dir_all(&dir)?;
@@ -310,15 +416,22 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            let has_cli_send = !cli_send_paths.is_empty();
             app.manage(Host {
                 engine: RwLock::new(engine),
                 dir,
                 hostname: detect_hostname(),
-                dropped: Mutex::new(vec![]),
+                dropped: Mutex::new(PendingDrop {
+                    paths: cli_send_paths,
+                    updated_at: has_cli_send.then(Instant::now),
+                }),
                 queue: Default::default(),
                 quit,
                 show,
             });
+            if !autostart_launch || has_cli_send {
+                focus(app.handle());
+            }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut last = String::new();
@@ -346,12 +459,11 @@ fn main() {
                 let _ = tauri::Emitter::emit(window, "files-hover", false);
             }
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                let _ = tauri::Emitter::emit(window, "files-hover", false);
+                let _ = window.emit("files-hover", false);
                 if let Some(host) = window.try_state::<Host>()
-                    && let Ok(mut saved) = host.dropped.lock()
+                    && host.queue_paths(paths.clone(), false)
                 {
-                    *saved = paths.clone();
-                    let _ = tauri::Emitter::emit(window, "files-ready", ());
+                    let _ = window.emit("files-ready", "drop");
                 }
             }
             _ => {}

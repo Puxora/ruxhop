@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, onMounted, onUnmounted, computed, watch } from 'vue'
+import { ref, shallowRef, onMounted, onUnmounted, computed, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Globe2,
@@ -10,7 +10,6 @@ import {
   Monitor,
   Laptop,
   Smartphone,
-  ArrowLeft,
   RefreshCw,
   History,
   Trash2,
@@ -20,11 +19,14 @@ import Artwork from './Artwork.vue'
 import Scanner from './Scanner.vue'
 import AccountPanel from './AccountPanel.vue'
 import CenterLogin from './CenterLogin.vue'
+import AppTooltip from './components/AppTooltip.vue'
+import DeviceIdChip from './components/DeviceIdChip.vue'
 import ModalSheet from './components/ModalSheet.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
 import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
+import { useChrome } from './chrome'
 import { useDirectory, type Member } from './web/directory'
 import type { Credentials } from './account'
 import { useBatch, type BatchRecord } from './web/batch'
@@ -37,6 +39,7 @@ import {
 } from './web/storage'
 import { getBrowserDeviceName } from './deviceName'
 import { size } from './i18n'
+import { formatHistoryTime, groupByDate, type DateGroupKey } from './utils/format'
 import type { Guest } from './wasm/relayleaf_web'
 
 interface SessionRecord {
@@ -80,6 +83,8 @@ const props = defineProps<{ settingsOpen?: boolean }>()
 const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
 
 const { t, locale, te } = useI18n()
+const { setSubpage } = useChrome()
+
 const opfsReady = supportsOpfs()
 const autoReceive = ref(localStorage.getItem('autoReceive') !== 'false')
 const invitation = ref('')
@@ -117,6 +122,12 @@ const webDragOver = ref(false)
 
 let recordSeq = 0
 
+const dateGroupLabels: Record<DateGroupKey, string> = {
+  today: 'dateToday',
+  yesterday: 'dateYesterday',
+  earlier: 'dateEarlier',
+}
+
 function toggleAutoReceive() {
   autoReceive.value = !autoReceive.value
   localStorage.setItem('autoReceive', String(autoReceive.value))
@@ -148,6 +159,7 @@ const { batch, send, stop, clear, progress, total, phase: sendPhase, touchProgre
   useBatch(recordBatchItem)
 const busy = computed(() => !!batch.value?.running)
 const receivedDownloads = computed(() => records.value.filter((r) => Boolean(r.url)))
+const groupedRecords = computed(() => groupByDate(records.value))
 
 const {
   directory,
@@ -171,13 +183,25 @@ const sortedPeers = computed(() => {
   return list.sort((a, b) => Number(b.online) - Number(a.online))
 })
 
+const stagePeerOnline = computed(() => {
+  if (guest.value) return true
+  if (directory.value?.disconnected) return false
+  return Boolean(peers.value.find((p) => p.id === stagePeerId.value)?.online)
+})
+
+const stagePeerMeta = computed(() => {
+  if (guest.value) return t('until', { n: remaining.value })
+  if (directory.value?.disconnected) return t('unknownPresence')
+  return t(stagePeerOnline.value ? 'online' : 'offline')
+})
+
 const tabItems = computed<TabItem[]>(() => [
   { key: 'home', label: t('home'), icon: Monitor },
   {
     key: 'history',
     label: t('history'),
     icon: History,
-    badge: (receiving.value ? 1 : 0) + records.value.length || undefined,
+    badge: (receiving.value ? 1 : 0) || undefined,
   },
 ])
 
@@ -226,6 +250,39 @@ const miniTransfer = computed(() => {
     }
   }
   return undefined
+})
+
+// Synchronize unified TitleBar subpage chrome
+watchEffect(() => {
+  if (signing.value) {
+    setSubpage({
+      backLabel: t('back'),
+      hideSettings: true,
+      onBack: () => {
+        signing.value = false
+        grantText.value = ''
+      },
+    })
+    return
+  }
+  if (props.settingsOpen) {
+    setSubpage({
+      title: t('settings'),
+      hideSettings: true,
+      divider: true,
+      onBack: closeSettings,
+    })
+    return
+  }
+  if (connected.value && stageOpen.value) {
+    setSubpage({
+      backLabel: t('back'),
+      hideSettings: true,
+      onBack: leaveStage,
+    })
+    return
+  }
+  setSubpage(null)
 })
 
 function switchPage(key: string) {
@@ -425,7 +482,6 @@ async function acceptIntoSink(incoming: IncomingOffer): Promise<ReceiveSink | fa
         }
       }
     })
-    // Enter immersive receive stage automatically
     closeSettings()
     stagePeerId.value = incoming.peerId
     stagePeerName.value = incoming.sender || matched?.name || owner.value
@@ -498,7 +554,6 @@ function handle(raw: string) {
         peerId: e.peer || '',
         sender: peers.value.find((m) => m.id === e.peer)?.name || owner.value,
       }
-      // Auto-receive seamlessly for trusted account devices (no popup!)
       if (autoReceive.value && directory.value) {
         return acceptIntoSink(incoming)
       }
@@ -676,6 +731,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  setSubpage(null)
   clearTimeout(notice)
   disconnect()
 })
@@ -692,6 +748,7 @@ onUnmounted(() => {
 
   <CenterLogin
     v-else-if="signing"
+    hide-back
     :initial-name="name"
     :initial-code="grantText"
     :submit="signIn"
@@ -703,26 +760,19 @@ onUnmounted(() => {
     "
   />
 
-  <template v-else-if="settingsOpen">
-    <div class="subpage-bar">
-      <button type="button" class="subpage-back" @click="closeSettings">
-        <ArrowLeft />
-        <span>{{ t('settings') }}</span>
-      </button>
-    </div>
-    <section class="scroll-area">
-      <DesktopSettings
-        :center="directory"
-        :me="me?.name"
-        :auto-all="autoReceive"
-        :busy="busy"
-        :issue="grant"
-        :rename="rename"
-        :logout="logout"
-        @toggle-auto-all="toggleAutoReceive"
-      />
-    </section>
-  </template>
+  <section v-else-if="settingsOpen" class="scroll-area">
+    <DesktopSettings
+      :center="directory"
+      :me="me?.name"
+      :id="me?.id"
+      :auto-all="autoReceive"
+      :busy="busy"
+      :issue="grant"
+      :rename="rename"
+      :logout="logout"
+      @toggle-auto-all="toggleAutoReceive"
+    />
+  </section>
 
   <!-- Immersive Single-Device Transfer Stage -->
   <div
@@ -735,6 +785,8 @@ onUnmounted(() => {
     <TransferStage
       :peer-name="stagePeerName || owner"
       :peer-kind="stagePeerKind"
+      :peer-meta="stagePeerMeta"
+      :peer-online="stagePeerOnline"
       :mode="stageMode"
       :incoming="stageDirection === 'receive'"
       :phase="stageDirection === 'receive' ? receiving?.phase : sendPhase"
@@ -772,23 +824,28 @@ onUnmounted(() => {
         <template v-if="sortedPeers.length">{{ t('deviceCount', { n: sortedPeers.length }) }}</template>
       </span>
       <div class="page-toolbar-actions">
-        <button type="button" class="icon-btn" :title="t('refresh')" @click="sync">
-          <RefreshCw />
-        </button>
-        <button
-          v-if="!directory.temporary && sortedPeers.length"
-          type="button"
-          class="icon-btn is-soft"
-          :title="t('authorize')"
-          @click="panel = 'grant'"
-        >
-          <Plus />
-        </button>
+        <AppTooltip :content="t('refresh')">
+          <button type="button" class="icon-btn" :aria-label="t('refresh')" @click="sync">
+            <RefreshCw />
+          </button>
+        </AppTooltip>
+        <AppTooltip v-if="!directory.temporary && sortedPeers.length" :content="t('authorize')">
+          <button
+            type="button"
+            class="icon-btn is-soft"
+            :aria-label="t('authorize')"
+            @click="panel = 'grant'"
+          >
+            <Plus />
+          </button>
+        </AppTooltip>
       </div>
     </div>
 
     <div v-else-if="page === 'history' && records.length" class="page-toolbar">
-      <span class="page-toolbar-title" />
+      <span class="page-toolbar-title">
+        {{ t('recordCount', { n: records.length }) }}
+      </span>
       <div class="page-toolbar-actions">
         <button type="button" class="toolbar-text-btn is-danger" @click="panel = 'clear'">
           <Trash2 />
@@ -827,17 +884,16 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <div v-else class="card-grid">
+          <div v-else class="device-list">
             <div
               v-for="d in sortedPeers"
               :key="d.id"
-              class="device-card"
+              class="device-row"
               :class="{ 'is-offline': !d.online || directory.disconnected }"
             >
               <button
                 type="button"
                 class="device-main"
-                :title="t('sendTo', { name: d.name })"
                 @click="openStageForPeer(d.id, d.name, d.kind)"
               >
                 <span
@@ -847,55 +903,62 @@ onUnmounted(() => {
                   <component :is="peerIcon(d.kind)" />
                 </span>
                 <span class="info">
-                  <span class="info-title">{{ d.name }}</span>
+                  <AppTooltip :content="d.name" only-when-truncated block>
+                    <span class="info-title">{{ d.name }}</span>
+                  </AppTooltip>
                   <span class="info-sub">{{
                     t(directory.disconnected ? 'unknownPresence' : d.online ? 'online' : 'offline')
                   }}</span>
                 </span>
               </button>
 
-              <button
-                v-if="!directory.temporary"
-                type="button"
-                class="icon-btn device-more"
-                :title="t('manage')"
-                @click="
-                  () => {
-                    selected = d
-                    alias = d.name
-                    panel = 'edit'
-                  }
-                "
-              >
-                <Ellipsis />
-              </button>
+              <AppTooltip v-if="!directory.temporary" :content="t('manage')">
+                <button
+                  type="button"
+                  class="icon-btn device-more"
+                  :aria-label="t('manage')"
+                  @click="
+                    () => {
+                      selected = d
+                      alias = d.name
+                      panel = 'edit'
+                    }
+                  "
+                >
+                  <Ellipsis />
+                </button>
+              </AppTooltip>
             </div>
           </div>
         </template>
 
         <template v-else-if="guest">
-          <div class="device-card">
-            <button
-              type="button"
-              class="device-main"
-              @click="openStageForPeer('', owner, 'desktop')"
-            >
-              <span class="device-avatar is-online">
-                <Monitor />
-              </span>
-              <span class="info">
-                <span class="info-title">{{ owner }}</span>
-                <span class="info-sub">{{ t('until', { n: remaining }) }}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              class="icon-btn is-danger"
-              :title="t('disconnect')"
-              @click="disconnect"
-            >
-              <X />
-            </button>
+          <div class="device-list">
+            <div class="device-row">
+              <button
+                type="button"
+                class="device-main"
+                @click="openStageForPeer('', owner, 'desktop')"
+              >
+                <span class="device-avatar is-online">
+                  <Monitor />
+                </span>
+                <span class="info">
+                  <span class="info-title">{{ owner }}</span>
+                  <span class="info-sub">{{ t('until', { n: remaining }) }}</span>
+                </span>
+              </button>
+              <AppTooltip :content="t('disconnect')">
+                <button
+                  type="button"
+                  class="icon-btn is-danger"
+                  :aria-label="t('disconnect')"
+                  @click="disconnect"
+                >
+                  <X />
+                </button>
+              </AppTooltip>
+            </div>
           </div>
         </template>
 
@@ -903,18 +966,20 @@ onUnmounted(() => {
           <div class="section-bar">
             <span class="section-label">{{ t('receivedDirection') }}</span>
           </div>
-          <TransferCard
-            v-for="rec in receivedDownloads"
-            :key="rec.id"
-            :name="rec.name"
-            :bytes="rec.size"
-            :time-label="fmt(rec.time)"
-            :status="rec.status"
-            :download-url="rec.url"
-            incoming
-            can-delete
-            @remove="removeRecord(rec.id)"
-          />
+          <div class="group-card">
+            <TransferCard
+              v-for="rec in receivedDownloads"
+              :key="rec.id"
+              :name="rec.name"
+              :bytes="rec.size"
+              :time-label="fmt(rec.time)"
+              :status="rec.status"
+              :download-url="rec.url"
+              incoming
+              can-delete
+              @remove="removeRecord(rec.id)"
+            />
+          </div>
         </template>
       </div>
 
@@ -931,33 +996,37 @@ onUnmounted(() => {
             <div class="section-bar">
               <span class="section-label">{{ t('activeTransfers') }}</span>
             </div>
-            <TransferCard
-              :name="receiving.name"
-              :bytes="receiving.size"
-              :done-bytes="receiving.done"
-              :status="receiving.phase"
-              incoming
-              active
-              @cancel="cancelReceive"
-            />
+            <div class="group-card">
+              <TransferCard
+                :name="receiving.name"
+                :bytes="receiving.size"
+                :done-bytes="receiving.done"
+                :status="receiving.phase"
+                incoming
+                active
+                @cancel="cancelReceive"
+              />
+            </div>
           </template>
 
-          <template v-if="records.length">
-            <div v-if="receiving" class="section-bar">
-              <span class="section-label">{{ t('recentTransfers') }}</span>
+          <template v-for="group in groupedRecords" :key="group.key">
+            <div class="section-bar">
+              <span class="section-label">{{ t(dateGroupLabels[group.key]) }}</span>
             </div>
-            <TransferCard
-              v-for="rec in records"
-              :key="rec.id"
-              :name="rec.name"
-              :bytes="rec.size"
-              :time-label="fmt(rec.time)"
-              :status="rec.status"
-              :incoming="rec.incoming"
-              :download-url="rec.url"
-              can-delete
-              @remove="removeRecord(rec.id)"
-            />
+            <div class="group-card">
+              <TransferCard
+                v-for="rec in group.items"
+                :key="rec.id"
+                :name="rec.name"
+                :bytes="rec.size"
+                :time-label="formatHistoryTime(rec.time, group.key, locale)"
+                :status="rec.status"
+                :incoming="rec.incoming"
+                :download-url="rec.url"
+                can-delete
+                @remove="removeRecord(rec.id)"
+              />
+            </div>
           </template>
         </template>
       </div>
@@ -1030,19 +1099,21 @@ onUnmounted(() => {
             maxlength="2048"
             required
           />
-          <button
-            class="icon-btn"
-            type="button"
-            :title="t('scan')"
-            @click="
-              () => {
-                scanning = !scanning
-                joinError = message = ''
-              }
-            "
-          >
-            <component :is="scanning ? X : QrCode" />
-          </button>
+          <AppTooltip :content="t('scan')">
+            <button
+              class="icon-btn"
+              type="button"
+              :aria-label="t('scan')"
+              @click="
+                () => {
+                  scanning = !scanning
+                  joinError = message = ''
+                }
+              "
+            >
+              <component :is="scanning ? X : QrCode" />
+            </button>
+          </AppTooltip>
         </div>
 
         <button
@@ -1093,6 +1164,7 @@ onUnmounted(() => {
       v-else-if="directory && me && panel === 'grant'"
       :center="directory"
       :me="me.name"
+      :device-id="me.id"
       initial-grant
       :issue="grant"
       :busy="busy"
@@ -1102,7 +1174,7 @@ onUnmounted(() => {
 
     <template v-else-if="selected && panel === 'edit'">
       <div class="stack">
-        <span class="id-chip break">{{ selected.id }}</span>
+        <DeviceIdChip :id="selected.id" @copied="showMessage(t('copied'))" />
         <label class="field-label">
           {{ t('rename') }}
           <input v-model="alias" class="text-input" maxlength="30" />
@@ -1192,17 +1264,8 @@ onUnmounted(() => {
 
 .modal-copy {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--ink-secondary);
-  text-align: center;
-}
-
-.id-chip {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  color: var(--muted);
-  font-size: 12px;
   text-align: center;
 }
 </style>

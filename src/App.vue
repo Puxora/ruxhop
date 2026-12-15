@@ -3,10 +3,12 @@ import { defineAsyncComponent, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isTauri } from '@tauri-apps/api/core'
 import TitleBar from './components/TitleBar.vue'
+import { provideChrome } from './chrome'
 import { useTheme } from './theme'
 
 const { t, locale } = useI18n()
 useTheme()
+const chrome = provideChrome()
 
 const desktop = isTauri()
 const settingsOpen = ref(false)
@@ -19,11 +21,20 @@ watchEffect(() => {
   localStorage.setItem('language', locale.value)
   document.title = t('title')
 })
+
+function handleBack() {
+  chrome.subpage.value?.onBack()
+}
 </script>
 
 <template>
   <main class="shell" :class="desktop ? 'desktop-shell' : 'web-shell'">
-    <TitleBar :settings-open="settingsOpen" @toggle-settings="settingsOpen = !settingsOpen" />
+    <TitleBar
+      :settings-open="settingsOpen"
+      :subpage="chrome.subpage.value"
+      @back="handleBack"
+      @toggle-settings="settingsOpen = !settingsOpen"
+    />
     <div class="shell-stage">
       <component :is="surface" v-model:settings-open="settingsOpen" />
     </div>

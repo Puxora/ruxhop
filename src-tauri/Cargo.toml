@@ -22,6 +22,6 @@ tempfile = "3"
 zeroize = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_System_Memory", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_SystemInformation"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"

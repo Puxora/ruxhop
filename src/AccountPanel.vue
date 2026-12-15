@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { ref, onUnmounted } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Copy, LogOut, QrCode, Check, Pencil, X } from 'lucide-vue-next'
 import QRCode from 'qrcode'
+import AppTooltip from './components/AppTooltip.vue'
 import { encodeGrant, type Center, type Grant } from './account'
+import { formatMiddleEllipsis } from './utils/format'
 
 const props = defineProps<{
   center: Center
   me: string
+  deviceId?: string
   issue: () => Promise<Grant>
   rename: (v: string) => Promise<void>
   logout: () => Promise<void>
@@ -21,14 +24,19 @@ const qr = ref('')
 const code = ref('')
 const problem = ref('')
 const copied = ref(false)
+const idCopied = ref(false)
 const pending = ref(false)
 const editing = ref(false)
 const confirming = ref(false)
 const ttl = ref(0)
 let timer = 0
+let idCopyTimer = 0
+
+const shortDeviceId = computed(() => (props.deviceId ? formatMiddleEllipsis(props.deviceId, 8, 8) : ''))
 
 function clear() {
   window.clearInterval(timer)
+  window.clearTimeout(idCopyTimer)
   code.value = qr.value = ''
   copied.value = false
 }
@@ -78,6 +86,20 @@ async function copy() {
   copied.value = true
 }
 
+async function copyDeviceId() {
+  if (!props.deviceId) return
+  try {
+    await navigator.clipboard.writeText(props.deviceId)
+    idCopied.value = true
+    window.clearTimeout(idCopyTimer)
+    idCopyTimer = window.setTimeout(() => {
+      idCopied.value = false
+    }, 1800)
+  } catch {
+    // Ignore clipboard rejection
+  }
+}
+
 if (props.initialGrant) void perform(make)
 </script>
 
@@ -118,7 +140,9 @@ if (props.initialGrant) void perform(make)
         <div class="group-row">
           <div class="info">
             <span class="info-title">{{ center.account }}</span>
-            <span class="info-sub">{{ center.url }}</span>
+            <AppTooltip :content="center.url" only-when-truncated block>
+              <span class="info-sub">{{ center.url }}</span>
+            </AppTooltip>
           </div>
         </div>
 
@@ -130,18 +154,27 @@ if (props.initialGrant) void perform(make)
             maxlength="30"
             required
           />
-          <button type="submit" class="icon-btn is-primary" :title="t('save')" :disabled="pending">
-            <Check />
-          </button>
-          <button
-            type="button"
-            class="icon-btn"
-            :title="t('cancel')"
-            :disabled="pending"
-            @click="editing = false"
-          >
-            <X />
-          </button>
+          <AppTooltip :content="t('save')">
+            <button
+              type="submit"
+              class="icon-btn is-primary"
+              :aria-label="t('save')"
+              :disabled="pending"
+            >
+              <Check />
+            </button>
+          </AppTooltip>
+          <AppTooltip :content="t('cancel')">
+            <button
+              type="button"
+              class="icon-btn"
+              :aria-label="t('cancel')"
+              :disabled="pending"
+              @click="editing = false"
+            >
+              <X />
+            </button>
+          </AppTooltip>
         </form>
 
         <button
@@ -161,6 +194,26 @@ if (props.initialGrant) void perform(make)
           </div>
           <Pencil class="row-trailing" />
         </button>
+
+        <div v-if="deviceId" class="group-row device-id-row">
+          <div class="info">
+            <span class="info-sub">{{ t('deviceId') }}</span>
+            <AppTooltip :content="deviceId" break-all>
+              <span class="device-id-code">{{ shortDeviceId }}</span>
+            </AppTooltip>
+          </div>
+          <AppTooltip :content="t(idCopied ? 'copied' : 'copyId')">
+            <button
+              type="button"
+              class="icon-btn id-copy-btn"
+              :class="{ 'is-copied': idCopied }"
+              :aria-label="t('copyId')"
+              @click="copyDeviceId"
+            >
+              <component :is="idCopied ? Check : Copy" />
+            </button>
+          </AppTooltip>
+        </div>
       </div>
 
       <button
@@ -190,13 +243,13 @@ if (props.initialGrant) void perform(make)
 <style scoped>
 .grant-meta {
   text-align: center;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
 .confirm-text {
   text-align: center;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 560;
   color: var(--ink);
   padding: 6px 0;
@@ -208,5 +261,13 @@ if (props.initialGrant) void perform(make)
 
 .row-trailing {
   color: var(--muted);
+}
+
+.device-id-code {
+  font-family: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 520;
+  color: var(--ink-secondary);
+  letter-spacing: 0.01em;
 }
 </style>

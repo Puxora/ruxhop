@@ -47,6 +47,9 @@ export interface View {
   revoked: boolean
   internet: boolean
   autoAll?: boolean
+  autostart?: boolean
+  contextMenu?: boolean
+  canContextMenu?: boolean
   devices: Device[]
   inbox: string
   invite?: { ticket: string; code: string; until: number }
@@ -57,12 +60,21 @@ export interface View {
   error?: string
 }
 
+export interface DropInfo {
+  names: string[]
+  size: number
+  approx?: boolean
+}
+
 export function useDesktop() {
   const { t, locale, te } = useI18n()
   const view = ref<View>()
   const message = ref('')
   const clock = ref(Date.now() / 1000)
   const dropped = ref<string[]>([])
+  const droppedSize = ref(0)
+  const droppedApprox = ref(false)
+  const dropSource = ref<'drop' | 'context'>('drop')
   const dragging = ref(false)
   const pending = computed(() => view.value?.requests[0])
   const host = computed(
@@ -114,7 +126,11 @@ export function useDesktop() {
   async function send(op: string, id: string) {
     if (sending.value) return
     sending.value = true
-    if (op === 'drop') dropped.value = []
+    if (op === 'drop') {
+      dropped.value = []
+      droppedSize.value = 0
+      droppedApprox.value = false
+    }
     try {
       await act(op, { id })
     } finally {
@@ -124,15 +140,37 @@ export function useDesktop() {
 
   async function discard() {
     dropped.value = []
+    droppedSize.value = 0
+    droppedApprox.value = false
     await act('discard')
   }
 
-  const labels = () => act('labels', { show: t('tray.show'), quit: t('tray.quit') })
+  const labels = () =>
+    act('labels', {
+      show: t('tray.show'),
+      quit: t('tray.quit'),
+      contextMenuLabel: t('contextMenuLabel'),
+    })
   watch(locale, labels)
+
+  async function pullDropInfo(source: 'drop' | 'context') {
+    const info = await invoke<DropInfo>('device', { args: { op: 'dropInfo' } }).catch(() => ({
+      names: [],
+      size: 0,
+      approx: false,
+    }))
+    if (info.names.length) {
+      dropSource.value = source
+      droppedSize.value = info.size || 0
+      droppedApprox.value = Boolean(info.approx)
+      dropped.value = info.names
+    }
+  }
 
   onMounted(async () => {
     await act('view')
     void labels()
+    void pullDropInfo('context')
     const tick = () => {
       clock.value = Date.now() / 1000
       void act('view')
@@ -140,9 +178,10 @@ export function useDesktop() {
       timer = window.setTimeout(tick, busyNow ? 280 : 750)
     }
     timer = window.setTimeout(tick, 400)
-    offReady = await listen('files-ready', async () => {
+    offReady = await listen<string>('files-ready', async (event) => {
       dragging.value = false
-      dropped.value = await invoke<string[]>('device', { args: { op: 'dropInfo' } })
+      const source = event.payload === 'context' ? 'context' : 'drop'
+      await pullDropInfo(source)
     })
     offHover = await listen<boolean>('files-hover', (event) => {
       dragging.value = Boolean(event.payload)
@@ -164,6 +203,9 @@ export function useDesktop() {
     host,
     sending,
     dropped,
+    droppedSize,
+    droppedApprox,
+    dropSource,
     dragging,
     notify,
     act,

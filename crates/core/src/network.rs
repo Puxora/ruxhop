@@ -83,7 +83,8 @@ impl Engine {
         }
         ensure!(self.internet || dest.ip_addrs().next().is_some(), "offline");
         timeout(Duration::from_secs(22), self.ep.connect(dest, ALPN))
-            .await?
+            .await
+            .map_err(|_| anyhow::anyhow!("offline"))?
             .map_err(Into::into)
     }
     async fn sync(&self, m: &Member) -> Result<()> {

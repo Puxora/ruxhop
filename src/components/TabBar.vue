@@ -27,12 +27,13 @@ const activeIndex = computed(() => {
 <template>
   <nav class="tab-bar" :aria-label="label">
     <div
-      class="tab-track"
+      class="tab-segment"
       :style="{
         '--tab-count': tabs.length,
         '--tab-active': activeIndex,
       }"
     >
+      <span class="tab-thumb" aria-hidden="true" />
       <button
         v-for="tab in tabs"
         :key="tab.key"
@@ -43,12 +44,9 @@ const activeIndex = computed(() => {
         @click="emit('update:modelValue', tab.key)"
       >
         <component :is="tab.icon" v-if="tab.icon" />
-        <span>{{ tab.label }}</span>
+        <span class="tab-label">{{ tab.label }}</span>
         <span v-if="tab.badge" class="tab-badge">{{ tab.badge }}</span>
       </button>
-      <div class="tab-indicator" aria-hidden="true">
-        <span class="tab-indicator-bar" />
-      </div>
     </div>
   </nav>
 </template>
@@ -56,52 +54,71 @@ const activeIndex = computed(() => {
 <style scoped>
 .tab-bar {
   flex-shrink: 0;
-  padding: 0 var(--pad);
+  padding: 2px var(--pad) 6px;
   background: var(--titlebar-bg);
-  border-bottom: 1px solid var(--line);
   user-select: none;
 }
 
-.tab-track {
+.tab-segment {
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--tab-count), minmax(0, 1fr));
   width: 100%;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+
+.tab-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--tab-count));
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-xs);
+  transform: translateX(calc(var(--tab-active) * 100%));
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
 }
 
 .tab-btn {
-  height: 40px;
-  padding: 0 8px;
+  position: relative;
+  z-index: 1;
+  height: 30px;
+  padding: 0 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 520;
   color: var(--muted);
-  border-radius: 0;
+  border-radius: 8px;
   white-space: nowrap;
   min-width: 0;
   transition: color 0.18s ease;
 }
 
 .tab-btn .lucide {
-  width: 15px;
-  height: 15px;
+  width: 14.5px;
+  height: 14.5px;
 }
 
-.tab-btn span:not(.tab-badge) {
+.tab-label {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .tab-btn:hover:not(.is-active) {
-  color: var(--ink);
+  color: var(--ink-secondary);
 }
 
 .tab-btn.is-active {
-  color: var(--brand-text);
-  font-weight: 620;
+  color: var(--ink);
+  font-weight: 590;
 }
 
 .tab-btn:active {
@@ -115,30 +132,11 @@ const activeIndex = computed(() => {
   border-radius: 999px;
   background: var(--brand);
   color: var(--on-brand);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 10.5px;
+  font-weight: 640;
   line-height: 16px;
   text-align: center;
   flex-shrink: 0;
-}
-
-.tab-indicator {
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  width: calc(100% / var(--tab-count));
-  display: flex;
-  justify-content: center;
-  transform: translateX(calc(var(--tab-active) * 100%));
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-.tab-indicator-bar {
-  width: 54%;
-  max-width: 72px;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: var(--brand);
+  font-variant-numeric: tabular-nums;
 }
 </style>

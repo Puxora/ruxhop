@@ -1,0 +1,164 @@
+:root {
+  --bg: #eaedf2;
+  --surface: #f6f7f9;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #edf0f4;
+  --surface-hover: rgba(17, 24, 39, 0.045);
+  --surface-active: rgba(17, 24, 39, 0.085);
+
+  --ink: #11151c;
+  --ink-secondary: #4a5362;
+  --muted: #7c8596;
+  --line: rgba(17, 24, 39, 0.068);
+  --line-strong: rgba(17, 24, 39, 0.125);
+
+  --brand: #0a66e6;
+  --brand-hover: #0756c7;
+  --brand-text: #095bd0;
+  --brand-soft: rgba(10, 102, 230, 0.085);
+  --brand-soft-hover: rgba(10, 102, 230, 0.14);
+  --brand-ring: rgba(10, 102, 230, 0.22);
+  --brand-shadow: 0 2px 10px rgba(10, 102, 230, 0.22);
+  --brand-shadow-hover: 0 4px 14px rgba(10, 102, 230, 0.28);
+  --accent-soft: #cde0fc;
+  --on-brand: #ffffff;
+
+  --success: #159947;
+  --success-soft: rgba(21, 153, 71, 0.1);
+  --success-dot: #20b759;
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.1);
+  --danger: #dc3842;
+  --danger-hover: #c22933;
+  --danger-soft: rgba(220, 56, 66, 0.095);
+
+  --overlay: rgba(15, 23, 42, 0.28);
+  --titlebar-bg: #f6f7f9;
+  --toast-bg: #1b1f27;
+  --toast-ink: #f8fafc;
+  --tooltip-bg: #1b1f27;
+  --tooltip-ink: #f8fafc;
+  --tooltip-border: rgba(255, 255, 255, 0.08);
+  --qr-dark: #11151c;
+  --qr-light: #ffffff;
+  --drop-ring: rgba(10, 102, 230, 0.26);
+
+  /* Transfer stage precision tokens */
+  --stage-halo-outer: rgba(10, 102, 230, 0.045);
+  --stage-halo-mid: rgba(10, 102, 230, 0.09);
+  --stage-halo-inner: #ffffff;
+  --stage-halo-ring: rgba(17, 24, 39, 0.065);
+  --stage-track: rgba(17, 24, 39, 0.075);
+  --stage-pill-bg: #ffffff;
+  --stage-strip: #ffffff;
+  --stage-outline: #98a2b3;
+  --stage-outline-active: #11151c;
+  --stage-drop-bg: #ffffff;
+  --stage-drop-border: rgba(17, 24, 39, 0.11);
+  --stage-drop-hover-border: rgba(10, 102, 230, 0.34);
+
+  /* Dock fade mask */
+  --dock-fade-start: rgba(246, 247, 249, 0);
+  --dock-fade-end: #f6f7f9;
+
+  /* Precision hairline shadows */
+  --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.03), 0 0 0 1px rgba(17, 24, 39, 0.055);
+  --shadow-card-hover: 0 6px 20px rgba(17, 24, 39, 0.065), 0 0 0 1px rgba(17, 24, 39, 0.09);
+  --shadow-halo: 0 10px 30px rgba(17, 24, 39, 0.055), 0 0 0 1px rgba(17, 24, 39, 0.045);
+  --shadow-pill: 0 4px 16px rgba(17, 24, 39, 0.08), 0 0 0 1px rgba(17, 24, 39, 0.05);
+  --shadow-tooltip: 0 8px 24px rgba(15, 23, 42, 0.22), 0 1px 3px rgba(15, 23, 42, 0.12);
+  --shadow-md: 0 12px 32px rgba(17, 24, 39, 0.1), 0 2px 6px rgba(17, 24, 39, 0.04);
+  --shadow-lg: 0 24px 56px rgba(17, 24, 39, 0.18), 0 4px 12px rgba(17, 24, 39, 0.06);
+
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --pad: clamp(16px, 4.5vw, 20px);
+  --titlebar-h: 44px;
+
+  font:
+    14px/1.48 -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Text',
+    'Segoe UI Variable Text',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dark {
+  --bg: #090b0f;
+  --surface: #111318;
+  --surface-elevated: #181b22;
+  --surface-subtle: #20242d;
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --surface-active: rgba(255, 255, 255, 0.1);
+
+  --ink: #f1f3f7;
+  --ink-secondary: #a8b0be;
+  --muted: #757e8f;
+  --line: rgba(255, 255, 255, 0.075);
+  --line-strong: rgba(255, 255, 255, 0.13);
+
+  --brand: #2d8cff;
+  --brand-hover: #4a9dff;
+  --brand-text: #5ca7ff;
+  --brand-soft: rgba(45, 140, 255, 0.14);
+  --brand-soft-hover: rgba(45, 140, 255, 0.22);
+  --brand-ring: rgba(45, 140, 255, 0.3);
+  --brand-shadow: 0 2px 12px rgba(45, 140, 255, 0.28);
+  --brand-shadow-hover: 0 4px 16px rgba(45, 140, 255, 0.36);
+  --accent-soft: rgba(45, 140, 255, 0.24);
+  --on-brand: #ffffff;
+
+  --success: #24cf7a;
+  --success-soft: rgba(36, 207, 122, 0.14);
+  --success-dot: #24cf7a;
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger: #ff6166;
+  --danger-hover: #ff7a7e;
+  --danger-soft: rgba(255, 97, 102, 0.14);
+
+  --overlay: rgba(0, 0, 0, 0.6);
+  --titlebar-bg: #111318;
+  --toast-bg: #252a35;
+  --toast-ink: #f8fafc;
+  --tooltip-bg: #262b36;
+  --tooltip-ink: #f3f5f8;
+  --tooltip-border: rgba(255, 255, 255, 0.11);
+  --qr-dark: #11151c;
+  --qr-light: #ffffff;
+  --drop-ring: rgba(45, 140, 255, 0.42);
+
+  --stage-halo-outer: rgba(45, 140, 255, 0.065);
+  --stage-halo-mid: rgba(45, 140, 255, 0.12);
+  --stage-halo-inner: #191d25;
+  --stage-halo-ring: rgba(255, 255, 255, 0.075);
+  --stage-track: rgba(255, 255, 255, 0.095);
+  --stage-pill-bg: #1f232c;
+  --stage-strip: #181b22;
+  --stage-outline: #646d7e;
+  --stage-outline-active: #e6eaf2;
+  --stage-drop-bg: #181b22;
+  --stage-drop-border: rgba(255, 255, 255, 0.1);
+  --stage-drop-hover-border: rgba(45, 140, 255, 0.45);
+
+  --dock-fade-start: rgba(17, 19, 24, 0);
+  --dock-fade-end: #111318;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.065);
+  --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.11);
+  --shadow-halo: 0 12px 36px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-pill: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-tooltip: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-md: 0 16px 38px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-lg: 0 28px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
