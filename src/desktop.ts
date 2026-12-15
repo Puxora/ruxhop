@@ -132,10 +132,13 @@ export function useDesktop() {
   onMounted(async () => {
     await act('view')
     void labels()
-    timer = window.setInterval(() => {
+    const tick = () => {
       clock.value = Date.now() / 1000
       void act('view')
-    }, 600)
+      const busyNow = Boolean(view.value?.jobs.length || view.value?.batch?.running)
+      timer = window.setTimeout(tick, busyNow ? 280 : 750)
+    }
+    timer = window.setTimeout(tick, 400)
     offReady = await listen('files-ready', async () => {
       dragging.value = false
       dropped.value = await invoke<string[]>('device', { args: { op: 'dropInfo' } })
@@ -146,7 +149,7 @@ export function useDesktop() {
   })
 
   onBeforeUnmount(() => {
-    clearInterval(timer)
+    clearTimeout(timer)
     clearTimeout(notice)
     offReady?.()
     offHover?.()

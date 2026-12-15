@@ -365,15 +365,42 @@ impl Guest {
             JsValue::NULL,
         );
         let c = self.ep.connect(peer, ALPN).await?;
-        let (mut tx, mut rx) = c.open_bi().await?;
+        let (tx, rx) = c.open_bi().await?;
+        struct UploadAbortGuard {
+            conn: Connection,
+            tx: Option<SendStream>,
+            rx: Option<RecvStream>,
+            armed: bool,
+        }
+        impl Drop for UploadAbortGuard {
+            fn drop(&mut self) {
+                if self.armed {
+                    if let Some(mut tx) = self.tx.take() {
+                        let _ = tx.reset(0u32.into());
+                    }
+                    if let Some(mut rx) = self.rx.take() {
+                        let _ = rx.stop(0u32.into());
+                    }
+                    self.conn.close(0u32.into(), b"cancelled");
+                }
+            }
+        }
+        let mut guard = UploadAbortGuard {
+            conn: c,
+            tx: Some(tx),
+            rx: Some(rx),
+            armed: true,
+        };
+        let tx = guard.tx.as_mut().expect("tx");
+        let rx = guard.rx.as_mut().expect("rx");
         ensure!(allowed(&self.peers, peer), "denied");
         event(
             &self.events,
             json!({"type":"progress","phase":"waiting","done":0,"size":total}),
             JsValue::NULL,
         );
-        write(&mut tx, &Request::Offer { file }).await?;
-        let Reply::Ready { offset } = read(&mut rx).await? else {
+        write(tx, &Request::Offer { file }).await?;
+        let Reply::Ready { offset } = read(rx).await? else {
             bail!("denied")
         };
         ensure!(offset <= total, "file");
@@ -403,7 +430,8 @@ impl Guest {
             json!({"type":"progress","phase":"verifying","done":total,"size":total}),
             JsValue::NULL,
         );
-        ensure!(matches!(read(&mut rx).await?, Reply::Saved), "file");
+        ensure!(matches!(read(rx).await?, Reply::Saved), "file");
+        guard.armed = false;
         Ok(())
     }
 }
@@ -554,19 +582,23 @@ async fn receive(
             finish_reply(&mut tx, Reply::Saved).await
         }
         Ok(Err(e)) => {
+            let _ = rx.stop(0u32.into());
+            let _ = tx.reset(0u32.into());
+            c.close(0u32.into(), b"failed");
             let _ = call_sink(&sink, "pause", &[]).await;
             event(cb, json!({"type":"recvEnded","status":"failed"}), JsValue::NULL);
-            let _ = finish_reply(&mut tx, Reply::Denied).await;
             Err(e)
         }
         Err(_) => {
+            let _ = rx.stop(0u32.into());
+            let _ = tx.reset(0u32.into());
+            c.close(0u32.into(), b"cancelled");
             let _ = call_sink(&sink, "pause", &[]).await;
             event(
                 cb,
                 json!({"type":"recvEnded","status":"cancelled"}),
                 JsValue::NULL,
             );
-            let _ = finish_reply(&mut tx, Reply::Denied).await;
             bail!("cancelled")
         }
     }

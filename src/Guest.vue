@@ -120,9 +120,6 @@ function recordBatchItem(item: BatchRecord) {
 const { batch, send, stop, clear, progress, total, phase: sendPhase, touchProgress } =
   useBatch(recordBatchItem)
 const busy = computed(() => !!batch.value?.running)
-const sendPercent = computed(() =>
-  Math.min(100, Math.max(0, Math.round((progress.value / (total.value || 1)) * 100))),
-)
 const recvPercent = computed(() => {
   if (!receiving.value) return 0
   return Math.min(
@@ -235,6 +232,7 @@ function reset() {
 }
 
 function choose(id: string) {
+  if (busy.value || expired.value) return
   target.value = id
   input.value?.click()
 }
@@ -546,7 +544,7 @@ onUnmounted(() => {
           </div>
 
           <button
-            v-if="directory.disconnected || expired"
+            v-if="!restoring && (directory.disconnected || expired)"
             type="button"
             class="banner is-danger"
             @click="sync"
@@ -573,8 +571,9 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="device-main"
+                :class="{ 'is-busy': busy || expired }"
+                :aria-disabled="busy || expired"
                 :title="t('sendTo', { name: d.name })"
-                :disabled="busy || expired"
                 @click="choose(d.id)"
               >
                 <span
@@ -709,31 +708,28 @@ onUnmounted(() => {
     <div class="bottom-dock">
       <div v-if="receiving && page !== 'history'" class="activity-bar">
         <div class="activity-head">
-          <b>{{ receiving.name }}</b>
-          <div class="activity-right">
-            <span class="pill is-active">{{ t('status.' + receiving.phase) }} · {{ recvPercent }}%</span>
-            <button
-              type="button"
-              class="icon-btn is-danger"
-              :title="t('cancel')"
-              @click="cancelReceive"
-            >
-              <X />
-            </button>
-          </div>
+          <button type="button" class="activity-main" @click="page = 'history'">
+            <div class="activity-title-row">
+              <b :title="receiving.name">{{ receiving.name }}</b>
+              <span class="pill is-active">
+                {{ t('status.' + receiving.phase) }} · {{ recvPercent }}%
+              </span>
+            </div>
+            <span class="info-sub">
+              {{ size(receiving.done) }} / {{ size(receiving.size) }}
+            </span>
+          </button>
+          <button
+            type="button"
+            class="icon-btn is-danger"
+            :title="t('cancel')"
+            @click="cancelReceive"
+          >
+            <X />
+          </button>
         </div>
         <div class="progress-track">
           <div class="progress-fill" :style="{ width: `${recvPercent}%` }" />
-        </div>
-      </div>
-
-      <div v-if="busy" class="activity-bar" :aria-label="t('fileProgress')">
-        <div class="activity-head">
-          <b>{{ t('status.' + sendPhase) }}</b>
-          <span class="pill is-active">{{ sendPercent }}%</span>
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill" :style="{ width: `${sendPercent}%` }" />
         </div>
       </div>
 
@@ -741,6 +737,9 @@ onUnmounted(() => {
         v-if="batch"
         :batch="batch"
         :fraction="progress / (total || 1)"
+        :phase="sendPhase"
+        :done-bytes="progress"
+        :total-bytes="total"
         @retry="retry"
         @clear="clear"
         @stop="stop"

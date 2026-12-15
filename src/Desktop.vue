@@ -82,13 +82,13 @@ function switchPage(key: string) {
 }
 
 const sendingJob = computed(() => v.value?.jobs.find((j) => !j.incoming))
+const incomingJob = computed(() => v.value?.jobs.find((j) => j.incoming))
 const fraction = computed(() =>
   sendingJob.value ? sendingJob.value.done / (sendingJob.value.size || 1) : 0,
 )
-const active = computed(() => v.value?.jobs[0])
-const activePercent = computed(() => {
-  if (!active.value) return 0
-  return Math.min(100, Math.round((active.value.done / (active.value.size || 1)) * 100))
+const incomingPercent = computed(() => {
+  if (!incomingJob.value) return 0
+  return Math.min(100, Math.round((incomingJob.value.done / (incomingJob.value.size || 1)) * 100))
 })
 const devices = computed(() => v.value?.devices ?? [])
 const onlineCount = computed(() => devices.value.filter((d) => Boolean(d.route)).length)
@@ -162,6 +162,7 @@ function canRevealJob(job: Job) {
 }
 
 function select(item: Device, action: string) {
+  if (action === 'send' && sending.value) return
   selected.value = item
   alias.value = item.name
   auto.value = item.auto
@@ -547,8 +548,9 @@ watch(
               <button
                 type="button"
                 class="device-main"
+                :class="{ 'is-busy': sending }"
+                :aria-disabled="sending"
                 :title="t('sendTo', { name: d.name })"
-                :disabled="sending"
                 @click="select(d, 'send')"
               >
                 <span class="device-avatar" :class="{ 'is-online': Boolean(d.route) }">
@@ -633,25 +635,40 @@ watch(
         v-if="v.batch"
         :batch="v.batch"
         :fraction="fraction"
+        :phase="sendingJob?.status"
+        :done-bytes="sendingJob?.done"
+        :total-bytes="sendingJob?.size"
         @stop="act('batchStop')"
         @retry="send('batchRetry', v.batch.peer)"
         @clear="act('batchClear')"
       />
 
-      <button
-        v-if="active && page !== 'history'"
-        type="button"
-        class="activity-bar"
-        @click="page = 'history'"
-      >
+      <div v-if="incomingJob && page !== 'history'" class="activity-bar">
         <div class="activity-head">
-          <b>{{ active.name }}</b>
-          <span class="pill is-active">{{ t('status.' + active.status) }} · {{ activePercent }}%</span>
+          <button type="button" class="activity-main" @click="page = 'history'">
+            <div class="activity-title-row">
+              <b :title="incomingJob.name">{{ incomingJob.name }}</b>
+              <span class="pill is-active">
+                {{ t('status.' + incomingJob.status) }} · {{ incomingPercent }}%
+              </span>
+            </div>
+            <span class="info-sub">
+              {{ size(incomingJob.done) }} / {{ size(incomingJob.size) }}
+            </span>
+          </button>
+          <button
+            type="button"
+            class="icon-btn is-danger"
+            :title="t('cancel')"
+            @click="act('cancel', { id: incomingJob.id })"
+          >
+            <X />
+          </button>
         </div>
         <div class="progress-track">
-          <div class="progress-fill" :style="{ width: `${activePercent}%` }" />
+          <div class="progress-fill" :style="{ width: `${incomingPercent}%` }" />
         </div>
-      </button>
+      </div>
 
       <footer class="status-foot">
         <LockKeyhole />

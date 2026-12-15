@@ -1,15 +1,25 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { X, ChevronDown, ChevronUp, RefreshCw, Square } from 'lucide-vue-next'
+import { X, ChevronDown, ChevronUp, RefreshCw } from 'lucide-vue-next'
 import type { Batch } from './account'
+import { size as formatSize } from './i18n'
 
-const props = defineProps<{ batch: Batch; fraction?: number }>()
+const props = defineProps<{
+  batch: Batch
+  fraction?: number
+  phase?: string
+  doneBytes?: number
+  totalBytes?: number
+}>()
+
 defineEmits<{ stop: []; retry: []; clear: [] }>()
 
 const { t } = useI18n()
 const open = ref(false)
 
+const isMulti = computed(() => props.batch.items.length > 1)
+const singleItem = computed(() => props.batch.items[0])
 const remaining = computed(
   () => props.batch.items.filter((i) => i.status === 'queued' || i.status === 'sending').length,
 )
@@ -19,10 +29,62 @@ const problems = computed(() =>
 const retry = computed(() => problems.value.some((i) => i.status !== 'denied'))
 const active = computed(() => props.batch.items.find((i) => i.status === 'sending'))
 const done = computed(() => props.batch.items.length - remaining.value)
+
 const percent = computed(() => {
+  if (!isMulti.value) {
+    return Math.min(100, Math.max(0, Math.round((props.fraction || 0) * 100)))
+  }
   const total = props.batch.items.length || 1
   const current = done.value + (active.value ? props.fraction || 0 : 0)
   return Math.min(100, Math.max(0, Math.round((current / total) * 100)))
+})
+
+const titleText = computed(() => {
+  if (props.batch.running) return active.value?.name || t('status.packing')
+  if (!isMulti.value && singleItem.value) return singleItem.value.name
+  return t('batchResult', { ok: done.value - problems.value.length, n: props.batch.items.length })
+})
+
+const statusLabel = computed(() => {
+  if (props.batch.running) {
+    const label = t('status.' + (props.phase || 'sending'))
+    return props.phase === 'connecting' || props.phase === 'waiting'
+      ? label
+      : `${label} · ${percent.value}%`
+  }
+  if (!isMulti.value && singleItem.value) {
+    return t('status.' + singleItem.value.status)
+  }
+  if (problems.value.length) return t('batchFailed', { n: problems.value.length })
+  return t('status.done')
+})
+
+const statusClass = computed(() => {
+  if (props.batch.running) return 'is-active'
+  if (problems.value.length) return 'is-danger'
+  return 'is-done'
+})
+
+const subtitleText = computed(() => {
+  if (props.batch.running) {
+    const parts: string[] = []
+    if (isMulti.value) {
+      parts.push(
+        t('batchProgress', {
+          n: Math.min(done.value + 1, props.batch.items.length),
+          total: props.batch.items.length,
+        }),
+      )
+    }
+    if (props.totalBytes && props.totalBytes > 0) {
+      parts.push(`${formatSize(props.doneBytes || 0)} / ${formatSize(props.totalBytes)}`)
+    }
+    return parts.join(' · ')
+  }
+  if (!isMulti.value && singleItem.value?.error) {
+    return t('error.' + singleItem.value.error)
+  }
+  return ''
 })
 
 function statusTone(status: string) {
@@ -36,35 +98,43 @@ function statusTone(status: string) {
 <template>
   <div class="batch-card">
     <div class="batch-head">
-      <button type="button" class="batch-toggle" :aria-expanded="open" @click="open = !open">
-        <span class="info">
-          <span class="info-title">{{
-            batch.running
-              ? active?.name || t('status.packing')
-              : t('batchResult', { ok: done - problems.length, n: batch.items.length })
-          }}</span>
-          <span v-if="batch.running" class="info-sub">{{
-            t('batchProgress', {
-              n: Math.min(done + 1, batch.items.length),
-              total: batch.items.length,
-            })
-          }}</span>
-          <span v-else-if="problems.length" class="info-sub danger-text">{{
-            t('batchFailed', { n: problems.length })
-          }}</span>
-        </span>
-        <component :is="open ? ChevronUp : ChevronDown" class="batch-chevron" />
-      </button>
+      <component
+        :is="isMulti ? 'button' : 'div'"
+        :type="isMulti ? 'button' : undefined"
+        class="batch-summary"
+        :class="{ 'is-expandable': isMulti }"
+        :aria-expanded="isMulti ? open : undefined"
+        @click="isMulti && (open = !open)"
+      >
+        <div class="info">
+          <div class="batch-title-row">
+            <span class="info-title" :title="titleText">{{ titleText }}</span>
+            <span class="pill" :class="statusClass">{{ statusLabel }}</span>
+          </div>
+          <span
+            v-if="subtitleText"
+            class="info-sub"
+            :class="{ 'danger-text': !batch.running && problems.length > 0 }"
+          >
+            {{ subtitleText }}
+          </span>
+        </div>
+        <component
+          :is="open ? ChevronUp : ChevronDown"
+          v-if="isMulti"
+          class="batch-chevron"
+        />
+      </component>
 
       <div class="batch-actions">
         <button
           v-if="batch.running"
           type="button"
           class="icon-btn is-danger"
-          :title="t('stopAll')"
+          :title="t('cancel')"
           @click="$emit('stop')"
         >
-          <Square />
+          <X />
         </button>
         <template v-else>
           <button
@@ -87,7 +157,7 @@ function statusTone(status: string) {
       <div class="progress-fill" :style="{ width: `${percent}%` }" />
     </div>
 
-    <div v-if="open" class="batch-list">
+    <div v-if="isMulti && open" class="batch-list">
       <div v-for="(item, index) in batch.items" :key="index" class="batch-item">
         <div class="info">
           <span class="info-title">{{ item.name }}</span>
@@ -104,7 +174,7 @@ function statusTone(status: string) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 9px 11px;
+  padding: 10px 12px;
   background: var(--surface-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -114,26 +184,45 @@ function statusTone(status: string) {
 .batch-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
-.batch-toggle {
+.batch-summary {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 4px;
+  padding: 0;
   border-radius: var(--radius-sm);
+  text-align: left;
 }
 
-.batch-toggle:hover {
+.batch-summary.is-expandable {
+  padding: 2px 4px;
+  margin: -2px -4px;
+}
+
+.batch-summary.is-expandable:hover {
   background: var(--surface-subtle);
+}
+
+.batch-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.batch-title-row .info-title {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .batch-chevron {
   color: var(--muted);
+  flex-shrink: 0;
 }
 
 .batch-actions {

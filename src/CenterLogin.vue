@@ -24,7 +24,7 @@ const name = ref(
 )
 const token = ref(props.initialCode || '')
 const useCode = ref(!!props.initialCode)
-const remember = ref(!!props.desktop)
+const remember = ref(true)
 const pending = ref(false)
 const problem = ref('')
 const scan = ref(false)

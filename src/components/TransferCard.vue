@@ -31,6 +31,13 @@ const percent = computed(() => {
   return Math.min(100, Math.max(0, Math.round(((props.doneBytes || 0) / total) * 100)))
 })
 
+const sizeSummary = computed(() => {
+  if (props.active && props.bytes > 0) {
+    return `${formatSize(props.doneBytes || 0)} / ${formatSize(props.bytes)}`
+  }
+  return formatSize(props.bytes)
+})
+
 const pillTone = computed(() => {
   if (props.active) return 'is-active'
   if (props.status === 'done') return 'is-done'
@@ -49,8 +56,8 @@ const pillTone = computed(() => {
       <div class="info">
         <span class="info-title" :title="name">{{ name }}</span>
         <div class="transfer-meta">
-          <span>{{ formatSize(bytes) }}</span>
-          <span v-if="timeLabel">· {{ timeLabel }}</span>
+          <span>{{ sizeSummary }}</span>
+          <span v-if="!active && timeLabel">· {{ timeLabel }}</span>
           <span class="pill" :class="pillTone">{{ t('status.' + status) }}</span>
         </div>
       </div>

@@ -195,13 +195,14 @@ export function useDirectory(
       if (time.value >= refreshAt) void sync()
     }, 1000)
     document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
     try {
       if (!('indexedDB' in window)) return
       const cached = await readIdentity<Directory>()
       if (cached) {
         await open(cached.seed)
         key = cached.key
-        apply({ ...cached.directory, disconnected: true })
+        apply({ ...cached.directory, disconnected: false })
         await sync()
       }
     } catch {
@@ -213,6 +214,7 @@ export function useDirectory(
   onUnmounted(() => {
     clearInterval(timer)
     document.removeEventListener('visibilitychange', resume)
+    window.removeEventListener('online', resume)
     seed?.fill(0)
     void endpoint.value?.close()
   })

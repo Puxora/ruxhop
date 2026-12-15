@@ -120,7 +120,7 @@ impl Engine {
     }
     async fn wait_cancelled(&self, id: &str, peer: &str) {
         loop {
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            tokio::time::sleep(Duration::from_millis(60)).await;
             let s = self.lock();
             if s.cancelled.contains(id) || !s.trusted(&self.id(), peer) {
                 break;
@@ -135,6 +135,25 @@ impl Engine {
         name: &str,
         size: u64,
     ) -> Result<()> {
+        struct SendAbortGuard {
+            conn: iroh::endpoint::Connection,
+            tx: Option<SendStream>,
+            rx: Option<RecvStream>,
+            armed: bool,
+        }
+        impl Drop for SendAbortGuard {
+            fn drop(&mut self) {
+                if self.armed {
+                    if let Some(mut tx) = self.tx.take() {
+                        let _ = tx.reset(0u32.into());
+                    }
+                    if let Some(mut rx) = self.rx.take() {
+                        let _ = rx.stop(0u32.into());
+                    }
+                    self.conn.close(0u32.into(), b"cancelled");
+                }
+            }
+        }
         let mut f = File::open(source).await?;
         let file = FileInfo {
             name: name.into(),
@@ -146,9 +165,17 @@ impl Engine {
         let c = self.connect(&m.id, &m.hints).await?;
         self.progress(id, 0, "waiting")?;
         self.lock().online(&m.id, network::path(&c));
-        let (mut tx, mut rx) = c.open_bi().await?;
-        write(&mut tx, &Request::Offer { file }).await?;
-        let Reply::Ready { offset } = timeout(Duration::from_secs(125), read(&mut rx)).await??
+        let (tx, rx) = c.open_bi().await?;
+        let mut guard = SendAbortGuard {
+            conn: c.clone(),
+            tx: Some(tx),
+            rx: Some(rx),
+            armed: true,
+        };
+        let tx = guard.tx.as_mut().expect("tx");
+        let rx = guard.rx.as_mut().expect("rx");
+        write(tx, &Request::Offer { file }).await?;
+        let Reply::Ready { offset } = timeout(Duration::from_secs(125), read(rx)).await??
         else {
             bail!("denied")
         };
@@ -168,11 +195,12 @@ impl Engine {
         self.progress(id, done, "verifying")?;
         ensure!(
             matches!(
-                timeout(Duration::from_secs(240), read(&mut rx)).await??,
+                timeout(Duration::from_secs(240), read(rx)).await??,
                 Reply::Saved
             ),
             "file"
         );
+        guard.armed = false;
         self.lock().online(&m.id, network::path(&c));
         Ok(())
     }
@@ -233,12 +261,23 @@ impl Engine {
                 },
             );
         }
-        let result = match self.download(&id, &key, &file, tx, rx).await {
+        let download_res = tokio::select! {
+            res = self.download(&id, &key, &file, tx, rx) => res,
+            _ = self.wait_cancelled(&id, peer) => {
+                let _ = rx.stop(0u32.into());
+                let _ = tx.reset(0u32.into());
+                Err(anyhow::anyhow!("cancelled"))
+            }
+        };
+        let result = match download_res {
             Ok(saved) => {
                 self.set_job_path(&id, &saved);
                 Ok(())
             }
-            Err(err) => Err(err),
+            Err(err) => {
+                let _ = rx.stop(0u32.into());
+                Err(err)
+            }
         };
         self.lock().receiving.remove(&key);
         self.complete(&id, &result);

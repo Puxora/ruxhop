@@ -62,20 +62,20 @@
 }
 
 .dark {
-  --bg: #0b0e14;
-  --surface: #141821;
-  --surface-elevated: #1c222e;
-  --surface-subtle: #242b3a;
-  --surface-hover: #2c3547;
-  --surface-active: #343f54;
+  --bg: #0a0d12;
+  --surface: #11151d;
+  --surface-elevated: #1a202c;
+  --surface-subtle: #232a38;
+  --surface-hover: #2c3546;
+  --surface-active: #354056;
   --ink: #f1f5f9;
   --ink-secondary: #cbd5e1;
   --muted: #8b98ab;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.15);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
   --brand: #0a84ff;
   --brand-hover: #2a94ff;
-  --brand-text: #56abff;
+  --brand-text: #5cb0ff;
   --brand-soft: rgba(10, 132, 255, 0.16);
   --brand-soft-hover: rgba(10, 132, 255, 0.24);
   --accent-soft: rgba(56, 148, 255, 0.28);
@@ -88,17 +88,17 @@
   --danger: #ff6b6b;
   --danger-hover: #ff8585;
   --danger-soft: rgba(255, 107, 107, 0.16);
-  --overlay: rgba(4, 7, 12, 0.6);
-  --titlebar-bg: rgba(20, 24, 33, 0.92);
+  --overlay: rgba(4, 7, 12, 0.62);
+  --titlebar-bg: rgba(17, 21, 29, 0.94);
   --toast-bg: #263042;
   --toast-ink: #f8fafc;
   --qr-dark: #111827;
   --qr-light: #ffffff;
   --drop-ring: rgba(10, 132, 255, 0.55);
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.24);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.06);
-  --shadow-lg: 0 28px 64px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.26);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --shadow-lg: 0 28px 64px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.09);
 }
 
 *,
@@ -325,7 +325,7 @@ button:not(:disabled):not(.win-btn):active {
 }
 
 button:disabled {
-  opacity: 0.48;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -337,9 +337,9 @@ button:disabled {
 }
 
 .icon-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -614,22 +614,23 @@ button.group-row:hover:not(:disabled) {
   background: var(--surface-subtle);
 }
 
-/* Device Cards */
+/* Device Cards: unified flat hover surface (no nested inner-box hover) */
 .device-card {
   display: flex;
   align-items: center;
-  gap: 8px;
   background: var(--surface-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 6px 8px 6px 6px;
+  padding: 0 8px 0 0;
   box-shadow: var(--shadow-xs);
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
   min-width: 0;
+  overflow: hidden;
 }
 
 .device-card:hover {
   border-color: var(--line-strong);
+  background: var(--surface-elevated);
   box-shadow: var(--shadow-sm);
 }
 
@@ -639,20 +640,29 @@ button.group-row:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
+  padding: 12px 10px 12px 12px;
+  border-radius: 0;
   text-align: left;
+  background: transparent;
 }
 
-.device-main:hover:not(:disabled) {
-  background: var(--surface-subtle);
+.device-main:active {
+  transform: none;
+}
+
+.device-main.is-busy {
+  cursor: not-allowed;
+}
+
+.device-main.is-busy .send-cue {
+  opacity: 0.25;
 }
 
 .device-avatar {
   position: relative;
   width: 40px;
   height: 40px;
-  border-radius: 11px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
   background: var(--surface-subtle);
@@ -684,11 +694,11 @@ button.group-row:hover:not(:disabled) {
 
 .send-cue {
   color: var(--brand-text);
-  opacity: 0.72;
+  opacity: 0.65;
   transition: transform 0.16s ease, opacity 0.16s ease;
 }
 
-.device-main:hover:not(:disabled) .send-cue {
+.device-card:hover .device-main:not(.is-busy) .send-cue {
   opacity: 1;
   transform: translateX(2px);
 }
@@ -1075,33 +1085,52 @@ button.group-row:hover:not(:disabled) {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 9px 12px;
+  gap: 7px;
+  padding: 10px 12px;
   background: var(--surface-elevated);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   box-shadow: var(--shadow-xs);
   text-align: left;
-}
-
-.activity-bar:hover {
-  border-color: var(--line-strong);
 }
 
 .activity-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   font-size: 13px;
 }
 
-.activity-head b {
+.activity-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border-radius: 0;
+  text-align: left;
+}
+
+.activity-main:active {
+  transform: none;
+}
+
+.activity-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.activity-title-row b {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 580;
+  font-weight: 590;
   color: var(--ink);
 }
 

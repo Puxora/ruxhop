@@ -161,9 +161,14 @@ impl Engine {
             Request::Offer { file } => {
                 if self.lock().trusted(&self.id(), &peer) {
                     self.lock().online(&peer, path(&c));
-                    self.receive(&peer, file, &mut tx, &mut rx)
-                        .await
-                        .unwrap_or(Reply::Denied)
+                    match self.receive(&peer, file, &mut tx, &mut rx).await {
+                        Ok(r) => r,
+                        Err(e) if e.to_string() == "cancelled" => {
+                            c.close(0u32.into(), b"cancelled");
+                            return Ok(());
+                        }
+                        Err(_) => Reply::Denied,
+                    }
                 } else {
                     Reply::Denied
                 }

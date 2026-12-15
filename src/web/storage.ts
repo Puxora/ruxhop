@@ -29,13 +29,27 @@ interface IterableDirectoryHandle extends FileSystemDirectoryHandle {
   entries?: () => AsyncIterable<[string, FileSystemHandle]>
 }
 
-export function supportsOpfs(): boolean {
+function hasMainWritableOpfs(): boolean {
   return (
     typeof navigator !== 'undefined' &&
     typeof navigator.storage?.getDirectory === 'function' &&
     typeof FileSystemFileHandle !== 'undefined' &&
     typeof FileSystemFileHandle.prototype.createWritable === 'function'
   )
+}
+
+function hasWorkerOpfs(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.storage?.getDirectory === 'function' &&
+    typeof Worker !== 'undefined' &&
+    typeof window !== 'undefined' &&
+    window.isSecureContext
+  )
+}
+
+export function supportsOpfs(): boolean {
+  return hasMainWritableOpfs() || hasWorkerOpfs()
 }
 
 export async function cleanupStaleParts(): Promise<void> {
@@ -63,7 +77,55 @@ export async function cleanupStaleParts(): Promise<void> {
   }
 }
 
-async function openOpfsSink(
+async function checkQuota(remaining: number): Promise<void> {
+  if (!navigator.storage?.estimate) return
+  try {
+    const { quota, usage } = await navigator.storage.estimate()
+    if (quota !== undefined && usage !== undefined && quota - usage < remaining + QUOTA_HEADROOM) {
+      throw 'save'
+    }
+  } catch (e) {
+    if (e === 'save') throw e
+  }
+}
+
+async function promoteCompletedOpfsFile(
+  root: FileSystemDirectoryHandle,
+  partDir: FileSystemDirectoryHandle,
+  partName: string,
+  partHandle: MovableFileHandle,
+  onComplete: (result: CompletedReceive) => void,
+): Promise<void> {
+  let targetDir = partDir
+  let targetName = partName
+  let targetHandle: FileSystemFileHandle = partHandle
+
+  if (typeof partHandle.move === 'function') {
+    const doneDir = await root.getDirectoryHandle(DONE_DIR, { create: true })
+    const doneName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.bin`
+    await partHandle.move(doneDir, doneName)
+    targetDir = doneDir
+    targetName = doneName
+    targetHandle = await doneDir.getFileHandle(doneName)
+  }
+
+  const file = await targetHandle.getFile()
+  const url = URL.createObjectURL(file)
+  onComplete({
+    url,
+    opfs: true,
+    async cleanup() {
+      URL.revokeObjectURL(url)
+      try {
+        await targetDir.removeEntry(targetName)
+      } catch {
+        // Already removed
+      }
+    },
+  })
+}
+
+async function openMainOpfsSink(
   key: string,
   size: number,
   onComplete: (result: CompletedReceive) => void,
@@ -75,18 +137,7 @@ async function openOpfsSink(
 
   const existing = await partHandle.getFile()
   const offset = existing.size > size ? 0 : existing.size
-  const remaining = Math.max(0, size - offset)
-
-  if (navigator.storage.estimate) {
-    try {
-      const { quota, usage } = await navigator.storage.estimate()
-      if (quota !== undefined && usage !== undefined && quota - usage < remaining + QUOTA_HEADROOM) {
-        throw 'save'
-      }
-    } catch (e) {
-      if (e === 'save') throw e
-    }
-  }
+  await checkQuota(Math.max(0, size - offset))
 
   let writable: FileSystemWritableFileStream | undefined = await partHandle.createWritable({
     keepExistingData: offset > 0,
@@ -124,33 +175,7 @@ async function openOpfsSink(
     },
     async commit() {
       await closeWriter()
-      let targetDir = partDir
-      let targetName = partName
-      let targetHandle: FileSystemFileHandle = partHandle
-
-      if (typeof partHandle.move === 'function') {
-        const doneDir = await root.getDirectoryHandle(DONE_DIR, { create: true })
-        const doneName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.bin`
-        await partHandle.move(doneDir, doneName)
-        targetDir = doneDir
-        targetName = doneName
-        targetHandle = await doneDir.getFileHandle(doneName)
-      }
-
-      const file = await targetHandle.getFile()
-      const url = URL.createObjectURL(file)
-      onComplete({
-        url,
-        opfs: true,
-        async cleanup() {
-          URL.revokeObjectURL(url)
-          try {
-            await targetDir.removeEntry(targetName)
-          } catch {
-            // Already removed
-          }
-        },
-      })
+      await promoteCompletedOpfsFile(root, partDir, partName, partHandle, onComplete)
     },
     async discard() {
       await closeWriter().catch(() => {})
@@ -158,6 +183,110 @@ async function openOpfsSink(
         await partDir.removeEntry(partName)
       } catch {
         // Already removed
+      }
+    },
+    async pause() {
+      await closeWriter().catch(() => {})
+    },
+  }
+}
+
+async function openWorkerOpfsSink(
+  key: string,
+  size: number,
+  onComplete: (result: CompletedReceive) => void,
+): Promise<ReceiveSink> {
+  const worker = new Worker(new URL('./opfsWorker.ts', import.meta.url), { type: 'module' })
+  let seq = 0
+  const pending = new Map<
+    number,
+    { resolve: (data: { offset?: number }) => void; reject: (err: unknown) => void }
+  >()
+
+  worker.onmessage = (event: MessageEvent<{ id: number; ok: boolean; offset?: number; error?: string }>) => {
+    const res = event.data
+    const entry = pending.get(res.id)
+    if (!entry) return
+    pending.delete(res.id)
+    if (res.ok) entry.resolve(res)
+    else entry.reject(res.error || 'save')
+  }
+
+  worker.onerror = () => {
+    for (const entry of pending.values()) entry.reject('save')
+    pending.clear()
+  }
+
+  function callWorker(
+    payload: Record<string, unknown>,
+    transfer?: Transferable[],
+  ): Promise<{ offset?: number }> {
+    const id = ++seq
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject })
+      worker.postMessage({ id, ...payload }, transfer || [])
+    })
+  }
+
+  const partName = `${key}.part`
+  let offset = 0
+  try {
+    const opened = await callWorker({ op: 'open', partDir: PART_DIR, partName, size })
+    offset = opened.offset ?? 0
+    await checkQuota(Math.max(0, size - offset))
+  } catch (err) {
+    worker.terminate()
+    throw err
+  }
+
+  let closed = false
+
+  async function closeWriter() {
+    if (closed) return
+    closed = true
+    try {
+      await callWorker({ op: 'close' })
+    } finally {
+      worker.terminate()
+    }
+  }
+
+  const root = await navigator.storage.getDirectory()
+  const partDir = await root.getDirectoryHandle(PART_DIR, { create: true })
+  const partHandle = (await partDir.getFileHandle(partName, { create: true })) as MovableFileHandle
+
+  return {
+    offset,
+    async write(chunk: Uint8Array) {
+      if (closed) throw 'save'
+      const copy = new Uint8Array(chunk)
+      await callWorker({ op: 'write', chunk: copy }, [copy.buffer])
+    },
+    closeWriter,
+    async read(pos: number, length: number) {
+      await closeWriter()
+      const file = await partHandle.getFile()
+      const slice = file.slice(pos, pos + length)
+      return new Uint8Array(await slice.arrayBuffer())
+    },
+    async commit() {
+      await closeWriter()
+      await promoteCompletedOpfsFile(root, partDir, partName, partHandle, onComplete)
+    },
+    async discard() {
+      if (!closed) {
+        closed = true
+        try {
+          await callWorker({ op: 'discard' })
+        } finally {
+          worker.terminate()
+        }
+      } else {
+        try {
+          await partDir.removeEntry(partName)
+        } catch {
+          // Already removed
+        }
       }
     },
     async pause() {
@@ -222,8 +351,19 @@ export async function openReceiveSink(
   size: number,
   onComplete: (result: CompletedReceive) => void,
 ): Promise<ReceiveSink> {
-  if (supportsOpfs()) {
-    return openOpfsSink(key, size, onComplete)
+  if (hasMainWritableOpfs()) {
+    try {
+      return await openMainOpfsSink(key, size, onComplete)
+    } catch (e) {
+      if (e === 'save') throw e
+    }
+  }
+  if (hasWorkerOpfs()) {
+    try {
+      return await openWorkerOpfsSink(key, size, onComplete)
+    } catch (e) {
+      if (e === 'save') throw e
+    }
   }
   return openMemorySink(size, onComplete)
 }
