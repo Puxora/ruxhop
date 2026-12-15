@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import type { Credentials, Grant, Center } from '../account'
-import type { Guest } from '../wasm/relayleaf_web'
+import type { Guest } from '../wasm/ruxhop_web'
 import { readIdentity, saveIdentity, forgetIdentity } from './identity'
 
 export interface Member {
@@ -76,7 +76,7 @@ export function useDirectory(
   )
   const expired = computed(() => !!directory.value && directory.value.expires <= time.value)
   async function open(value: Uint8Array) {
-    const api = await import('../wasm/relayleaf_web')
+    const api = await import('../wasm/ruxhop_web')
     await api.default()
     seed = value
     const instance = await api.account(

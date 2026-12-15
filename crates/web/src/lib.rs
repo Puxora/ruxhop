@@ -7,7 +7,7 @@ use iroh::{
     endpoint::{Connection, RecvStream, SendStream, presets},
 };
 use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
-use relayleaf_wire::{
+use ruxhop_wire::{
     ALPN, ClipboardInfo, FileInfo, Member, Reply, Request, Ticket, WEB_LIMIT, match_code, read,
     valid_name, write,
 };
@@ -137,7 +137,7 @@ impl Guest {
         Ok(hex::encode(
             self.ep
                 .secret_key()
-                .sign(format!("Relayleaf/center/1\0{path}\0{body}").as_bytes())
+                .sign(ruxhop_wire::center_message(path, body).as_bytes())
                 .to_bytes(),
         ))
     }

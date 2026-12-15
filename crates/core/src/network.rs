@@ -1,12 +1,12 @@
 use super::*;
 use iroh::{EndpointAddr, endpoint::Connection};
-use relayleaf_wire::{Reply, Request, read, write};
+use ruxhop_wire::{Reply, Request, read, write};
 use tokio::time::{Duration, sleep, timeout};
 fn local_source(addr: &SocketAddr) -> bool {
     let ip = addr.ip().to_canonical();
     // QUIC can select a virtual adapter on the same machine. Do not whitelist a VPN subnet.
     ip.is_loopback()
-        || relayleaf_wire::private_ip(ip)
+        || ruxhop_wire::private_ip(ip)
         || if_addrs::get_if_addrs()
             .is_ok_and(|nics| nics.iter().any(|a| a.ip().to_canonical() == ip))
 }
@@ -78,7 +78,7 @@ impl Engine {
         if let Some(hint) = self.hint(id) {
             dest = dest.with_ip_addr(hint);
         }
-        for a in addrs.iter().filter(|a| relayleaf_wire::local(a)) {
+        for a in addrs.iter().filter(|a| ruxhop_wire::local(a)) {
             dest = dest.with_ip_addr(*a);
         }
         ensure!(self.internet || dest.ip_addrs().next().is_some(), "offline");

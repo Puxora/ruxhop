@@ -86,6 +86,18 @@ html.desktop-window #app {
 }
 
 /* Unified Frameless TitleBar */
+.desktop-shell .window-drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+  align-self: stretch;
+  user-select: none;
+}
+
+.desktop-shell .window-drag-region :is(button, a, input, textarea, select, [role="button"]) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
 .titlebar {
   height: var(--titlebar-h);
   flex-shrink: 0;
@@ -117,9 +129,8 @@ html.desktop-window #app {
 }
 
 .brand-logo {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
 }
 
@@ -212,12 +223,16 @@ html.desktop-window #app {
   stroke-width: 1.8;
 }
 
-.win-btn:hover {
+.win-controls:not(.has-pointer) .win-btn {
+  transition: none;
+}
+
+.win-controls.has-pointer .win-btn:hover {
   background: var(--surface-hover);
   color: var(--ink);
 }
 
-.win-btn.is-close:hover {
+.win-controls.has-pointer .win-btn.is-close:hover {
   background: var(--danger);
   color: var(--on-brand);
 }

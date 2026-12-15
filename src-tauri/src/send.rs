@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use relayleaf_core::Engine;
+use ruxhop_core::Engine;
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -188,7 +188,7 @@ async fn continue_on_error_retry_only_failures_and_stop() {
     let root = dir.path();
     let open = |key: &str| {
         Engine::open(
-            relayleaf_core::new_secret(),
+            ruxhop_core::new_secret(),
             root.join(key),
             root.join(key).join("inbox"),
             false,

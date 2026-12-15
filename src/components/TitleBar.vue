@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ChevronLeft, Minus, Settings2, X } from 'lucide-vue-next'
 import AppTooltip from './AppTooltip.vue'
-import type { SubpageChrome } from '../chrome'
+import { startWindowDrag, type SubpageChrome } from '../chrome'
 
 const props = defineProps<{
   settingsOpen?: boolean
@@ -23,32 +23,37 @@ const desktop = isTauri()
 
 const showSettingsBtn = computed(() => !props.subpage?.hideSettings)
 
-function startDrag(event: MouseEvent) {
-  if (!desktop || event.button !== 0 || event.detail > 1) return
-  const target = event.target as HTMLElement | null
-  if (target?.closest('button, a, input, textarea, [role="button"]')) return
-  event.preventDefault()
-  void getCurrentWindow().startDragging().catch(() => {})
+// A hidden WebView can retain :hover without a corresponding pointerleave.
+const pointerOnControls = ref(false)
+
+function resetControlHover() {
+  pointerOnControls.value = false
 }
 
-async function minimizeWindow(event: MouseEvent) {
-  ;(event.currentTarget as HTMLElement | null)?.blur()
+onMounted(() => {
   if (!desktop) return
-  await getCurrentWindow().minimize()
-}
+  window.addEventListener('blur', resetControlHover)
+  document.addEventListener('visibilitychange', resetControlHover)
+})
 
-async function closeWindow(event: MouseEvent) {
-  ;(event.currentTarget as HTMLElement | null)?.blur()
+onBeforeUnmount(() => {
+  window.removeEventListener('blur', resetControlHover)
+  document.removeEventListener('visibilitychange', resetControlHover)
+})
+
+async function handleWindowAction(event: MouseEvent, action: 'minimize' | 'close') {
   if (!desktop) return
-  await getCurrentWindow().close()
+  resetControlHover()
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.blur()
+  await getCurrentWindow()[action]()
 }
 </script>
 
 <template>
   <header
-    class="titlebar"
+    class="titlebar window-drag-region"
     :class="{ 'is-desktop': desktop, 'has-divider': Boolean(subpage?.divider) }"
-    @mousedown="startDrag"
+    @mousedown="startWindowDrag"
   >
     <div v-if="subpage" class="titlebar-back-zone">
       <AppTooltip :content="t('back')" placement="bottom">
@@ -66,7 +71,7 @@ async function closeWindow(event: MouseEvent) {
     </div>
 
     <div v-else class="brand-zone">
-      <img src="/relayleaf.svg" alt="" class="brand-logo" draggable="false" />
+      <img src="/ruxhop.png" alt="" class="brand-logo" draggable="false" />
       <span class="brand-name">{{ t('title') }}</span>
     </div>
 
@@ -87,14 +92,21 @@ async function closeWindow(event: MouseEvent) {
         </button>
       </AppTooltip>
 
-      <div v-if="desktop" class="win-controls">
+      <div
+        v-if="desktop"
+        class="win-controls"
+        :class="{ 'has-pointer': pointerOnControls }"
+        @pointermove="pointerOnControls = true"
+        @pointerleave="resetControlHover"
+        @pointercancel="resetControlHover"
+      >
         <span v-if="showSettingsBtn" class="win-gap" aria-hidden="true" />
         <AppTooltip :content="t('minimize')" placement="bottom">
           <button
             type="button"
             class="win-btn"
             :aria-label="t('minimize')"
-            @click="minimizeWindow"
+            @click="handleWindowAction($event, 'minimize')"
           >
             <Minus />
           </button>
@@ -104,7 +116,7 @@ async function closeWindow(event: MouseEvent) {
             type="button"
             class="win-btn is-close"
             :aria-label="t('close')"
-            @click="closeWindow"
+            @click="handleWindowAction($event, 'close')"
           >
             <X />
           </button>

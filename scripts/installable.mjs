@@ -2,10 +2,11 @@ import { readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 const assets = [
   'index.html',
+  'apple-touch-icon.png',
   'app-192.png',
   'app-512.png',
   'manifest.webmanifest',
-  'relayleaf.svg',
+  'ruxhop.png',
   ...readdirSync('dist/assets').map((f) => 'assets/' + f),
 ]
 const digest = createHash('sha256')

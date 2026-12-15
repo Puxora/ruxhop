@@ -1,8 +1,9 @@
 import { computed, ref } from 'vue'
+import { preferences } from './preferences'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
-const STORAGE_KEY = 'theme'
+const STORAGE_KEY = preferences.theme
 
 function readSavedMode(): ThemeMode {
   const saved = localStorage.getItem(STORAGE_KEY)

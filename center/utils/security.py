@@ -31,7 +31,7 @@ def verify(packet, path):
     try:
         key.verify(
             bytes.fromhex(packet.signature),
-            f"Relayleaf/center/1\0{path}\0{packet.body}".encode(),
+            f"RuxHop/center/1\0{path}\0{packet.body}".encode(),
         )
         return True
     except InvalidSignature:

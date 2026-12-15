@@ -8,14 +8,19 @@ use iroh::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::BTreeSet, net::SocketAddr};
 
-pub const ALPN: &[u8] = b"relayleaf/v1";
+pub const ALPN: &[u8] = b"ruxhop/v1";
 pub const MAX_HEADER: usize = 64 * 1024;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024 * 1024;
 pub const WEB_LIMIT: u64 = MAX_FILE;
 pub const MAX_CLIPBOARD_TEXT: u64 = 64 * 1024;
 pub const MAX_CLIPBOARD_IMAGE: u64 = 10 * 1024 * 1024;
-const DOMAIN: &[u8] = b"Relayleaf/roster/1\0";
-pub const PREFIX: &str = "relayleaf:1:";
+const DOMAIN: &[u8] = b"RuxHop/roster/1\0";
+pub const PREFIX: &str = "ruxhop:1:";
+
+/// The device center verifies these exact UTF-8 bytes on every signed API request.
+pub fn center_message(path: &str, body: &str) -> String {
+    format!("RuxHop/center/1\0{path}\0{body}")
+}
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub struct Member {
@@ -221,7 +226,7 @@ pub enum Reply {
 }
 pub fn match_code(c: &Connection) -> Result<String> {
     let mut b = [0; 8];
-    c.export_keying_material(&mut b, b"EXPORTER-Relayleaf-pair-v1", ALPN)
+    c.export_keying_material(&mut b, b"EXPORTER-RuxHop-pair-v1", ALPN)
         .map_err(|_| anyhow::anyhow!("channel"))?;
     Ok(format!("{:06}", u64::from_be_bytes(b) % 1_000_000))
 }

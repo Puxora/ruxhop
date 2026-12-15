@@ -2,8 +2,8 @@ use anyhow::{Context, Result, ensure};
 use arboard::{Clipboard, ImageData};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use image::{ColorType, ImageEncoder, ImageFormat, codecs::png::PngEncoder};
-use relayleaf_core::Engine;
-use relayleaf_core::clipboard::{MAX_CLIPBOARD_IMAGE, MAX_CLIPBOARD_TEXT};
+use ruxhop_core::Engine;
+use ruxhop_core::clipboard::{MAX_CLIPBOARD_IMAGE, MAX_CLIPBOARD_TEXT};
 use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
@@ -61,7 +61,7 @@ pub fn rgb_pixel_hash(width: u32, height: u32, rgba: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(width.to_be_bytes());
     hasher.update(height.to_be_bytes());
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         hasher.update(&px[..3]);
     }
     hex::encode(hasher.finalize())
@@ -216,8 +216,10 @@ fn read_os_clipboard() -> ReadOutcome {
     // 3. Unicode plain text
     if let Some(raw_utf16) = read_format_bytes(CF_UNICODETEXT) {
         let units: Vec<u16> = raw_utf16
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&unit| u16::from_le_bytes(unit))
             .take_while(|&u| u != 0)
             .collect();
         let text = String::from_utf16_lossy(&units);
@@ -481,8 +483,13 @@ impl ClipboardBridge {
                         let png_hash = sha256_hex(&png);
                         bridge.remember_hash(png_hash, Some(pixel_hash.clone()));
                         let engine = engine_slot.read().await.clone();
-                        // Apple-style lazy announcement: send only tiny metadata, pull image on demand!
-                        let _ = engine.announce_clipboard_image(png, width, height, pixel_hash);
+                        let _ = engine.broadcast_clipboard(
+                            "image/png",
+                            png,
+                            Some(width),
+                            Some(height),
+                            Some(pixel_hash),
+                        );
                     }
                 }
             }

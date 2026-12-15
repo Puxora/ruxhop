@@ -14,7 +14,7 @@ mod transfer;
 
 use anyhow::{Context, Result, ensure};
 use iroh::{Endpoint, RelayMode, SecretKey, endpoint::presets};
-use relayleaf_wire::{ALPN, Member};
+use ruxhop_wire::{ALPN, Member};
 use serde_json::{Value, json};
 use state::{Disk, State, now};
 use std::{
@@ -184,7 +184,8 @@ impl Engine {
             "name" | "owner" | "busy" | "expired" | "bound" | "invalid" | "no_group"
             | "unknown" | "invite" | "filename" | "file" | "denied" | "offline" | "save"
             | "cancelled" | "limit" | "address" | "removed" | "centerOffline" | "credentials"
-            | "rate" | "conflict" | "clock" | "missing" | "updateCheckFailed" => code,
+            | "rate" | "conflict" | "clock" | "missing" | "updateCheckFailed"
+            | "shortcutConflict" | "shortcutInvalid" => code,
             _ => "failed".into(),
         }
     }

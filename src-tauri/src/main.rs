@@ -2,27 +2,34 @@
 mod clipboard;
 mod identity;
 mod send;
+mod shortcut;
 mod system;
 mod update;
+mod window;
 
 use anyhow::{Context, Result, ensure};
 use directories::{ProjectDirs, UserDirs};
-use relayleaf_core::Engine;
+use ruxhop_core::Engine;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     fs,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tauri::{
     DragDropEvent, Emitter, Manager, WindowEvent,
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::RwLock;
+use window::{IncomingTransfers, focus};
 
 #[derive(Default)]
 struct PendingDrop {
@@ -39,6 +46,9 @@ struct Host {
     queue: send::Queue,
     quit: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
+    settings: MenuItem<tauri::Wry>,
+    shortcut: shortcut::ShortcutManager,
+    pending_open_settings: AtomicBool,
 }
 
 fn sanitize_hostname(raw: &str) -> Option<String> {
@@ -122,18 +132,6 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn focus(app: &tauri::AppHandle) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(w) = handle.get_webview_window("main") {
-            if w.is_minimized().unwrap_or(false) {
-                let _ = w.unminimize();
-            }
-            let _ = w.show();
-            let _ = w.set_focus();
-        }
-    });
-}
 fn reveal_in_file_manager(path: &std::path::Path) -> Result<()> {
     ensure!(path.exists(), "missing");
     #[cfg(windows)]
@@ -251,9 +249,11 @@ impl Host {
         v["autoUpdate"] = json!(self.auto_update_enabled());
         v["repoUrl"] = json!(update::REPO_URL);
         v["clipboardSync"] = json!(self.clipboard.is_enabled());
+        v["wakeShortcut"] = json!(self.shortcut.current());
+        v["wakeShortcutActive"] = json!(self.shortcut.is_registered());
         v
     }
-    async fn perform(&self, a: Value) -> Result<Value> {
+    async fn perform(&self, app_handle: &tauri::AppHandle, a: Value) -> Result<Value> {
         let op = a["op"].as_str().context("invalid")?;
         let peer = a["id"].as_str().unwrap_or_default();
         if op == "network" {
@@ -302,6 +302,11 @@ impl Host {
             "batchClear" => self.queue.clear()?,
             "labels" => {
                 self.show.set_text(a["show"].as_str().context("invalid")?)?;
+                if let Some(settings_label) = a["settings"].as_str()
+                    && !settings_label.trim().is_empty()
+                {
+                    self.settings.set_text(settings_label)?;
+                }
                 self.quit.set_text(a["quit"].as_str().context("invalid")?)?;
                 if let Some(ctx_label) = a["contextMenuLabel"].as_str()
                     && !ctx_label.trim().is_empty()
@@ -310,12 +315,24 @@ impl Host {
                     let _ = system::set_context_menu(true, ctx_label);
                 }
             }
+            "takeOpenSettings" => {
+                return Ok(json!({
+                    "open": self.pending_open_settings.swap(false, Ordering::SeqCst),
+                }));
+            }
             "autostart" => {
                 system::set_autostart(a["value"] == true)?;
             }
             "contextMenu" => {
-                let label = a["label"].as_str().unwrap_or("Send with Relayleaf");
+                let label = a["label"].as_str().unwrap_or_default();
                 system::set_context_menu(a["value"] == true, label)?;
+            }
+            "shortcut" => {
+                let value = a["value"].as_str().unwrap_or_default();
+                self.shortcut.update(app_handle, value)?;
+            }
+            "shortcutPause" => {
+                self.shortcut.set_paused(app_handle, a["value"] == true);
             }
             "autoUpdate" => {
                 fs::write(
@@ -441,15 +458,31 @@ impl Host {
     }
 }
 #[tauri::command]
-async fn device(state: tauri::State<'_, Host>, args: Value) -> Result<Value, String> {
+async fn device(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Host>,
+    args: Value,
+) -> Result<Value, String> {
     state
-        .perform(args)
+        .perform(&app, args)
         .await
         .map_err(|e| Engine::public_error(&e))
 }
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed
+                        && let Some(host) = app.try_state::<Host>()
+                        && !host.shortcut.is_paused()
+                    {
+                        window::toggle(app);
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             let (_, send_paths) = system::parse_cli_args(&args);
             if !send_paths.is_empty()
@@ -464,15 +497,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![device])
         .setup(|app| {
             let (autostart_launch, cli_send_paths) = system::parse_cli_args(std::env::args());
-            system::refresh_paths_if_enabled("使用 Relayleaf 发送");
-            let dirs = ProjectDirs::from("app", "Relayleaf", "Relayleaf").context("data")?;
+            system::refresh_paths_if_enabled("使用 RuxHop 发送");
+            let product = &app.package_info().name;
+            let dirs = ProjectDirs::from("app", product, product).context("data")?;
             let dir = dirs.data_local_dir().to_owned();
             fs::create_dir_all(&dir)?;
             let user = UserDirs::new().context("home")?;
-            let inbox = user
-                .download_dir()
-                .unwrap_or(user.home_dir())
-                .join("Relayleaf");
+            let inbox = user.download_dir().unwrap_or(user.home_dir()).join(product);
             let seed = identity::load(&dir)?;
             let internet =
                 fs::read_to_string(dir.join("network")).unwrap_or_default() == "internet";
@@ -487,6 +518,14 @@ fn main() {
                 true,
                 None::<&str>,
             )?;
+            let settings = MenuItem::with_id(
+                app,
+                "settings",
+                labels["settings"].as_str().context("settings")?,
+                true,
+                None::<&str>,
+            )?;
+            let sep = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(
                 app,
                 "quit",
@@ -494,7 +533,7 @@ fn main() {
                 true,
                 None::<&str>,
             )?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
+            let menu = Menu::with_items(app, &[&show, &settings, &sep, &quit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().context("icon")?.clone())
                 .tooltip(app.package_info().name.clone())
@@ -502,6 +541,15 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, ev| match ev.id().as_ref() {
                     "show" => focus(app),
+                    "settings" => {
+                        focus(app);
+                        if let Some(host) = app.try_state::<Host>() {
+                            host.pending_open_settings.store(true, Ordering::SeqCst);
+                        }
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.emit("open-settings", ());
+                        }
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -530,6 +578,8 @@ fn main() {
                     bridge.spawn_os_watcher(slot);
                 }
             });
+            let shortcut_mgr = shortcut::ShortcutManager::new(dir.clone());
+            shortcut_mgr.register_initial(app.handle());
             app.manage(Host {
                 engine: engine_slot,
                 clipboard: clipboard_bridge,
@@ -542,6 +592,9 @@ fn main() {
                 queue: Default::default(),
                 quit,
                 show,
+                settings,
+                shortcut: shortcut_mgr,
+                pending_open_settings: AtomicBool::new(false),
             });
             if !autostart_launch || has_cli_send {
                 focus(app.handle());
@@ -549,7 +602,7 @@ fn main() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut last_req = String::new();
-                let mut seen_incoming_jobs: HashSet<String> = HashSet::new();
+                let mut incoming = IncomingTransfers::default();
                 let mut seen_done_recent: HashSet<String> = {
                     let initial = handle.state::<Host>().engine.read().await.view();
                     initial["recent"]
@@ -578,22 +631,15 @@ fn main() {
                             let _ = handle
                                 .notification()
                                 .builder()
-                                .title("Relayleaf")
+                                .title(handle.package_info().name.clone())
                                 .body(body)
                                 .show();
                         }
                     }
                     last_req = request.into();
 
-                    // 2. Incoming active file transfers -> wake tray-hidden main window
-                    for job in view["jobs"].as_array().into_iter().flatten() {
-                        if job["incoming"] == true
-                            && let Some(id) = job["id"].as_str()
-                            && seen_incoming_jobs.insert(id.to_owned())
-                        {
-                            focus(&handle);
-                        }
-                    }
+                    // 2. Restore a hidden or minimized window once per group of new transfers.
+                    incoming.wake_if_needed(&handle, &view["jobs"]);
 
                     // 3. Newly completed incoming transfers -> native Windows system notification
                     for job in view["recent"].as_array().into_iter().flatten() {
@@ -608,7 +654,7 @@ fn main() {
                                 let _ = handle
                                     .notification()
                                     .builder()
-                                    .title("Relayleaf")
+                                    .title(handle.package_info().name.clone())
                                     .body(format!("已接收文件：{name}（{}）", format_bytes(bytes)))
                                     .show();
                             }

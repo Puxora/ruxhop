@@ -58,7 +58,6 @@ const {
   updateInfo,
   clipboardImages,
   loadingClipboardIds,
-  fetchClipboardImage,
   notify,
   act,
   send,
@@ -141,9 +140,6 @@ const clipboardItems = computed<ClipboardDisplayItem[]>(() =>
     kind: item.kind,
     text: item.text,
     imageUrl: item.hasImage ? clipboardImages.value[item.id] : undefined,
-    width: item.width,
-    height: item.height,
-    loaded: item.loaded,
     loading: Boolean(loadingClipboardIds.value[item.id]),
     size: item.size,
     time: item.time,
@@ -350,6 +346,10 @@ const toggleAutoAll = () => act('autoAll', { value: !(v.value?.autoAll ?? true) 
 const toggleAutostart = () => act('autostart', { value: !v.value?.autostart })
 const toggleContextMenu = () =>
   act('contextMenu', { value: !v.value?.contextMenu, label: t('contextMenuLabel') })
+const updateShortcut = (value: string) => act('shortcut', { value })
+const pauseShortcut = (value: boolean) => {
+  void invoke('device', { args: { op: 'shortcutPause', value } }).catch(() => {})
+}
 const toggleAutoUpdate = () => act('autoUpdate', { value: !(v.value?.autoUpdate ?? true) })
 const toggleClipboardSync = () =>
   act('clipboardSync', { value: !(v.value?.clipboardSync ?? true) })
@@ -402,7 +402,7 @@ async function handleCheckUpdate() {
 }
 
 function openRepo() {
-  void openExternal(v.value?.repoUrl || 'https://github.com/pulab-dev/relayleaf')
+  void openExternal(v.value?.repoUrl || __REPO_URL__)
 }
 
 function openUpdateDownload() {
@@ -738,6 +738,7 @@ watch(
   (open) => {
     if (open) {
       login.value = false
+      close()
     }
   },
 )
@@ -772,6 +773,8 @@ watch(
       :autostart="v.autostart"
       :context-menu="v.contextMenu"
       :can-context-menu="v.canContextMenu"
+      :wake-shortcut="v.wakeShortcut"
+      :wake-shortcut-active="v.wakeShortcutActive"
       :auto-update="v.autoUpdate ?? true"
       :version="v.version"
       :update-state="updateState"
@@ -792,6 +795,8 @@ watch(
       @toggle-clipboard-sync="toggleClipboardSync"
       @toggle-autostart="toggleAutostart"
       @toggle-context-menu="toggleContextMenu"
+      @update-shortcut="updateShortcut"
+      @pause-shortcut="pauseShortcut"
       @toggle-auto-update="toggleAutoUpdate"
       @check-update="handleCheckUpdate"
       @open-update="panel = 'update'"
@@ -1105,7 +1110,6 @@ watch(
           can-save
           @send-text="handleSendClipboardText"
           @send-image="handleSendClipboardImage"
-          @load-image="(id) => fetchClipboardImage(id, true)"
           @copy-item="handleCopyClipboard"
           @save-item="handleSaveClipboard"
           @remove-item="handleRemoveClipboard"

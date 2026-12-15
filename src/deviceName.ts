@@ -1,4 +1,6 @@
-const STORAGE_KEY = 'webDeviceName'
+import { preferences } from './preferences'
+
+const STORAGE_KEY = preferences.deviceName
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 function detectBrowserName(): string {

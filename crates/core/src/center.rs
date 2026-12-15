@@ -94,7 +94,7 @@ impl Engine {
         let proof = self
             .ep
             .secret_key()
-            .sign(format!("Relayleaf/center/1\0{path}\0{body}").as_bytes());
+            .sign(ruxhop_wire::center_message(path, &body).as_bytes());
         let packet = json!({"id":self.id(),"body":body,"signature":hex::encode(proof.to_bytes())});
         let client = self
             .http

@@ -36,7 +36,7 @@ class Client:
         if self.registration and not path.startswith("/v1/auth"):
             params["registration"] = self.registration
         body = json.dumps(params)
-        signature = self.key.sign(f"Relayleaf/center/1\0{path}\0{body}".encode()).hex()
+        signature = self.key.sign(f"RuxHop/center/1\0{path}\0{body}".encode()).hex()
         return {"body": body, "id": self.id, "signature": signature}
 
     def call(self, path, code=0, **params):

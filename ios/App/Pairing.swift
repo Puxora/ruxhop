@@ -73,7 +73,7 @@ private struct Scanner: UIViewControllerRepresentable {
         func dataScanner(_ scanner:DataScannerViewController,didAdd addedItems:[RecognizedItem],allItems:[RecognizedItem]){
             for item in addedItems {
                 guard case .barcode(let barcode)=item,
-                      let text=barcode.payloadStringValue,text.hasPrefix("relayleaf:1:") else{continue}
+                      let text=barcode.payloadStringValue,text.hasPrefix("ruxhop:1:") else{continue}
                 scanner.stopScanning()
                 result(text)
                 return

@@ -49,10 +49,10 @@ struct ClientFailure: LocalizedError {
 
 private enum SharedKeychain {
     static func query(_ account: String) throws -> [String:Any] {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "RelayleafKeychain") as? String,
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "RuxHopKeychain") as? String,
               !group.isEmpty else { throw ClientFailure("keyError") }
         return [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
-                kSecAttrService as String: "relayleaf.device.v1", kSecAttrAccessGroup as String: group]
+                kSecAttrService as String: "ruxhop.device.v1", kSecAttrAccessGroup as String: group]
     }
     static func get(_ key: String) throws -> Data? {
         var attributes = try query(key)
@@ -114,7 +114,7 @@ actor DeviceClient {
         defer { key.resetBytes(in: 0..<key.count) }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
         handle = key.withUnsafeBytes { raw in
-            json.withCString { rl_open(raw.bindMemory(to: UInt8.self).baseAddress, $0) }
+            json.withCString { ruxhop_open(raw.bindMemory(to: UInt8.self).baseAddress, $0) }
         }
         guard handle != nil else { throw ClientFailure() }
         return try call("view")
@@ -124,8 +124,8 @@ actor DeviceClient {
         var body = payload
         body["op"] = op
         let command = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
-        guard let result = command.withCString({ rl_call(handle, $0) }) else { throw ClientFailure() }
-        defer { rl_free(result) }
+        guard let result = command.withCString({ ruxhop_call(handle, $0) }) else { throw ClientFailure() }
+        defer { ruxhop_free(result) }
         let value = try JSONSerialization.jsonObject(with: Data(String(cString: result).utf8)) as? [String:Any]
         guard value?["code"] as? Int == 0, let data = value?["data"] as? [String:Any] else {
             throw ClientFailure(value?["message"] as? String ?? "failed")
@@ -153,7 +153,7 @@ actor DeviceClient {
         _ = try raw("send", ["id":peer, "path":file.path, "name":file.lastPathComponent])
     }
     func close() {
-        if let handle { rl_close(handle) }
+        if let handle { ruxhop_close(handle) }
         handle = nil
     }
 }

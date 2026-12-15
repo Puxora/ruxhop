@@ -1,4 +1,17 @@
 import { inject, provide, ref, type InjectionKey, type Ref } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+
+// Native drag regions consume the press before it reaches the DOM on WebView2.
+// Other desktop webviews still deliver mousedown and need the Tauri fallback.
+export function startWindowDrag(event: MouseEvent) {
+  if (!isTauri() || event.defaultPrevented || event.button !== 0 || event.detail > 1) return
+  const target = event.target
+  if (!(target instanceof Element)) return
+  if (target.closest('button, a, input, textarea, select, [role="button"]')) return
+  event.preventDefault()
+  void getCurrentWindow().startDragging().catch((error) => console.warn('startDragging', error))
+}
 
 export interface SubpageChrome {
   title?: string
@@ -15,7 +28,7 @@ export interface ChromeContext {
   setHasUpdate: (next: boolean) => void
 }
 
-const ChromeKey: InjectionKey<ChromeContext> = Symbol('relayleaf-chrome')
+const ChromeKey: InjectionKey<ChromeContext> = Symbol('ruxhop-chrome')
 
 export function provideChrome(): ChromeContext {
   const subpage = ref<SubpageChrome | null>(null)

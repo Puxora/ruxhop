@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref, watchEffect } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import TitleBar from './components/TitleBar.vue'
 import { provideChrome } from './chrome'
 import { useTheme } from './theme'
+import { preferences } from './preferences'
 
 const { t, locale } = useI18n()
 useTheme()
@@ -18,13 +20,33 @@ const surface = desktop
 
 watchEffect(() => {
   document.documentElement.lang = locale.value
-  localStorage.setItem('language', locale.value)
+  localStorage.setItem(preferences.language, locale.value)
   document.title = t('title')
 })
 
 function handleBack() {
   chrome.subpage.value?.onBack()
 }
+
+let offOpenSettings: UnlistenFn | undefined
+
+onMounted(async () => {
+  if (!desktop) return
+  offOpenSettings = await listen('open-settings', () => {
+    settingsOpen.value = true
+    void invoke('device', { args: { op: 'takeOpenSettings' } }).catch(() => {})
+  })
+  const pending = await invoke<{ open?: boolean }>('device', {
+    args: { op: 'takeOpenSettings' },
+  }).catch(() => ({ open: false }))
+  if (pending?.open) {
+    settingsOpen.value = true
+  }
+})
+
+onBeforeUnmount(() => {
+  offOpenSettings?.()
+})
 </script>
 
 <template>

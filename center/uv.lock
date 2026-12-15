@@ -484,7 +484,7 @@ wheels = [
 ]
 
 [[package]]
-name = "relayleaf-center"
+name = "ruxhop-center"
 version = "0.2.0"
 source = { virtual = "." }
 dependencies = [

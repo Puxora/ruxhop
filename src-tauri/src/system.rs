@@ -16,12 +16,12 @@ where
         let text = arg.as_ref();
         if text == AUTOSTART_FLAG {
             autostart = true;
-        } else if text == SEND_FLAG {
-            if let Some(target) = iter.next() {
-                let candidate = PathBuf::from(target.as_ref());
-                if candidate.exists() && !paths.contains(&candidate) {
-                    paths.push(candidate);
-                }
+        } else if text == SEND_FLAG
+            && let Some(target) = iter.next()
+        {
+            let candidate = PathBuf::from(target.as_ref());
+            if candidate.exists() && !paths.contains(&candidate) {
+                paths.push(candidate);
             }
         }
     }
@@ -54,9 +54,10 @@ mod platform {
     };
 
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-    const RUN_VALUE: &str = "Relayleaf";
-    const CTX_FILE_KEY: &str = r"Software\Classes\*\shell\RelayleafSend";
-    const CTX_DIR_KEY: &str = r"Software\Classes\Directory\shell\RelayleafSend";
+    const RUN_VALUE: &str = "RuxHop";
+    const DEFAULT_SEND_LABEL: &str = "Send with RuxHop";
+    const CTX_FILE_KEY: &str = r"Software\Classes\*\shell\RuxHopSend";
+    const CTX_DIR_KEY: &str = r"Software\Classes\Directory\shell\RuxHopSend";
 
     struct RegKey(HKEY);
 
@@ -209,7 +210,7 @@ mod platform {
         let icon = format!("\"{exe}\",0");
         let command = format!("\"{exe}\" {SEND_FLAG} \"%1\"");
         let clean_label = if label.trim().is_empty() {
-            "Send with Relayleaf"
+            DEFAULT_SEND_LABEL
         } else {
             label.trim()
         };
@@ -252,7 +253,7 @@ mod platform {
         Ok(home
             .join("Library")
             .join("LaunchAgents")
-            .join("app.relayleaf.desktop.plist"))
+            .join("app.ruxhop.desktop.plist"))
     }
 
     pub fn autostart_enabled() -> bool {
@@ -272,7 +273,7 @@ mod platform {
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>app.relayleaf.desktop</string>
+    <string>app.ruxhop.desktop</string>
     <key>ProgramArguments</key>
     <array>
         <string>{exe}</string>
@@ -317,7 +318,7 @@ mod platform {
             .context("home")?
             .config_dir()
             .to_path_buf();
-        Ok(config.join("autostart").join("relayleaf.desktop"))
+        Ok(config.join("autostart").join("ruxhop.desktop"))
     }
 
     pub fn autostart_enabled() -> bool {
@@ -332,7 +333,7 @@ mod platform {
             }
             let exe = current_exe_string()?;
             let content = format!(
-                "[Desktop Entry]\nType=Application\nName=Relayleaf\nExec=\"{exe}\" {AUTOSTART_FLAG}\nX-GNOME-Autostart-enabled=true\n"
+                "[Desktop Entry]\nType=Application\nName=RuxHop\nExec=\"{exe}\" {AUTOSTART_FLAG}\nX-GNOME-Autostart-enabled=true\n"
             );
             fs::write(path, content)?;
         } else if path.exists() {

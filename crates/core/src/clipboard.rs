@@ -1,7 +1,7 @@
 use super::*;
 use iroh::endpoint::{RecvStream, SendStream};
-pub use relayleaf_wire::{MAX_CLIPBOARD_IMAGE, MAX_CLIPBOARD_TEXT};
-use relayleaf_wire::{ClipboardInfo, Reply, Request, read, write};
+pub use ruxhop_wire::{MAX_CLIPBOARD_IMAGE, MAX_CLIPBOARD_TEXT};
+use ruxhop_wire::{ClipboardInfo, Reply, Request, read, write};
 use sha2::{Digest, Sha256};
 use state::{now, token};
 use tokio::time::{Duration, timeout};

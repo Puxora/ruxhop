@@ -18,7 +18,7 @@
 "online" = "Internet transfers";
 "netnote" = "Uses public Iroh discovery and encrypted relays. IP and connection data are visible to the operator.";
 "newinvite" = "Use within five minutes and compare the codes.";
-"notpaired" = "Open Relayleaf to pair your devices first";
+"notpaired" = "Open RuxHop to pair your devices first";
 "photo" = "Photos and videos";
 "file" = "Files";
 "send" = "Send";

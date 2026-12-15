@@ -1,6 +1,6 @@
 use crate::Engine;
 use anyhow::{Context, Result, ensure};
-use relayleaf_wire::{Group, Member, Ticket, valid_name};
+use ruxhop_wire::{Group, Member, Ticket, valid_name};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{

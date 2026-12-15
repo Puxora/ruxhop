@@ -2,7 +2,7 @@ use super::*;
 use crate::network::path;
 use anyhow::bail;
 use iroh::endpoint::Connection;
-use relayleaf_wire::{Reply, Request, Ticket, match_code, read, write};
+use ruxhop_wire::{Reply, Request, Ticket, match_code, read, write};
 use tokio::time::{Duration, timeout};
 
 impl Engine {

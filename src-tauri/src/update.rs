@@ -3,10 +3,10 @@ use reqwest::{Client, redirect::Policy};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+// The product name and the hosted repository slug are independent.
 pub const REPO_URL: &str = "https://github.com/pulab-dev/relayleaf";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const API_LATEST_RELEASE: &str =
-    "https://api.github.com/repos/pulab-dev/relayleaf/releases/latest";
+const API_LATEST_RELEASE: &str = "https://api.github.com/repos/pulab-dev/relayleaf/releases/latest";
 
 pub fn is_allowed_url(raw: &str) -> bool {
     let trimmed = raw.trim();
@@ -87,7 +87,7 @@ pub async fn check_latest() -> Result<Value> {
     let client = Client::builder()
         .redirect(Policy::limited(5))
         .timeout(Duration::from_secs(10))
-        .user_agent(format!("Relayleaf/{CURRENT_VERSION}"))
+        .user_agent(format!("RuxHop/{CURRENT_VERSION}"))
         .build()
         .context("updateCheckFailed")?;
 
@@ -163,15 +163,22 @@ mod tests {
     }
 
     #[test]
+    fn desktop_and_browser_link_to_the_same_release_repository() {
+        let package: Value = serde_json::from_str(include_str!("../../package.json")).unwrap();
+        assert_eq!(package["repository"], REPO_URL);
+        let repo = REPO_URL.strip_prefix("https://github.com/").unwrap();
+        assert_eq!(
+            API_LATEST_RELEASE,
+            format!("https://api.github.com/repos/{repo}/releases/latest")
+        );
+    }
+
+    #[test]
     fn url_allowlist_blocks_untrusted_targets() {
-        assert!(is_allowed_url("https://github.com/pulab-dev/relayleaf"));
-        assert!(is_allowed_url(
-            "https://github.com/pulab-dev/relayleaf/releases/tag/v0.2.1"
-        ));
-        assert!(!is_allowed_url("https://evil.example.com/relayleaf"));
+        assert!(is_allowed_url(REPO_URL));
+        assert!(is_allowed_url(&format!("{REPO_URL}/releases/tag/v0.2.1")));
+        assert!(!is_allowed_url("https://evil.example.com/ruxhop"));
         assert!(!is_allowed_url("file:///C:/Windows/System32/calc.exe"));
-        assert!(!is_allowed_url(
-            "https://github.com/pulab-dev/relayleaf \"& calc"
-        ));
+        assert!(!is_allowed_url(&format!("{REPO_URL} \"& calc")));
     }
 }

@@ -6,7 +6,7 @@ interface Stored {
 }
 async function record(action: 'load' | 'save' | 'clear', value?: Stored) {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open('relayleaf-device', 1)
+    const open = indexedDB.open('ruxhop-device', 1)
     open.onupgradeneeded = () => open.result.createObjectStore('device')
     open.onsuccess = () => resolve(open.result)
     open.onerror = () => reject('save')

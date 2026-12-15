@@ -66,6 +66,8 @@ export interface View {
   autostart?: boolean
   contextMenu?: boolean
   canContextMenu?: boolean
+  wakeShortcut?: string
+  wakeShortcutActive?: boolean
   version?: string
   autoUpdate?: boolean
   repoUrl?: string
@@ -114,6 +116,7 @@ export function useDesktop() {
   const updateInfo = ref<UpdateInfo>()
   const clipboardImages = ref<Record<string, string>>({})
   const loadingClipboardIds = ref<Record<string, boolean>>({})
+  const attemptedClipboardIds = new Set<string>()
   const pending = computed(() => view.value?.requests[0])
   const host = computed(
     () => !!view.value && (!!view.value.center || view.value.id === view.value.owner),
@@ -225,9 +228,16 @@ export function useDesktop() {
         else pruned = true
       }
       if (pruned) clipboardImages.value = nextCache
+      for (const id of Array.from(attemptedClipboardIds)) {
+        if (!liveIds.has(id)) attemptedClipboardIds.delete(id)
+      }
       for (const item of items) {
-        // Only auto-load thumbnails already cached locally; lazy remote screenshots pull on demand!
-        if (item.hasImage && item.loaded !== false && !clipboardImages.value[item.id]) {
+        if (
+          item.hasImage &&
+          !clipboardImages.value[item.id] &&
+          (item.loaded !== false || !attemptedClipboardIds.has(item.id))
+        ) {
+          attemptedClipboardIds.add(item.id)
           void fetchClipboardImage(item.id, false)
         }
       }
@@ -258,6 +268,7 @@ export function useDesktop() {
   const labels = () =>
     act('labels', {
       show: t('tray.show'),
+      settings: t('tray.settings'),
       quit: t('tray.quit'),
       contextMenuLabel: t('contextMenuLabel'),
     })

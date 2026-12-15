@@ -6,7 +6,6 @@ import {
   Clipboard,
   Copy,
   Download,
-  Image as ImageIcon,
   ImagePlus,
   Loader2,
   SendHorizontal,
@@ -24,9 +23,6 @@ export interface ClipboardDisplayItem {
   kind: 'text/plain' | 'image/png'
   text?: string
   imageUrl?: string
-  width?: number
-  height?: number
-  loaded?: boolean
   loading?: boolean
   size: number
   time: number
@@ -41,7 +37,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   sendText: [text: string]
   sendImage: [bytes: Uint8Array, dataUrl: string]
-  loadImage: [id: string]
   copyItem: [id: string]
   saveItem: [id: string]
   removeItem: [id: string]
@@ -261,32 +256,10 @@ onBeforeUnmount(() => {
           <img :src="item.imageUrl" :alt="t('clipboardImageAlt')" class="clip-image" />
         </button>
 
-        <button
-          v-else
-          type="button"
-          class="clip-lazy-card"
-          :disabled="item.loading"
-          @click="emit('loadImage', item.id)"
-        >
-          <span class="clip-lazy-icon">
-            <Loader2 v-if="item.loading" class="is-spinning" />
-            <ImageIcon v-else />
-          </span>
-          <span class="clip-lazy-meta">
-            <span class="clip-lazy-title">
-              {{ item.loading ? t('clipboardLoadingImage') : t('clipboardRemoteImage') }}
-            </span>
-            <span class="clip-lazy-sub">
-              <template v-if="item.width && item.height">
-                {{ item.width }} × {{ item.height }} ·
-              </template>
-              {{ formatSize(item.size) }}
-            </span>
-          </span>
-          <span class="clip-lazy-action">
-            {{ item.loading ? t('clipboardLoadingImage') : t('clipboardLoadPreview') }}
-          </span>
-        </button>
+        <div v-else-if="item.loading" class="clip-image-loading">
+          <Loader2 class="is-spinning" />
+          <span>{{ t('clipboardLoadingImage') }}</span>
+        </div>
       </article>
     </div>
 
@@ -524,65 +497,23 @@ onBeforeUnmount(() => {
   background: var(--surface-subtle);
 }
 
-.clip-lazy-card {
+.clip-image-loading {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 8px;
   width: calc(100% - 3px);
-  padding: 11px 12px;
-  border-radius: 11px;
+  height: 76px;
+  border-radius: 10px;
   background: var(--surface-subtle);
-  border: 1px dashed var(--line-strong);
-  text-align: left;
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-
-.clip-lazy-card:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--brand);
-}
-
-.clip-lazy-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  background: var(--brand-soft);
-  color: var(--brand-text);
-  flex-shrink: 0;
-}
-
-.clip-lazy-meta {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.clip-lazy-title {
-  font-size: 12.5px;
-  font-weight: 560;
-  color: var(--ink);
-}
-
-.clip-lazy-sub {
-  font-size: 11.5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.clip-lazy-action {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--surface-elevated);
   border: 1px solid var(--line);
-  color: var(--brand-text);
-  font-size: 11.5px;
-  font-weight: 580;
-  white-space: nowrap;
-  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.clip-image-loading .lucide {
+  width: 15px;
+  height: 15px;
 }
 
 .is-spinning {

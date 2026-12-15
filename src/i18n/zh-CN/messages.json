@@ -1,5 +1,5 @@
 {
-  "title": "Relayleaf",
+  "title": "RuxHop",
   "home": "我的设备",
   "history": "传输记录",
   "settings": "设置",
@@ -149,7 +149,9 @@
     "wrongServer": "请在授权码对应的设备中心登录",
     "downloadsFull": "请先保存并关闭已接收的文件",
     "missing": "文件已移动或删除",
-    "updateCheckFailed": "暂时无法连接更新服务，请稍后重试"
+    "updateCheckFailed": "暂时无法连接更新服务，请稍后重试",
+    "shortcutConflict": "快捷键已被其他程序占用，请更换组合键",
+    "shortcutInvalid": "请输入包含修饰键（Ctrl/Alt/Shift）的组合键"
   },
   "signIn": "登录设备中心",
   "passwordLogin": "使用账号密码",
@@ -246,8 +248,16 @@
   "autostart": "开机自动启动",
   "autostartInfo": "登录系统后在托盘静默运行，随时收发文件",
   "contextMenu": "右键菜单快捷发送",
-  "contextMenuInfo": "在文件或文件夹右键菜单中添加「使用 Relayleaf 发送」（Windows 11 位于「显示更多选项」内）",
-  "contextMenuLabel": "使用 Relayleaf 发送",
+  "contextMenuInfo": "在文件或文件夹右键菜单中添加「使用 RuxHop 发送」（Windows 11 位于「显示更多选项」内）",
+  "contextMenuLabel": "使用 RuxHop 发送",
+  "wakeShortcut": "唤醒快捷键",
+  "wakeShortcutInfo": "全局按下快捷键快速显示或隐藏主窗口，点击键值可自定义",
+  "shortcutRecordHint": "点击录制快捷键",
+  "shortcutConflictShort": "当前快捷键被其他程序占用，请点击重新录制",
+  "shortcutPressKeys": "按下组合键…",
+  "shortcutUnset": "未设置",
+  "shortcutClear": "关闭快捷键",
+  "shortcutReset": "恢复默认",
   "aboutSection": "关于",
   "versionLabel": "版本",
   "checkUpdate": "检查更新",
@@ -280,7 +290,5 @@
   "clipboardCount": "共 {n} 条",
   "clipboardSent": "已同步至在线设备",
   "clipboardNoOnline": "当前无在线设备，已保存在本机列表",
-  "clipboardRemoteImage": "远端截图（按需拉取）",
-  "clipboardLoadPreview": "加载预览",
-  "clipboardLoadingImage": "拉取中…"
+  "clipboardLoadingImage": "加载中…"
 }

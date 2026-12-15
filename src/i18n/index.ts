@@ -1,11 +1,12 @@
 import { createI18n } from 'vue-i18n'
+import { preferences } from '../preferences'
 import zh from './zh-CN/messages.json'
 import en from './en-US/messages.json'
 import zhTray from './zh-CN/tray.json'
 import enTray from './en-US/tray.json'
 export const i18n = createI18n({
   legacy: false,
-  locale: localStorage.getItem('language') || 'zh-CN',
+  locale: localStorage.getItem(preferences.language) || 'zh-CN',
   fallbackLocale: 'zh-CN',
   messages: { 'zh-CN': { ...zh, tray: zhTray }, 'en-US': { ...en, tray: enTray } },
 })

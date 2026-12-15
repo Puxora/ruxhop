@@ -63,7 +63,7 @@ pub fn load(dir: &Path) -> Result<Zeroizing<[u8; 32]>> {
         return Ok(Zeroizing::new(raw.as_slice().try_into()?));
     }
     ensure!(!dir.join("devices.json").exists(), "missing key");
-    let key = Zeroizing::new(relayleaf_core::new_secret());
+    let key = Zeroizing::new(ruxhop_core::new_secret());
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     file.write_all(&protect(&key[..], true)?)?;
     file.as_file().sync_all()?;
@@ -73,12 +73,12 @@ pub fn load(dir: &Path) -> Result<Zeroizing<[u8; 32]>> {
 #[cfg(target_os = "macos")]
 pub fn load(dir: &Path) -> Result<Zeroizing<[u8; 32]>> {
     use security_framework::passwords::*;
-    const SVC: &str = "app.relayleaf.desktop";
+    const SVC: &str = "app.ruxhop.desktop";
     match get_generic_password(SVC, "identity") {
         Ok(bytes) => Ok(Zeroizing::new(Zeroizing::new(bytes).as_slice().try_into()?)),
         Err(e) if e.code() == -25300 => {
             ensure!(!dir.join("devices.json").exists(), "missing key");
-            let key = Zeroizing::new(relayleaf_core::new_secret());
+            let key = Zeroizing::new(ruxhop_core::new_secret());
             set_generic_password(SVC, "identity", &key[..])?;
             Ok(key)
         }
@@ -95,7 +95,7 @@ pub fn load(dir: &Path) -> Result<Zeroizing<[u8; 32]>> {
         ));
     }
     ensure!(!dir.join("devices.json").exists(), "missing key");
-    let key = Zeroizing::new(relayleaf_core::new_secret());
+    let key = Zeroizing::new(ruxhop_core::new_secret());
     fs::OpenOptions::new()
         .mode(0o600)
         .write(true)

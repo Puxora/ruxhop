@@ -1,7 +1,7 @@
 //! Synchronous C bridge, called from a dedicated Swift actor. Each handle owns its runtime.
 use crate::{Disk, Engine};
 use anyhow::{Context, Result, ensure};
-use relayleaf_wire::Group;
+use ruxhop_wire::Group;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -74,7 +74,7 @@ impl Mobile {
 /// # Safety
 /// key points to 32 readable bytes. config is NUL-terminated UTF-8 JSON.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rl_open(key: *const u8, config: *const c_char) -> *mut Mobile {
+pub unsafe extern "C" fn ruxhop_open(key: *const u8, config: *const c_char) -> *mut Mobile {
     if key.is_null() || config.is_null() {
         return ptr::null_mut();
     }
@@ -89,9 +89,9 @@ pub unsafe extern "C" fn rl_open(key: *const u8, config: *const c_char) -> *mut 
     .unwrap_or(ptr::null_mut())
 }
 /// # Safety
-/// handle must be live. command must be NUL-terminated. Free result once with rl_free.
+/// handle must be live. command must be NUL-terminated. Free result once with ruxhop_free.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rl_call(handle: *mut Mobile, command: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ruxhop_call(handle: *mut Mobile, command: *const c_char) -> *mut c_char {
     if handle.is_null() || command.is_null() {
         return ptr::null_mut();
     }
@@ -107,9 +107,9 @@ pub unsafe extern "C" fn rl_call(handle: *mut Mobile, command: *const c_char) ->
     .unwrap_or(ptr::null_mut())
 }
 /// # Safety
-/// string is null or a result of rl_call, not previously freed.
+/// string is null or a result of ruxhop_call, not previously freed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rl_free(string: *mut c_char) {
+pub unsafe extern "C" fn ruxhop_free(string: *mut c_char) {
     if !string.is_null() {
         drop(unsafe { CString::from_raw(string) })
     }
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn rl_free(string: *mut c_char) {
 /// # Safety
 /// No other operation may use this handle during or after shutdown.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rl_close(handle: *mut Mobile) {
+pub unsafe extern "C" fn ruxhop_close(handle: *mut Mobile) {
     if handle.is_null() {
         return;
     }
@@ -135,19 +135,19 @@ fn bridge_roundtrip() {
     .unwrap();
     let key = crate::new_secret();
     unsafe {
-        let h = rl_open(key.as_ptr(), config.as_ptr());
+        let h = ruxhop_open(key.as_ptr(), config.as_ptr());
         assert!(!h.is_null());
         for cmd in [
             c"{\"op\":\"create\",\"name\":\"phone\",\"kind\":\"phone\"}",
             c"{\"op\":\"invite\"}",
             c"{\"op\":\"roster\"}",
         ] {
-            let result = rl_call(h, cmd.as_ptr());
+            let result = ruxhop_call(h, cmd.as_ptr());
             assert!(!result.is_null());
             let v: Value = serde_json::from_slice(CStr::from_ptr(result).to_bytes()).unwrap();
-            rl_free(result);
+            ruxhop_free(result);
             assert_eq!(v["code"], 0);
         }
-        rl_close(h);
+        ruxhop_close(h);
     }
 }

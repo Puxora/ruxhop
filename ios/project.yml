@@ -1,4 +1,4 @@
-name: Relayleaf
+name: RuxHop
 options:
   deploymentTarget:
     iOS: "16.0"
@@ -7,20 +7,21 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     CODE_SIGN_STYLE: Automatic
-    ROOT_BUNDLE_ID: app.relayleaf.personal
+    ROOT_BUNDLE_ID: app.ruxhop.personal
     TARGETED_DEVICE_FAMILY: "1,2"
     SWIFT_OBJC_BRIDGING_HEADER: Shared/Bridge.h
-    CODE_SIGN_ENTITLEMENTS: Relayleaf.entitlements
+    CODE_SIGN_ENTITLEMENTS: RuxHop.entitlements
     LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(PROJECT_DIR)/build/$(PLATFORM_NAME)"]
-    OTHER_LDFLAGS: ["$(inherited)", "-lrelayleaf_core", "-lresolv", "-lz", "-liconv", "-framework", Security, "-framework", SystemConfiguration, "-framework", Network, "-framework", CoreFoundation]
+    OTHER_LDFLAGS: ["$(inherited)", "-lruxhop_core", "-lresolv", "-lz", "-liconv", "-framework", Security, "-framework", SystemConfiguration, "-framework", Network, "-framework", CoreFoundation]
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: "0.1.0"
     GENERATE_INFOPLIST_FILE: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 targets:
-  Relayleaf:
+  RuxHop:
     type: application
     platform: iOS
     sources: [App, Shared]
@@ -30,20 +31,20 @@ targets:
     info:
       path: Generated/App.plist
       properties:
-        CFBundleDisplayName: Relayleaf
+        CFBundleDisplayName: RuxHop
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: Scan a device invitation.
         NSLocalNetworkUsageDescription: Connect to paired devices on the local network.
-        RelayleafKeychain: $(AppIdentifierPrefix)$(ROOT_BUNDLE_ID)
+        RuxHopKeychain: $(AppIdentifierPrefix)$(ROOT_BUNDLE_ID)
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationLandscapeLeft]
     dependencies:
-      - target: RelayleafShare
+      - target: RuxHopShare
         embed: true
-  RelayleafShare:
+  RuxHopShare:
     type: app-extension
     platform: iOS
     sources: [Share, Shared]
@@ -54,11 +55,11 @@ targets:
     info:
       path: Generated/Share.plist
       properties:
-        CFBundleDisplayName: Relayleaf
+        CFBundleDisplayName: RuxHop
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         NSLocalNetworkUsageDescription: Connect to paired devices on the local network.
-        RelayleafKeychain: $(AppIdentifierPrefix)$(ROOT_BUNDLE_ID)
+        RuxHopKeychain: $(AppIdentifierPrefix)$(ROOT_BUNDLE_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -68,11 +69,11 @@ targets:
               NSExtensionActivationSupportsMovieWithMaxCount: 30
               NSExtensionActivationSupportsFileWithMaxCount: 30
 schemes:
-  Relayleaf:
+  RuxHop:
     build:
       targets:
-        Relayleaf: all
-        RelayleafShare: all
+        RuxHop: all
+        RuxHopShare: all
     run:
       config: Debug
     archive:

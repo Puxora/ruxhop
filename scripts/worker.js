@@ -1,6 +1,6 @@
 // Cache only the immutable application shell, never an invitation, transfer or remote request.
 const scope = self.registration.scope
-const prefix = 'relayleaf:' + scope + ':'
+const prefix = 'ruxhop:' + scope + ':'
 const key = prefix + BUILD
 const index = new URL('index.html', scope).href
 const allowed = new Set(FILES.map((path) => new URL(path, scope).href))

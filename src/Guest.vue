@@ -30,7 +30,7 @@ import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
 import { useChrome } from './chrome'
 import { useDirectory, type Member } from './web/directory'
-import type { Credentials } from './account'
+import { GRANT_PREFIX, type Credentials } from './account'
 import { useBatch, type BatchRecord } from './web/batch'
 import {
   cleanupStaleParts,
@@ -40,9 +40,10 @@ import {
   type ReceiveSink,
 } from './web/storage'
 import { getBrowserDeviceName } from './deviceName'
+import { preferences } from './preferences'
 import { size } from './i18n'
 import { formatHistoryTime, groupByDate, type DateGroupKey } from './utils/format'
-import type { Guest } from './wasm/relayleaf_web'
+import type { Guest } from './wasm/ruxhop_web'
 
 interface SessionRecord {
   id: string
@@ -93,7 +94,7 @@ const { t, locale, te } = useI18n()
 const { setSubpage } = useChrome()
 
 const opfsReady = supportsOpfs()
-const autoReceive = ref(localStorage.getItem('autoReceive') !== 'false')
+const autoReceive = ref(localStorage.getItem(preferences.autoReceive) !== 'false')
 const invitation = ref('')
 const name = ref(getBrowserDeviceName())
 
@@ -140,7 +141,7 @@ const dateGroupLabels: Record<DateGroupKey, string> = {
 
 function toggleAutoReceive() {
   autoReceive.value = !autoReceive.value
-  localStorage.setItem('autoReceive', String(autoReceive.value))
+  localStorage.setItem(preferences.autoReceive, String(autoReceive.value))
 }
 
 function pushRecord(entry: Omit<SessionRecord, 'id' | 'time'>) {
@@ -436,7 +437,7 @@ const fmt = (secs: number) =>
   })
 
 function openRepo() {
-  window.open('https://github.com/pulab-dev/relayleaf', '_blank', 'noopener,noreferrer')
+  window.open(__REPO_URL__, '_blank', 'noopener,noreferrer')
 }
 
 function closeSettings() {
@@ -579,7 +580,7 @@ function reset() {
 
 function scanned(value: string) {
   scanning.value = false
-  if (value.startsWith('relayleaf:login:1:')) {
+  if (value.startsWith(GRANT_PREFIX)) {
     grantText.value = value
     signing.value = true
   } else invitation.value = value
@@ -800,14 +801,14 @@ function disconnect() {
 
 async function join() {
   if (joinStep.value || guest.value) return
-  if (invitation.value.trim().startsWith('relayleaf:login:1:'))
+  if (invitation.value.trim().startsWith(GRANT_PREFIX))
     return scanned(invitation.value.trim())
   message.value = ''
   joinError.value = ''
   joinStep.value = 'guestModule'
   stopScan()
   try {
-    const api = await import('./wasm/relayleaf_web')
+    const api = await import('./wasm/ruxhop_web')
     await api.default()
     joinStep.value = 'guestInit'
     guest.value = await api.join(invitation.value.trim(), name.value.trim(), handle)

@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::bail;
 use iroh::endpoint::{RecvStream, SendStream};
-use relayleaf_wire::{FileInfo, MAX_FILE, Reply, Request, WEB_LIMIT, read, write};
+use ruxhop_wire::{FileInfo, MAX_FILE, Reply, Request, WEB_LIMIT, read, write};
 use sha2::{Digest, Sha256};
 use state::{Job, token};
 use std::path::Path;
@@ -292,7 +292,7 @@ impl Engine {
         tx: &mut SendStream,
         rx: &mut RecvStream,
     ) -> Result<PathBuf> {
-        let part = self.inbox.join(format!(".relayleaf-{key}.part"));
+        let part = self.inbox.join(format!(".ruxhop-{key}.part"));
         if let Ok(meta) = fs::symlink_metadata(&part).await {
             ensure!(meta.is_file(), "file");
         }

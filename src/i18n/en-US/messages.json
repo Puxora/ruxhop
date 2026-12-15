@@ -1,5 +1,5 @@
 {
-  "title": "Relayleaf",
+  "title": "RuxHop",
   "home": "My devices",
   "history": "Transfers",
   "settings": "Settings",
@@ -149,7 +149,9 @@
     "wrongServer": "Open the device center shown in this code",
     "downloadsFull": "Save and close received files first",
     "missing": "File was moved or deleted",
-    "updateCheckFailed": "Could not reach the update server. Please try again later."
+    "updateCheckFailed": "Could not reach the update server. Please try again later.",
+    "shortcutConflict": "This shortcut is already in use by another app",
+    "shortcutInvalid": "Use a modifier key (Ctrl/Alt/Shift/Cmd) with a key"
   },
   "signIn": "Sign in to device center",
   "passwordLogin": "Use password",
@@ -246,8 +248,16 @@
   "autostart": "Launch at startup",
   "autostartInfo": "Start silently in the system tray at login",
   "contextMenu": "Explorer context menu",
-  "contextMenuInfo": "Add \"Send with Relayleaf\" to file and folder context menus (under \"Show more options\" on Windows 11)",
-  "contextMenuLabel": "Send with Relayleaf",
+  "contextMenuInfo": "Add \"Send with RuxHop\" to file and folder context menus (under \"Show more options\" on Windows 11)",
+  "contextMenuLabel": "Send with RuxHop",
+  "wakeShortcut": "Toggle window shortcut",
+  "wakeShortcutInfo": "Show or hide RuxHop from anywhere; click the badge to customize",
+  "shortcutRecordHint": "Click to record shortcut",
+  "shortcutConflictShort": "Shortcut is occupied by another app; click to change",
+  "shortcutPressKeys": "Press keys…",
+  "shortcutUnset": "Not set",
+  "shortcutClear": "Disable shortcut",
+  "shortcutReset": "Reset default",
   "aboutSection": "About",
   "versionLabel": "Version",
   "checkUpdate": "Check for updates",
@@ -280,7 +290,5 @@
   "clipboardCount": "{n} items",
   "clipboardSent": "Synced to online devices",
   "clipboardNoOnline": "No online devices; saved locally",
-  "clipboardRemoteImage": "Remote screenshot (on demand)",
-  "clipboardLoadPreview": "Load preview",
   "clipboardLoadingImage": "Loading…"
 }

@@ -1,11 +1,11 @@
 [package]
-name="relayleaf-web"
+name="ruxhop-web"
 version="0.2.0"
 edition="2024"
 [lib]
 crate-type=["cdylib"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-relayleaf-wire = { path = "../wire" }
+ruxhop-wire = { path = "../wire" }
 iroh.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true

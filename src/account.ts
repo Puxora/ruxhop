@@ -19,13 +19,16 @@ export interface Grant {
   token: string
   expires: number
 }
+export const GRANT_PREFIX = 'ruxhop:login:1:'
+export const INVITATION_PREFIX = 'ruxhop:1:'
+
 export function encodeGrant(url: string, token: string) {
-  return 'relayleaf:login:1:' + btoa(JSON.stringify([new URL(url).origin, token]))
+  return GRANT_PREFIX + btoa(JSON.stringify([new URL(url).origin, token]))
 }
 export function decodeGrant(value: string) {
-  if (!value.startsWith('relayleaf:login:1:')) throw 'invite'
+  if (!value.startsWith(GRANT_PREFIX)) throw 'invite'
   try {
-    const [url, token] = JSON.parse(atob(value.slice('relayleaf:login:1:'.length)))
+    const [url, token] = JSON.parse(atob(value.slice(GRANT_PREFIX.length)))
     if (new URL(url).origin !== url || !/^[0-9a-f]{64}$/.test(token)) throw 'invite'
     return { url, token }
   } catch {

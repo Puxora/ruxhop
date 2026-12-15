@@ -35,7 +35,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     if (msg.op === 'open') {
       closeHandle()
       const root = await navigator.storage.getDirectory()
-      const dir = await root.getDirectoryHandle(msg.partDir || 'relayleaf-part', { create: true })
+      const dir = await root.getDirectoryHandle(msg.partDir || 'ruxhop-part', { create: true })
       const handle = await dir.getFileHandle(msg.partName || 'file.part', { create: true })
       if (typeof handle.createSyncAccessHandle !== 'function') {
         throw new Error('unsupported')

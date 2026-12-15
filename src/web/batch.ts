@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import type { Batch } from '../account'
-import type { Guest } from '../wasm/relayleaf_web'
+import type { Guest } from '../wasm/ruxhop_web'
 
 export const WEB_LIMIT = 128 * 1024 * 1024 * 1024
 const IDLE_TIMEOUT_MS = 120_000

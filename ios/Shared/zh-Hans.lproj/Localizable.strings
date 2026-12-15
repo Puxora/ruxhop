@@ -18,7 +18,7 @@
 "online" = "互联网互传";
 "netnote" = "联网时使用 Iroh 公共发现和加密中继，服务方可见 IP 和连接信息。";
 "newinvite" = "五分钟内使用，授权前核对两端数字。";
-"notpaired" = "请先打开 Relayleaf 主应用完成配对";
+"notpaired" = "请先打开 RuxHop 主应用完成配对";
 "photo" = "选择照片或视频";
 "file" = "选择文件";
 "send" = "发送";

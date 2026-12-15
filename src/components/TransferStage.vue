@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { isTauri } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AlertCircle,
+  ArrowDownLeft,
+  ArrowUpRight,
   Check,
   Download,
   FilePlus2,
@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import AppTooltip from './AppTooltip.vue'
+import { startWindowDrag } from '../chrome'
 import { size as formatSize } from '../i18n'
 import { createSpeedTracker } from '../speed'
 
@@ -145,15 +146,22 @@ const etaText = computed(() => {
   return t('etaMinutes', { n: Math.ceil(etaSeconds.value / 60) })
 })
 
-const activeStripText = computed(() => {
-  if (isDataTransferring.value && speedText.value) {
-    return etaText.value ? `${speedText.value} · ${etaText.value}` : speedText.value
-  }
-  if (props.totalBytes && props.totalBytes > 0) {
-    return `${formatSize(props.doneBytes || 0)} / ${formatSize(props.totalBytes)}`
-  }
-  return props.fileName || t('status.' + (props.phase || 'connecting'))
+const phaseLabel = computed(() => t('status.' + (props.phase || 'connecting')))
+
+const telemetryTitle = computed(() => props.fileName || phaseLabel.value)
+
+const hasSpeed = computed(() => isDataTransferring.value && Boolean(speedText.value))
+
+const telemetryPhaseLabel = computed(() => (props.fileName ? phaseLabel.value : ''))
+
+const bytesProgressText = computed(() => {
+  if (!props.totalBytes || props.totalBytes <= 0) return ''
+  return `${formatSize(props.doneBytes || 0)} / ${formatSize(props.totalBytes)}`
 })
+
+const showTelemetryFooter = computed(() =>
+  Boolean(hasSpeed.value || telemetryPhaseLabel.value || bytesProgressText.value),
+)
 
 const outcomeMessage = computed(() => {
   if (props.mode === 'done') {
@@ -206,20 +214,12 @@ function handleConfirmStop() {
   confirmStop.value = false
   emit('cancel')
 }
-
-function startStageDrag(event: MouseEvent) {
-  if (!isTauri() || event.button !== 0 || event.detail > 1) return
-  const target = event.target as HTMLElement | null
-  if (target?.closest('button, a, input, textarea, [role="button"]')) return
-  event.preventDefault()
-  void getCurrentWindow().startDragging().catch(() => {})
-}
 </script>
 
 <template>
   <section class="stage-root">
     <div class="stage-body">
-      <header class="stage-head" @mousedown="startStageDrag">
+      <header class="stage-head window-drag-region" @mousedown="startWindowDrag">
         <AppTooltip :content="peerName" only-when-truncated>
           <h1 class="stage-peer">{{ peerName }}</h1>
         </AppTooltip>
@@ -444,25 +444,50 @@ function startStageDrag(event: MouseEvent) {
           </div>
         </template>
 
-        <!-- Active: Telemetry Strip + Dedicated Stop Control -->
+        <!-- Active: Structured File Telemetry Card -->
         <template v-else-if="mode === 'active'">
           <div class="stage-telemetry">
-            <div class="telemetry-info">
-              <span class="telemetry-main">{{ activeStripText }}</span>
-              <AppTooltip v-if="fileName" :content="fileName" only-when-truncated block>
-                <span class="telemetry-file">{{ fileName }}</span>
+            <div class="telemetry-head">
+              <span class="telemetry-badge" aria-hidden="true">
+                <component :is="incoming ? ArrowDownLeft : ArrowUpRight" />
+              </span>
+
+              <div class="telemetry-title-wrap">
+                <AppTooltip :content="telemetryTitle" only-when-truncated block>
+                  <span class="telemetry-file">{{ telemetryTitle }}</span>
+                </AppTooltip>
+              </div>
+
+              <AppTooltip :content="t('stopTransfer')">
+                <button
+                  type="button"
+                  class="icon-btn is-danger telemetry-stop"
+                  :aria-label="t('stopTransfer')"
+                  @click="confirmStop = true"
+                >
+                  <X />
+                </button>
               </AppTooltip>
             </div>
-            <AppTooltip :content="t('stopTransfer')">
-              <button
-                type="button"
-                class="icon-btn is-danger telemetry-stop"
-                :aria-label="t('stopTransfer')"
-                @click="confirmStop = true"
-              >
-                <X />
-              </button>
-            </AppTooltip>
+
+            <div v-if="showTelemetryFooter" class="telemetry-footer">
+              <div class="telemetry-rate">
+                <template v-if="hasSpeed">
+                  <span class="telemetry-speed">{{ speedText }}</span>
+                  <template v-if="etaText">
+                    <span class="telemetry-sep" aria-hidden="true">·</span>
+                    <span class="telemetry-eta">{{ etaText }}</span>
+                  </template>
+                </template>
+                <span v-else-if="telemetryPhaseLabel" class="telemetry-phase">
+                  {{ telemetryPhaseLabel }}
+                </span>
+              </div>
+
+              <span v-if="bytesProgressText" class="telemetry-size">
+                {{ bytesProgressText }}
+              </span>
+            </div>
           </div>
         </template>
 
@@ -611,8 +636,9 @@ function startStageDrag(event: MouseEvent) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 10px;
   margin: auto 0;
-  padding-bottom: 10px;
+  padding-bottom: 4px;
 }
 
 .halo-arena {
@@ -800,12 +826,11 @@ function startStageDrag(event: MouseEvent) {
 }
 
 .stage-pill {
-  margin-top: -18px;
   z-index: 3;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 14px;
+  padding: 6px 14px;
   border-radius: 999px;
   background: var(--stage-pill-bg);
   box-shadow: var(--shadow-pill);
@@ -941,48 +966,115 @@ function startStageDrag(event: MouseEvent) {
 /* Active Telemetry Card */
 .stage-telemetry {
   width: 100%;
-  padding: 11px 10px 11px 15px;
-  border-radius: 14px;
+  padding: 12px 13px;
+  border-radius: 16px;
   background: var(--stage-strip);
   box-shadow: var(--shadow-card);
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 10px;
 }
 
-.telemetry-info {
-  flex: 1 1 0;
-  min-width: 0;
+.telemetry-head {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
-.telemetry-main {
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.telemetry-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+.telemetry-badge .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+.telemetry-title-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: left;
 }
 
 .telemetry-file {
   display: block;
   width: 100%;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .telemetry-stop {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   background: var(--surface-subtle);
+}
+
+.telemetry-stop .lucide {
+  width: 14px;
+  height: 14px;
+}
+
+.telemetry-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+
+.telemetry-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.telemetry-speed {
+  font-weight: 620;
+  color: var(--brand-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.telemetry-sep {
+  color: var(--muted);
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
+.telemetry-eta,
+.telemetry-phase {
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.telemetry-size {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Outcome Summary & Buttons */
@@ -1131,9 +1223,19 @@ function startStageDrag(event: MouseEvent) {
     padding: 4px var(--pad) 16px;
     gap: 8px;
   }
+  .stage-visual {
+    gap: 8px;
+  }
   .halo-arena {
     width: 166px;
     height: 166px;
+  }
+  .stage-telemetry {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .telemetry-footer {
+    padding-top: 7px;
   }
   .silhouette-svg {
     width: 56px;

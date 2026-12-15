@@ -1,5 +1,5 @@
 use super::*;
-use relayleaf_wire::{ALPN, Reply, Request, read, write};
+use ruxhop_wire::{ALPN, Reply, Request, read, write};
 use std::{fs, path::Path};
 use tempfile::TempDir;
 use tokio::time::{Duration, sleep, timeout};
@@ -128,7 +128,7 @@ async fn encrypted_roundtrip_decline_resume_collision_and_restart() {
     use sha2::{Digest, Sha256};
     let digest = hex::encode(Sha256::digest(&data));
     let key = hex::encode(Sha256::digest(format!("{}:{digest}:photo.jpg", a.id())));
-    let part = b.inbox.join(format!(".relayleaf-{key}.part"));
+    let part = b.inbox.join(format!(".ruxhop-{key}.part"));
     fs::write(&part, &data[..400_007]).unwrap();
     a.send(&b.id(), &src, "photo.jpg").await.unwrap();
     assert_eq!(fs::read(b.inbox.join("photo (1).jpg")).unwrap(), data);
@@ -257,6 +257,7 @@ async fn relay_only_invite_and_transfer() {
             http: Default::default(),
             limit: Arc::new(Semaphore::new(10)),
             hints: Mutex::new(HashMap::new()),
+            clipboard_tx: tokio::sync::broadcast::channel(32).0,
         });
         this.start();
         peers.push(this)

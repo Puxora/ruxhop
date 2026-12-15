@@ -1,5 +1,5 @@
 use super::*;
-use relayleaf_wire::{Ticket, local};
+use ruxhop_wire::{Ticket, local};
 use sha2::{Digest, Sha256};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -8,11 +8,12 @@ use tokio::{
     time::{Duration, interval},
 };
 
+const BEACON: &str = "ruxhop/1";
 const MULTICAST: Ipv4Addr = Ipv4Addr::new(239, 255, 74, 83);
 // Windows may reserve the legacy discovery port in its dynamic range.
 const PORTS: [u16; 2] = [31491, 49193];
 fn mark(id: &str, t: u64) -> String {
-    hex::encode(&Sha256::digest(format!("relayleaf/discovery/1/{id}/{t}").as_bytes())[..16])
+    hex::encode(&Sha256::digest(format!("ruxhop/discovery/1/{id}/{t}").as_bytes())[..16])
 }
 fn listener(port: u16) -> Result<(UdpSocket, Vec<UdpSocket>)> {
     let sock = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
@@ -92,10 +93,15 @@ impl Engine {
             && inv.until > now()
         {
             // The locator is public. The TLS channel comparison, never this number, authenticates a LAN join.
-            Some(format!("rl1 {} {} {}", self.port, self.id(), inv.locator))
+            Some(format!(
+                "{BEACON} {} {} {}",
+                self.port,
+                self.id(),
+                inv.locator
+            ))
         } else if s.authorized() && s.members().count() > 1 && s.member(&self.id()).is_some() {
             Some(format!(
-                "rl1 {} {}",
+                "{BEACON} {} {}",
                 self.port,
                 mark(&self.id(), now() / 300)
             ))
@@ -105,7 +111,7 @@ impl Engine {
     }
     fn observe(&self, buf: &[u8], src: SocketAddr) -> Option<()> {
         let mut fields = std::str::from_utf8(buf).ok()?.split_ascii_whitespace();
-        if fields.next()? != "rl1" {
+        if fields.next()? != BEACON {
             return None;
         }
         let a = SocketAddr::new(src.ip(), fields.next()?.parse().ok()?);

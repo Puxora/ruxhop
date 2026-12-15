@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main
-struct RelayleafApp: App {
+struct RuxHopApp: App {
     var body: some Scene { WindowGroup { DeviceHome() } }
 }
 

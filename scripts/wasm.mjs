@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 const out = 'src/wasm'
 if (
   process.argv.includes('--if-missing') &&
-  ['relayleaf_web.js', 'relayleaf_web.d.ts', 'relayleaf_web_bg.wasm'].every((file) =>
+  ['ruxhop_web.js', 'ruxhop_web.d.ts', 'ruxhop_web_bg.wasm'].every((file) =>
     existsSync(out + '/' + file),
   )
 )
@@ -20,12 +20,12 @@ run('cargo', [
   '--target',
   'wasm32-unknown-unknown',
   '-p',
-  'relayleaf-web',
+  'ruxhop-web',
 ])
 run('wasm-bindgen', [
   '--target',
   'web',
   '--out-dir',
   out,
-  'target/wasm32-unknown-unknown/release/relayleaf_web.wasm',
+  'target/wasm32-unknown-unknown/release/ruxhop_web.wasm',
 ])

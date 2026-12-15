@@ -1,7 +1,7 @@
 export const MEMORY_FALLBACK_LIMIT = 96 * 1024 * 1024
 
-const PART_DIR = 'relayleaf-part'
-const DONE_DIR = 'relayleaf-done'
+const PART_DIR = 'ruxhop-part'
+const DONE_DIR = 'ruxhop-done'
 const PART_TTL_MS = 24 * 60 * 60 * 1000
 const QUOTA_HEADROOM = 4 * 1024 * 1024
 

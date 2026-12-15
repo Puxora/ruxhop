@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Globe2,
   Info,
+  Keyboard,
   Languages,
   Monitor,
   MousePointerClick,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-vue-next'
 import AccountPanel from '../AccountPanel.vue'
 import AppTooltip from './AppTooltip.vue'
+import ShortcutRecorder from './ShortcutRecorder.vue'
 import SmoothSwitch, { type SwitchOption } from './SmoothSwitch.vue'
 import type { Center, Grant } from '../account'
 import type { UpdateInfo, UpdateState } from '../desktop'
@@ -35,6 +37,8 @@ const props = defineProps<{
   autostart?: boolean
   contextMenu?: boolean
   canContextMenu?: boolean
+  wakeShortcut?: string
+  wakeShortcutActive?: boolean
   autoUpdate?: boolean
   version?: string
   updateState?: UpdateState
@@ -54,6 +58,8 @@ defineEmits<{
   toggleClipboardSync: []
   toggleAutostart: []
   toggleContextMenu: []
+  updateShortcut: [value: string]
+  pauseShortcut: [paused: boolean]
   toggleAutoUpdate: []
   checkUpdate: []
   openUpdate: []
@@ -211,7 +217,7 @@ function onLocaleChange(value: string) {
       </div>
     </div>
 
-    <template v-if="desktop && (autostart !== undefined || canContextMenu)">
+    <template v-if="desktop && (autostart !== undefined || canContextMenu || wakeShortcut !== undefined)">
       <div class="section-bar">
         <span class="section-label">{{ t('systemSection') }}</span>
       </div>
@@ -247,6 +253,21 @@ function onLocaleChange(value: string) {
             </div>
             <span class="toggle-track" :class="{ 'is-on': Boolean(contextMenu) }" />
           </button>
+        </AppTooltip>
+
+        <AppTooltip v-if="wakeShortcut !== undefined" :content="t('wakeShortcutInfo')" block>
+          <div class="group-row">
+            <Keyboard class="settings-icon" />
+            <div class="info">
+              <span class="info-title">{{ t('wakeShortcut') }}</span>
+            </div>
+            <ShortcutRecorder
+              :model-value="wakeShortcut"
+              :active="wakeShortcutActive"
+              @change="$emit('updateShortcut', $event)"
+              @recording-change="$emit('pauseShortcut', $event)"
+            />
+          </div>
         </AppTooltip>
       </div>
     </template>
@@ -341,7 +362,6 @@ function onLocaleChange(value: string) {
           </svg>
           <div class="info">
             <span class="info-title">{{ t('githubRepo') }}</span>
-            <span class="info-sub">pulab-dev/relayleaf</span>
           </div>
           <ExternalLink class="settings-chevron" />
         </button>

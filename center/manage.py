@@ -7,7 +7,7 @@ from service.accounts import provision
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Relayleaf 私有账号管理")
+    parser = argparse.ArgumentParser(description="RuxHop 私有账号管理")
     parser.add_argument("action", choices=("init", "reset"))
     parser.add_argument("username")
     args = parser.parse_args()
