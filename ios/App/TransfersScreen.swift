@@ -165,6 +165,7 @@ struct TransfersScreen: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollIndicators(.hidden)
             .navigationTitle(t("tabTransfers"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -214,6 +215,21 @@ struct TransfersScreen: View {
         return type.conforms(to: .image) || type.conforms(to: .movie)
     }
 
+    private func statusText(_ status: String) -> String {
+        switch status {
+        case "failed": return t("statusFailed")
+        case "denied": return t("statusDenied")
+        case "cancelled": return t("statusCancelled")
+        case "done": return t("statusDone")
+        case "sending": return t("statusSending")
+        case "receiving": return t("statusReceiving")
+        case "hashing": return t("statusHashing")
+        case "verifying": return t("statusVerifying")
+        case "waiting": return t("statusWaiting")
+        default: return t(status)
+        }
+    }
+
     private func activeJobRow(_ job: Transfer) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 11) {
@@ -224,7 +240,7 @@ struct TransfersScreen: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     HStack(spacing: 6) {
-                        Text(t(job.status))
+                        Text(statusText(job.status))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.accentColor)
                         if job.size > 0 {
@@ -283,23 +299,24 @@ struct TransfersScreen: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    if isAbnormal {
-                        Text(t(job.status))
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(isDanger ? Color.red : Color.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(
-                                (isDanger ? Color.red.opacity(0.12) : Color(.tertiarySystemFill)),
-                                in: Capsule()
-                            )
-                    }
                 }
             }
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 8)
 
-            if let fileURL {
+            if isAbnormal {
+                Text(statusText(job.status))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(isDanger ? Color.red : Color.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        (isDanger ? Color.red.opacity(0.12) : Color(.tertiarySystemFill)),
+                        in: Capsule()
+                    )
+                    .lineLimit(1)
+                    .fixedSize()
+            } else if let fileURL {
                 Menu {
                     ShareLink(item: fileURL) {
                         Label(t("share"), systemImage: "square.and.arrow.up")

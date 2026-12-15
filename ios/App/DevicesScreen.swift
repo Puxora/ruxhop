@@ -24,30 +24,10 @@ struct DevicesScreen: View {
     var body: some View {
         NavigationStack {
             List {
-                // Local device identity & connection summary card
+                // Local device identity card
                 Section {
                     if let name = state.me {
                         LocalDeviceRow(name: name, deviceID: state.id).id(state.id)
-                    }
-                    HStack(spacing: 8) {
-                        Image(systemName: "lock.shield")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(t("e2eStatus"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        if !state.devices.isEmpty {
-                            Text(
-                                onlineDevices.isEmpty
-                                    ? String(format: t("deviceCountOnly"), state.devices.count)
-                                    : String(format: t("onlineRatio"), onlineDevices.count, state.devices.count)
-                            )
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(onlineDevices.isEmpty ? Color.secondary : Color.green)
-                            .lineLimit(1)
-                        }
                     }
                     if state.center?.disconnected == true {
                         Label(t("centerOffline"), systemImage: "icloud.slash")
@@ -121,17 +101,28 @@ struct DevicesScreen: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                        } footer: {
-                            Text(t("sub"))
-                        }
-                    } else {
-                        Section {} footer: {
-                            Text(t("sub"))
                         }
                     }
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollIndicators(.hidden)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    Divider()
+                    HStack(spacing: 5) {
+                        Image(systemName: "lock")
+                            .font(.caption2)
+                        Text(String(format: t("e2eFooter"), t(state.internet ? "lanAndWan" : "lanOnly")))
+                            .font(.caption)
+                    }
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+                .background(Color(.systemGroupedBackground))
+            }
             .navigationTitle(t("home"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

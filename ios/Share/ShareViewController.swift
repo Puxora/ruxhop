@@ -295,5 +295,6 @@ private struct ShareList: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollIndicators(.hidden)
     }
 }

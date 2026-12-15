@@ -88,6 +88,7 @@ struct SettingsScreen: View {
                     }
                 }
             }
+            .scrollIndicators(.hidden)
             .navigationTitle(t("tabSettings"))
             .navigationBarTitleDisplayMode(.inline)
             .confirmationDialog(t("clearConfirm"), isPresented: $confirmClear, titleVisibility: .visible) {
@@ -184,6 +185,7 @@ struct DeviceDetails: View {
                     }
                 }
             }
+            .scrollIndicators(.hidden)
             .navigationTitle(liveDevice.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -105,6 +105,7 @@ struct ClipboardScreen: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollIndicators(.hidden)
             .navigationTitle(t("tabClipboard"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
