@@ -2,6 +2,7 @@
 mod identity;
 mod send;
 mod system;
+mod update;
 
 use anyhow::{Context, Result, ensure};
 use directories::{ProjectDirs, UserDirs};
@@ -209,6 +210,11 @@ impl Host {
         pending.updated_at = Some(Instant::now());
         !pending.paths.is_empty()
     }
+    fn auto_update_enabled(&self) -> bool {
+        fs::read_to_string(self.dir.join("auto_update"))
+            .map(|s| s.trim() != "off")
+            .unwrap_or(true)
+    }
     fn decorate(&self, view: Value) -> Value {
         let mut v = self.queue.attach(view);
         if let Some(name) = &self.hostname {
@@ -217,6 +223,9 @@ impl Host {
         v["autostart"] = json!(system::autostart_enabled());
         v["contextMenu"] = json!(system::context_menu_enabled());
         v["canContextMenu"] = json!(system::can_context_menu());
+        v["version"] = json!(update::CURRENT_VERSION);
+        v["autoUpdate"] = json!(self.auto_update_enabled());
+        v["repoUrl"] = json!(update::REPO_URL);
         v
     }
     async fn perform(&self, a: Value) -> Result<Value> {
@@ -277,6 +286,19 @@ impl Host {
             "contextMenu" => {
                 let label = a["label"].as_str().unwrap_or("Send with Relayleaf");
                 system::set_context_menu(a["value"] == true, label)?;
+            }
+            "autoUpdate" => {
+                fs::write(
+                    self.dir.join("auto_update"),
+                    if a["value"] == true { "on" } else { "off" },
+                )?;
+            }
+            "openUrl" => {
+                let url = a["url"].as_str().context("invalid")?;
+                update::open_allowed_url(url)?;
+            }
+            "checkUpdate" => {
+                return update::check_latest().await;
             }
             "inbox" => {
                 let program = if cfg!(windows) {

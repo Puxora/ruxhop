@@ -27,6 +27,16 @@ body,
   background: var(--bg);
 }
 
+html.desktop-window,
+html.desktop-window body,
+html.desktop-window #app {
+  background: transparent;
+}
+
+html.desktop-window #app {
+  padding: var(--window-gutter);
+}
+
 .shell {
   display: flex;
   flex-direction: column;
@@ -41,7 +51,9 @@ body,
 .desktop-shell {
   width: 100%;
   height: 100%;
+  border-radius: var(--window-radius);
   border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-window);
 }
 
 .web-shell {

@@ -52,14 +52,18 @@ const {
   droppedApprox,
   dropSource,
   dragging,
+  updateState,
+  updateInfo,
   notify,
   act,
   send,
   discard,
+  openExternal,
+  checkUpdate,
 } = useDesktop()
 
 const { t, locale, te } = useI18n()
-const { setSubpage } = useChrome()
+const { setSubpage, setHasUpdate } = useChrome()
 
 const login = ref(false)
 const page = ref<'home' | 'history'>('home')
@@ -214,6 +218,11 @@ watchEffect(() => {
 
 onBeforeUnmount(() => {
   setSubpage(null)
+  setHasUpdate(false)
+})
+
+watchEffect(() => {
+  setHasUpdate(Boolean(updateInfo.value?.available))
 })
 
 const DEFAULT_DEVICE_NAMES = new Set(['我的电脑', 'my computer'])
@@ -299,6 +308,24 @@ const toggleAutoAll = () => act('autoAll', { value: !(v.value?.autoAll ?? true) 
 const toggleAutostart = () => act('autostart', { value: !v.value?.autostart })
 const toggleContextMenu = () =>
   act('contextMenu', { value: !v.value?.contextMenu, label: t('contextMenuLabel') })
+const toggleAutoUpdate = () => act('autoUpdate', { value: !(v.value?.autoUpdate ?? true) })
+
+async function handleCheckUpdate() {
+  const info = await checkUpdate(false)
+  if (info?.available) {
+    panel.value = 'update'
+  }
+}
+
+function openRepo() {
+  void openExternal(v.value?.repoUrl || 'https://github.com/pulab-dev/relayleaf')
+}
+
+function openUpdateDownload() {
+  const targetUrl = updateInfo.value?.downloadUrl || updateInfo.value?.url || v.value?.repoUrl
+  if (targetUrl) void openExternal(targetUrl)
+  close()
+}
 
 function deviceIcon(kind: string) {
   if (kind === 'phone') return Smartphone
@@ -465,6 +492,7 @@ const modalTitle = computed(() => {
   if (panel.value === 'clear') return t('clear')
   if (panel.value === 'revoke') return t('remove')
   if (panel.value === 'edit') return t('manage')
+  if (panel.value === 'update') return t('updateAvailableTitle')
   return ''
 })
 
@@ -659,6 +687,10 @@ watch(
       :autostart="v.autostart"
       :context-menu="v.contextMenu"
       :can-context-menu="v.canContextMenu"
+      :auto-update="v.autoUpdate ?? true"
+      :version="v.version"
+      :update-state="updateState"
+      :update-info="updateInfo"
       :inbox="v.inbox"
       :busy="sending"
       :issue="issue"
@@ -674,6 +706,10 @@ watch(
       @toggle-auto-all="toggleAutoAll"
       @toggle-autostart="toggleAutostart"
       @toggle-context-menu="toggleContextMenu"
+      @toggle-auto-update="toggleAutoUpdate"
+      @check-update="handleCheckUpdate"
+      @open-update="panel = 'update'"
+      @open-repo="openRepo"
       @open-inbox="act('inbox')"
     />
   </section>
@@ -1088,6 +1124,19 @@ watch(
       </p>
     </template>
 
+    <template v-else-if="panel === 'update' && updateInfo">
+      <div class="stack">
+        <div class="update-version-row">
+          <span class="pill">v{{ updateInfo.current }}</span>
+          <ChevronRight class="update-arrow" />
+          <span class="pill is-active">v{{ updateInfo.latest }}</span>
+        </div>
+        <div class="update-notes">
+          {{ updateInfo.notes || t('noReleaseNotes') }}
+        </div>
+      </div>
+    </template>
+
     <template v-else-if="selected && panel === 'edit'">
       <div class="stack">
         <DeviceIdChip :id="selected.id" @copied="notify(t('copied'))" />
@@ -1118,6 +1167,7 @@ watch(
         (panel === 'invite' && v?.invite) ||
         panel === 'clear' ||
         panel === 'revoke' ||
+        (panel === 'update' && updateInfo) ||
         (selected && panel === 'edit')
       "
       #footer
@@ -1173,6 +1223,15 @@ watch(
         </button>
       </div>
 
+      <template v-else-if="panel === 'update' && updateInfo">
+        <button type="button" class="btn btn-primary btn-block" @click="openUpdateDownload">
+          {{ t(updateInfo.downloadUrl ? 'downloadUpdate' : 'viewReleasePage') }}
+        </button>
+        <button type="button" class="btn btn-ghost btn-block" @click="close">
+          {{ t('remindLater') }}
+        </button>
+      </template>
+
       <template v-else-if="selected && panel === 'edit'">
         <button
           v-if="selected.kind !== 'web' || (v?.center && !selected.guest)"
@@ -1222,5 +1281,31 @@ watch(
   color: var(--ink-secondary);
   line-height: 1.55;
   text-align: center;
+}
+
+.update-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.update-arrow {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.update-notes {
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
 }
 </style>

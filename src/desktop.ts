@@ -50,6 +50,9 @@ export interface View {
   autostart?: boolean
   contextMenu?: boolean
   canContextMenu?: boolean
+  version?: string
+  autoUpdate?: boolean
+  repoUrl?: string
   devices: Device[]
   inbox: string
   invite?: { ticket: string; code: string; until: number }
@@ -66,6 +69,18 @@ export interface DropInfo {
   approx?: boolean
 }
 
+export interface UpdateInfo {
+  current: string
+  latest: string
+  available: boolean
+  url: string
+  downloadUrl?: string
+  notes?: string
+  publishedAt?: string
+}
+
+export type UpdateState = 'idle' | 'checking' | 'latest' | 'available' | 'error'
+
 export function useDesktop() {
   const { t, locale, te } = useI18n()
   const view = ref<View>()
@@ -76,6 +91,8 @@ export function useDesktop() {
   const droppedApprox = ref(false)
   const dropSource = ref<'drop' | 'context'>('drop')
   const dragging = ref(false)
+  const updateState = ref<UpdateState>('idle')
+  const updateInfo = ref<UpdateInfo>()
   const pending = computed(() => view.value?.requests[0])
   const host = computed(
     () => !!view.value && (!!view.value.center || view.value.id === view.value.owner),
@@ -84,6 +101,7 @@ export function useDesktop() {
 
   let timer = 0
   let notice = 0
+  let updateTimer = 0
   let offReady: UnlistenFn | undefined
   let offHover: UnlistenFn | undefined
   let stamp = 0
@@ -145,6 +163,34 @@ export function useDesktop() {
     await act('discard')
   }
 
+  async function openExternal(url: string) {
+    try {
+      await invoke('device', { args: { op: 'openUrl', url } })
+    } catch (e) {
+      notify(t(te('error.' + e) ? 'error.' + e : 'error.failed'))
+    }
+  }
+
+  async function checkUpdate(silent = false): Promise<UpdateInfo | undefined> {
+    if (updateState.value === 'checking') return updateInfo.value
+    updateState.value = 'checking'
+    try {
+      const info = await invoke<UpdateInfo>('device', { args: { op: 'checkUpdate' } })
+      updateInfo.value = info
+      updateState.value = info.available ? 'available' : 'latest'
+      if (!silent && !info.available) {
+        notify(t('upToDate'))
+      }
+      return info
+    } catch (e) {
+      updateState.value = silent ? 'idle' : 'error'
+      if (!silent) {
+        notify(t(te('error.' + e) ? 'error.' + e : 'error.updateCheckFailed'))
+      }
+      return undefined
+    }
+  }
+
   const labels = () =>
     act('labels', {
       show: t('tray.show'),
@@ -171,6 +217,11 @@ export function useDesktop() {
     await act('view')
     void labels()
     void pullDropInfo('context')
+    if (view.value?.autoUpdate !== false) {
+      updateTimer = window.setTimeout(() => {
+        void checkUpdate(true)
+      }, 2400)
+    }
     const tick = () => {
       clock.value = Date.now() / 1000
       void act('view')
@@ -191,6 +242,7 @@ export function useDesktop() {
   onBeforeUnmount(() => {
     clearTimeout(timer)
     clearTimeout(notice)
+    clearTimeout(updateTimer)
     offReady?.()
     offHover?.()
   })
@@ -207,9 +259,13 @@ export function useDesktop() {
     droppedApprox,
     dropSource,
     dragging,
+    updateState,
+    updateInfo,
     notify,
     act,
     send,
     discard,
+    openExternal,
+    checkUpdate,
   }
 }

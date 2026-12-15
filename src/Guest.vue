@@ -299,6 +299,10 @@ const fmt = (secs: number) =>
     minute: '2-digit',
   })
 
+function openRepo() {
+  window.open('https://github.com/pulab-dev/relayleaf', '_blank', 'noopener,noreferrer')
+}
+
 function closeSettings() {
   emit('update:settingsOpen', false)
 }
@@ -771,6 +775,7 @@ onUnmounted(() => {
       :rename="rename"
       :logout="logout"
       @toggle-auto-all="toggleAutoReceive"
+      @open-repo="openRepo"
     />
   </section>
 

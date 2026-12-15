@@ -148,7 +148,8 @@
     "rate": "Too many attempts. Try again later.",
     "wrongServer": "Open the device center shown in this code",
     "downloadsFull": "Save and close received files first",
-    "missing": "File was moved or deleted"
+    "missing": "File was moved or deleted",
+    "updateCheckFailed": "Could not reach the update server. Please try again later."
   },
   "signIn": "Sign in to device center",
   "passwordLogin": "Use password",
@@ -246,5 +247,21 @@
   "autostartInfo": "Start silently in the system tray at login",
   "contextMenu": "Explorer context menu",
   "contextMenuInfo": "Add \"Send with Relayleaf\" to file and folder context menus (under \"Show more options\" on Windows 11)",
-  "contextMenuLabel": "Send with Relayleaf"
+  "contextMenuLabel": "Send with Relayleaf",
+  "aboutSection": "About",
+  "versionLabel": "Version",
+  "checkUpdate": "Check for updates",
+  "checkingUpdate": "Checking…",
+  "upToDate": "Up to date",
+  "updateAvailable": "v{v} available",
+  "updateAvailableTitle": "Update available",
+  "viewUpdate": "View update",
+  "downloadUpdate": "Download update",
+  "viewReleasePage": "View release",
+  "remindLater": "Later",
+  "autoUpdate": "Check for updates at startup",
+  "autoUpdateInfo": "Silently check GitHub Releases on launch without interrupting popups",
+  "githubRepo": "GitHub repository",
+  "openGithub": "Open source repository",
+  "noReleaseNotes": "This release includes improvements and fixes. Visit the release page for details."
 }

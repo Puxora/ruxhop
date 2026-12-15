@@ -32,6 +32,7 @@ function handleBack() {
     <TitleBar
       :settings-open="settingsOpen"
       :subpage="chrome.subpage.value"
+      :has-update="chrome.hasUpdate.value"
       @back="handleBack"
       @toggle-settings="settingsOpen = !settingsOpen"
     />

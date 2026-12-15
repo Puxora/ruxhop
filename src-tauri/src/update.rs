@@ -1,0 +1,177 @@
+use anyhow::{Context, Result, bail, ensure};
+use reqwest::{Client, redirect::Policy};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+pub const REPO_URL: &str = "https://github.com/pulab-dev/relayleaf";
+pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const API_LATEST_RELEASE: &str =
+    "https://api.github.com/repos/pulab-dev/relayleaf/releases/latest";
+
+pub fn is_allowed_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"')
+    {
+        return false;
+    }
+    trimmed == REPO_URL
+        || trimmed.starts_with(&format!("{REPO_URL}/"))
+        || trimmed.starts_with("https://objects.githubusercontent.com/")
+        || trimmed.starts_with("https://release-assets.githubusercontent.com/")
+}
+
+pub fn open_allowed_url(raw: &str) -> Result<()> {
+    ensure!(is_allowed_url(raw), "invalid");
+    let url = raw.trim();
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe").arg(url).spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(url).spawn()?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(url).spawn()?;
+    }
+    Ok(())
+}
+
+pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+    let stripped = raw.trim().trim_start_matches(['v', 'V']);
+    let core = stripped.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+pub fn is_newer(latest: &str, current: &str) -> bool {
+    match (parse_semver(latest), parse_semver(current)) {
+        (Some(a), Some(b)) => a > b,
+        _ => false,
+    }
+}
+
+fn pick_asset_url(assets: &[Value]) -> Option<String> {
+    let preferred: &[&str] = if cfg!(windows) {
+        &[".exe", ".msi", ".zip"]
+    } else if cfg!(target_os = "macos") {
+        &[".dmg", ".app.tar.gz", ".zip"]
+    } else {
+        &[".AppImage", ".deb", ".rpm", ".tar.gz"]
+    };
+
+    for ext in preferred {
+        for asset in assets {
+            let name = asset["name"].as_str().unwrap_or_default();
+            let url = asset["browser_download_url"].as_str().unwrap_or_default();
+            if name.to_ascii_lowercase().ends_with(&ext.to_ascii_lowercase())
+                && is_allowed_url(url)
+            {
+                return Some(url.to_owned());
+            }
+        }
+    }
+    None
+}
+
+pub async fn check_latest() -> Result<Value> {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
+    let client = Client::builder()
+        .redirect(Policy::limited(5))
+        .timeout(Duration::from_secs(10))
+        .user_agent(format!("Relayleaf/{CURRENT_VERSION}"))
+        .build()
+        .context("updateCheckFailed")?;
+
+    let response = client
+        .get(API_LATEST_RELEASE)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|_| anyhow::anyhow!("updateCheckFailed"))?;
+
+    let status = response.status().as_u16();
+    if status == 404 {
+        return Ok(json!({
+            "current": CURRENT_VERSION,
+            "latest": CURRENT_VERSION,
+            "available": false,
+            "url": REPO_URL,
+        }));
+    }
+    if status != 200 {
+        bail!("updateCheckFailed");
+    }
+
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|_| anyhow::anyhow!("updateCheckFailed"))?;
+    ensure!(bytes.len() <= 512 * 1024, "updateCheckFailed");
+
+    let data: Value =
+        serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("updateCheckFailed"))?;
+    let tag = data["tag_name"].as_str().unwrap_or(CURRENT_VERSION).trim();
+    let latest = tag.trim_start_matches(['v', 'V']);
+    let available = is_newer(latest, CURRENT_VERSION);
+    let html_url = data["html_url"]
+        .as_str()
+        .filter(|u| is_allowed_url(u))
+        .unwrap_or(REPO_URL);
+    let download_url = data["assets"]
+        .as_array()
+        .and_then(|arr| pick_asset_url(arr));
+    let notes = data["body"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(2000)
+        .collect::<String>();
+    let published_at = data["published_at"].as_str().unwrap_or_default();
+
+    Ok(json!({
+        "current": CURRENT_VERSION,
+        "latest": latest,
+        "available": available,
+        "url": html_url,
+        "downloadUrl": download_url,
+        "notes": notes,
+        "publishedAt": published_at,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_comparison_works() {
+        assert!(is_newer("v0.2.1", "0.2.0"));
+        assert!(is_newer("1.0.0", "0.9.9"));
+        assert!(!is_newer("v0.2.0", "0.2.0"));
+        assert!(!is_newer("0.1.9", "0.2.0"));
+        assert!(is_newer("v0.3.0-beta.1", "0.2.9"));
+    }
+
+    #[test]
+    fn url_allowlist_blocks_untrusted_targets() {
+        assert!(is_allowed_url("https://github.com/pulab-dev/relayleaf"));
+        assert!(is_allowed_url(
+            "https://github.com/pulab-dev/relayleaf/releases/tag/v0.2.1"
+        ));
+        assert!(!is_allowed_url("https://evil.example.com/relayleaf"));
+        assert!(!is_allowed_url("file:///C:/Windows/System32/calc.exe"));
+        assert!(!is_allowed_url(
+            "https://github.com/pulab-dev/relayleaf \"& calc"
+        ));
+    }
+}

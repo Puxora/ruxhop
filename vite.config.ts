@@ -1,6 +1,11 @@
 import { defineConfig, normalizePath, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as {
+  version: string
+}
 
 // Scope the browser adapter to wasm-bindgen's two network constructors.
 // Regenerating the bindings leaves this hook intact. Never patch window globals.
@@ -27,6 +32,9 @@ function irohBrowserTransport(): Plugin {
 
 export default defineConfig({
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   plugins: [irohBrowserTransport(), vue()],
   clearScreen: false,
   server: { watch: { ignored: ['**/target/**', '**/src-tauri/**', '**/crates/**'] } },

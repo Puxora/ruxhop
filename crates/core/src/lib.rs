@@ -179,7 +179,7 @@ impl Engine {
             "name" | "owner" | "busy" | "expired" | "bound" | "invalid" | "no_group"
             | "unknown" | "invite" | "filename" | "file" | "denied" | "offline" | "save"
             | "cancelled" | "limit" | "address" | "removed" | "centerOffline" | "credentials"
-            | "rate" | "conflict" | "clock" | "missing" => code,
+            | "rate" | "conflict" | "clock" | "missing" | "updateCheckFailed" => code,
             _ => "failed".into(),
         }
     }

@@ -148,7 +148,8 @@
     "rate": "登录过于频繁，请稍后再试",
     "wrongServer": "请在授权码对应的设备中心登录",
     "downloadsFull": "请先保存并关闭已接收的文件",
-    "missing": "文件已移动或删除"
+    "missing": "文件已移动或删除",
+    "updateCheckFailed": "暂时无法连接更新服务，请稍后重试"
   },
   "signIn": "登录设备中心",
   "passwordLogin": "使用账号密码",
@@ -246,5 +247,21 @@
   "autostartInfo": "登录系统后在托盘静默运行，随时收发文件",
   "contextMenu": "右键菜单快捷发送",
   "contextMenuInfo": "在文件或文件夹右键菜单中添加「使用 Relayleaf 发送」（Windows 11 位于「显示更多选项」内）",
-  "contextMenuLabel": "使用 Relayleaf 发送"
+  "contextMenuLabel": "使用 Relayleaf 发送",
+  "aboutSection": "关于",
+  "versionLabel": "版本",
+  "checkUpdate": "检查更新",
+  "checkingUpdate": "检查中…",
+  "upToDate": "已是最新",
+  "updateAvailable": "新版本 v{v}",
+  "updateAvailableTitle": "发现新版本",
+  "viewUpdate": "查看更新",
+  "downloadUpdate": "前往下载",
+  "viewReleasePage": "查看发布页",
+  "remindLater": "稍后提醒",
+  "autoUpdate": "启动时自动检查更新",
+  "autoUpdateInfo": "启动后静默检查 GitHub Releases 新版本，不会弹窗打扰",
+  "githubRepo": "GitHub 仓库",
+  "openGithub": "访问源码仓库",
+  "noReleaseNotes": "此版本包含功能优化与问题修复，请前往发布页查看详情。"
 }

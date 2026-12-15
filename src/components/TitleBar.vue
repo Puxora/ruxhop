@@ -10,6 +10,7 @@ import type { SubpageChrome } from '../chrome'
 const props = defineProps<{
   settingsOpen?: boolean
   subpage?: SubpageChrome | null
+  hasUpdate?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -90,6 +91,7 @@ async function closeWindow() {
           @click="emit('toggleSettings')"
         >
           <Settings2 />
+          <span v-if="hasUpdate && !settingsOpen" class="settings-update-dot" aria-hidden="true" />
         </button>
       </AppTooltip>
 
@@ -129,5 +131,20 @@ async function closeWindow() {
 
 .win-controls :deep(.tooltip-trigger) {
   height: 100%;
+}
+
+.titlebar-settings {
+  position: relative;
+}
+
+.settings-update-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 1.5px var(--titlebar-bg);
 }
 </style>
