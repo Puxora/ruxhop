@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronRight, FolderOpen, Globe2, Languages, Monitor, Palette } from 'lucide-vue-next'
+import {
+  ChevronRight,
+  Download,
+  FolderOpen,
+  Globe2,
+  Languages,
+  Monitor,
+  Palette,
+} from 'lucide-vue-next'
 import AccountPanel from '../AccountPanel.vue'
 import SmoothSwitch, { type SwitchOption } from './SmoothSwitch.vue'
 import type { Center, Grant } from '../account'
@@ -13,6 +21,7 @@ defineProps<{
   id?: string
   host?: boolean
   internet?: boolean
+  autoAll?: boolean
   inbox?: string
   busy?: boolean
   desktop?: boolean
@@ -24,6 +33,7 @@ defineProps<{
 defineEmits<{
   login: []
   toggleNetwork: []
+  toggleAutoAll: []
   openInbox: []
 }>()
 
@@ -94,6 +104,21 @@ function onLocaleChange(value: string) {
     </div>
 
     <div class="group-card">
+      <button
+        v-if="autoAll !== undefined"
+        type="button"
+        class="group-row"
+        role="switch"
+        :aria-checked="autoAll"
+        @click="$emit('toggleAutoAll')"
+      >
+        <Download class="settings-icon" />
+        <div class="info">
+          <span class="info-title">{{ t('autoReceiveAll') }}</span>
+        </div>
+        <span class="toggle-track" :class="{ 'is-on': autoAll }" />
+      </button>
+
       <button
         v-if="desktop && internet !== undefined"
         type="button"

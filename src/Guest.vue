@@ -4,12 +4,12 @@ import { useI18n } from 'vue-i18n'
 import {
   Globe2,
   QrCode,
-  FileUp,
   LockKeyhole,
   X,
   Ellipsis,
-  Send,
   Monitor,
+  Laptop,
+  Smartphone,
   ArrowLeft,
   RefreshCw,
   History,
@@ -20,10 +20,10 @@ import Artwork from './Artwork.vue'
 import Scanner from './Scanner.vue'
 import AccountPanel from './AccountPanel.vue'
 import CenterLogin from './CenterLogin.vue'
-import BatchPanel from './BatchPanel.vue'
 import ModalSheet from './components/ModalSheet.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
 import TransferCard from './components/TransferCard.vue'
+import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
 import { useDirectory, type Member } from './web/directory'
 import type { Credentials } from './account'
@@ -54,14 +54,26 @@ interface IncomingOffer {
   name: string
   size: number
   key: string
+  peerId: string
   sender: string
 }
 
 interface ActiveReceive {
+  peerId: string
+  peerName: string
   name: string
   size: number
   done: number
   phase: string
+}
+
+interface StageOutcome {
+  mode: Exclude<StageMode, 'idle' | 'active'>
+  fileName?: string
+  totalBytes?: number
+  errorCode?: string
+  downloadUrl?: string
+  canRetry?: boolean
 }
 
 const props = defineProps<{ settingsOpen?: boolean }>()
@@ -69,6 +81,7 @@ const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
 
 const { t, locale, te } = useI18n()
 const opfsReady = supportsOpfs()
+const autoReceive = ref(localStorage.getItem('autoReceive') !== 'false')
 const invitation = ref('')
 const name = ref(getBrowserDeviceName())
 
@@ -93,7 +106,21 @@ const target = ref('')
 const grantText = ref('')
 const page = ref<'home' | 'history'>('home')
 
+// Immersive Transfer Stage state
+const stageOpen = ref(false)
+const stagePeerId = ref('')
+const stagePeerName = ref('')
+const stagePeerKind = ref('desktop')
+const stageDirection = ref<'send' | 'receive'>('send')
+const stageOutcome = ref<StageOutcome>()
+const webDragOver = ref(false)
+
 let recordSeq = 0
+
+function toggleAutoReceive() {
+  autoReceive.value = !autoReceive.value
+  localStorage.setItem('autoReceive', String(autoReceive.value))
+}
 
 function pushRecord(entry: Omit<SessionRecord, 'id' | 'time'>) {
   records.value.unshift({
@@ -120,13 +147,6 @@ function recordBatchItem(item: BatchRecord) {
 const { batch, send, stop, clear, progress, total, phase: sendPhase, touchProgress } =
   useBatch(recordBatchItem)
 const busy = computed(() => !!batch.value?.running)
-const recvPercent = computed(() => {
-  if (!receiving.value) return 0
-  return Math.min(
-    100,
-    Math.max(0, Math.round((receiving.value.done / (receiving.value.size || 1)) * 100)),
-  )
-})
 const receivedDownloads = computed(() => records.value.filter((r) => Boolean(r.url)))
 
 const {
@@ -146,6 +166,11 @@ const {
 
 const connected = computed(() => Boolean((directory.value && me.value) || guest.value))
 
+const sortedPeers = computed(() => {
+  const list = [...peers.value]
+  return list.sort((a, b) => Number(b.online) - Number(a.online))
+})
+
 const tabItems = computed<TabItem[]>(() => [
   { key: 'home', label: t('home'), icon: Monitor },
   {
@@ -159,6 +184,48 @@ const tabItems = computed<TabItem[]>(() => [
 const footerHintKey = computed(() => {
   if (directory.value) return opfsReady ? 'accountLimit' : 'accountLimitFallback'
   return opfsReady ? 'webLimit' : 'webLimitFallback'
+})
+
+const activeSendItem = computed(() => batch.value?.items.find((i) => i.status === 'sending'))
+const stageBatchMeta = computed(() => {
+  const b = batch.value
+  if (!b || stageDirection.value !== 'send') return { index: 1, count: 1 }
+  const done = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
+  return {
+    index: Math.min(done + 1, b.items.length),
+    count: b.items.length,
+  }
+})
+
+const stageMode = computed<StageMode>(() => {
+  if (stageDirection.value === 'receive' && receiving.value) return 'active'
+  if (stageDirection.value === 'send' && busy.value && batch.value?.peer === stagePeerId.value) {
+    return 'active'
+  }
+  if (stageOutcome.value) return stageOutcome.value.mode
+  return 'idle'
+})
+
+// Background mini-pill when user minimized an active transfer
+const miniTransfer = computed(() => {
+  if (stageOpen.value) return undefined
+  if (receiving.value) {
+    return {
+      incoming: true,
+      name: receiving.value.name,
+      status: receiving.value.phase,
+      pct: Math.min(100, Math.round((receiving.value.done / (receiving.value.size || 1)) * 100)),
+    }
+  }
+  if (busy.value) {
+    return {
+      incoming: false,
+      name: activeSendItem.value?.name || t('status.packing'),
+      status: sendPhase.value,
+      pct: Math.min(100, Math.round((progress.value / (total.value || 1)) * 100)),
+    }
+  }
+  return undefined
 })
 
 function switchPage(key: string) {
@@ -179,11 +246,90 @@ function closeSettings() {
   emit('update:settingsOpen', false)
 }
 
+function peerIcon(kind: string) {
+  if (kind === 'phone') return Smartphone
+  if (kind === 'web') return Globe2
+  if (kind === 'laptop') return Laptop
+  return Monitor
+}
+
+function openStageForPeer(id: string, peerName: string, kind: string) {
+  closeSettings()
+  stagePeerId.value = id
+  stagePeerName.value = peerName
+  stagePeerKind.value = kind
+  stageDirection.value = receiving.value?.peerId === id ? 'receive' : 'send'
+  stageOutcome.value = undefined
+  stageOpen.value = true
+}
+
+function openMiniStage() {
+  if (receiving.value) {
+    const matched = peers.value.find((p) => p.id === receiving.value!.peerId)
+    stagePeerId.value = receiving.value.peerId
+    stagePeerName.value = receiving.value.peerName || matched?.name || owner.value
+    stagePeerKind.value = matched?.kind || 'desktop'
+    stageDirection.value = 'receive'
+    stageOutcome.value = undefined
+    stageOpen.value = true
+  } else if (busy.value && batch.value) {
+    const matched = peers.value.find((p) => p.id === batch.value!.peer)
+    stagePeerId.value = batch.value.peer
+    stagePeerName.value = matched?.name || owner.value
+    stagePeerKind.value = matched?.kind || 'desktop'
+    stageDirection.value = 'send'
+    stageOutcome.value = undefined
+    stageOpen.value = true
+  }
+}
+
+function leaveStage() {
+  stageOpen.value = false
+  stageOutcome.value = undefined
+  if (batch.value && !batch.value.running) {
+    clear()
+  }
+}
+
+function resetStage() {
+  stageOutcome.value = undefined
+  stageDirection.value = 'send'
+  if (batch.value && !batch.value.running) {
+    clear()
+  }
+}
+
+function triggerFilePick() {
+  if (busy.value || expired.value) return
+  target.value = stagePeerId.value
+  input.value?.click()
+}
+
+function handleStageDrop(event: DragEvent) {
+  webDragOver.value = false
+  if (busy.value || expired.value) return
+  const files = Array.from(event.dataTransfer?.files || [])
+  const ep = guest.value || endpoint.value
+  if (!ep || !files.length) return
+  stageOutcome.value = undefined
+  stageDirection.value = 'send'
+  void runSend(ep, stagePeerId.value, files)
+}
+
+function stageCancel() {
+  if (stageDirection.value === 'receive' && receiving.value) {
+    cancelReceive()
+  } else if (busy.value) {
+    stop()
+  }
+}
+
 watch(
   () => directory.value?.account,
   () => {
     panel.value = ''
     page.value = 'home'
+    stageOpen.value = false
     closeSettings()
   },
 )
@@ -225,16 +371,12 @@ function clearRecords() {
 function reset() {
   void answer(false)
   receiving.value = undefined
+  stageOpen.value = false
+  stageOutcome.value = undefined
   panel.value = ''
   clear()
   clearRecords()
   page.value = 'home'
-}
-
-function choose(id: string) {
-  if (busy.value || expired.value) return
-  target.value = id
-  input.value?.click()
 }
 
 function scanned(value: string) {
@@ -262,6 +404,42 @@ async function edit(forget: boolean) {
   }
 }
 
+async function acceptIntoSink(incoming: IncomingOffer): Promise<ReceiveSink | false> {
+  const matched = peers.value.find((p) => p.id === incoming.peerId)
+  try {
+    const sink = await openReceiveSink(incoming.key, incoming.size, (completed) => {
+      pushRecord({
+        name: incoming.name,
+        size: incoming.size,
+        status: 'done',
+        incoming: true,
+        url: completed.url,
+        cleanup: completed.cleanup,
+      })
+      if (stageOpen.value && stageDirection.value === 'receive') {
+        stageOutcome.value = {
+          mode: 'done',
+          fileName: incoming.name,
+          totalBytes: incoming.size,
+          downloadUrl: completed.url,
+        }
+      }
+    })
+    // Enter immersive receive stage automatically
+    closeSettings()
+    stagePeerId.value = incoming.peerId
+    stagePeerName.value = incoming.sender || matched?.name || owner.value
+    stagePeerKind.value = matched?.kind || 'desktop'
+    stageDirection.value = 'receive'
+    stageOutcome.value = undefined
+    stageOpen.value = true
+    return sink
+  } catch (e) {
+    error(e)
+    return false
+  }
+}
+
 async function answer(yes: boolean) {
   const resolver = resolveOffer
   const current = offer.value
@@ -272,22 +450,7 @@ async function answer(yes: boolean) {
     resolver(false)
     return
   }
-  try {
-    const sink = await openReceiveSink(current.key, current.size, (completed) => {
-      pushRecord({
-        name: current.name,
-        size: current.size,
-        status: 'done',
-        incoming: true,
-        url: completed.url,
-        cleanup: completed.cleanup,
-      })
-    })
-    resolver(sink)
-  } catch (e) {
-    error(e)
-    resolver(false)
-  }
+  resolver(await acceptIntoSink(current))
 }
 
 function cancelReceive() {
@@ -328,12 +491,18 @@ function handle(raw: string) {
         error('limit')
         return false
       }
-      offer.value = {
+      const incoming: IncomingOffer = {
         name: e.file.name,
         size: e.file.size,
         key: e.key,
+        peerId: e.peer || '',
         sender: peers.value.find((m) => m.id === e.peer)?.name || owner.value,
       }
+      // Auto-receive seamlessly for trusted account devices (no popup!)
+      if (autoReceive.value && directory.value) {
+        return acceptIntoSink(incoming)
+      }
+      offer.value = incoming
       return new Promise<ReceiveSink | false>((resolve) => {
         resolveOffer = resolve
         window.setTimeout(() => {
@@ -343,6 +512,8 @@ function handle(raw: string) {
     }
     case 'recvProgress':
       receiving.value = {
+        peerId: stagePeerId.value,
+        peerName: stagePeerName.value || owner.value,
         name: e.name,
         size: e.size,
         done: e.done,
@@ -354,12 +525,20 @@ function handle(raw: string) {
       break
     case 'recvEnded':
       if (receiving.value) {
+        const status = e.status === 'cancelled' ? 'cancelled' : 'failed'
         pushRecord({
           name: receiving.value.name,
           size: receiving.value.size,
-          status: e.status === 'cancelled' ? 'cancelled' : 'failed',
+          status,
           incoming: true,
         })
+        if (stageOpen.value && stageDirection.value === 'receive') {
+          stageOutcome.value = {
+            mode: status,
+            fileName: receiving.value.name,
+            errorCode: status,
+          }
+        }
       }
       receiving.value = undefined
       break
@@ -368,8 +547,15 @@ function handle(raw: string) {
       break
     case 'failed':
       void answer(false)
+      if (receiving.value && stageOpen.value && stageDirection.value === 'receive') {
+        stageOutcome.value = {
+          mode: 'failed',
+          fileName: receiving.value.name,
+          errorCode: e.error || 'failed',
+        }
+      }
       receiving.value = undefined
-      error(e.error || 'failed')
+      if (!stageOpen.value) error(e.error || 'failed')
   }
 }
 
@@ -424,18 +610,56 @@ async function join() {
   }
 }
 
+async function runSend(ep: Guest, peerId: string, files?: File[]) {
+  message.value = ''
+  stageOutcome.value = undefined
+  try {
+    await send(ep, peerId, files)
+  } catch (e) {
+    error(e)
+    return
+  }
+  const b = batch.value
+  if (!b) return
+  const failed = b.items.find((i) => i.status === 'failed')
+  const cancelled = b.items.find((i) => i.status === 'cancelled' || i.status === 'denied')
+  const lastDone = [...b.items].reverse().find((i) => i.status === 'done')
+  if (failed) {
+    stageOutcome.value = {
+      mode: 'failed',
+      fileName: failed.name,
+      errorCode: failed.error || 'failed',
+      canRetry: true,
+    }
+  } else if (cancelled) {
+    stageOutcome.value = {
+      mode: 'cancelled',
+      fileName: cancelled.name,
+      errorCode: cancelled.status,
+      canRetry: cancelled.status !== 'denied',
+    }
+  } else if (lastDone) {
+    stageOutcome.value = {
+      mode: 'done',
+      fileName:
+        b.items.length > 1
+          ? t('batchResult', { ok: b.items.length, n: b.items.length })
+          : lastDone.name,
+    }
+  }
+}
+
 async function pick() {
   const files = Array.from(input.value?.files || [])
   if (input.value) input.value.value = ''
   const ep = guest.value || endpoint.value
   if (!ep || !files.length) return
-  message.value = ''
-  await send(ep, target.value, files).catch(error)
+  await runSend(ep, target.value, files)
 }
 
 async function retry() {
   const ep = guest.value || endpoint.value
-  if (ep && batch.value) await send(ep, batch.value.peer).catch(error)
+  if (ep && batch.value) await runSend(ep, batch.value.peer)
 }
 
 const modalTitle = computed(() => {
@@ -490,13 +714,50 @@ onUnmounted(() => {
       <DesktopSettings
         :center="directory"
         :me="me?.name"
+        :auto-all="autoReceive"
         :busy="busy"
         :issue="grant"
         :rename="rename"
         :logout="logout"
+        @toggle-auto-all="toggleAutoReceive"
       />
     </section>
   </template>
+
+  <!-- Immersive Single-Device Transfer Stage -->
+  <div
+    v-else-if="connected && stageOpen"
+    class="stage-drop-shell"
+    @dragover.prevent="webDragOver = true"
+    @dragleave.self="webDragOver = false"
+    @drop.prevent="handleStageDrop"
+  >
+    <TransferStage
+      :peer-name="stagePeerName || owner"
+      :peer-kind="stagePeerKind"
+      :mode="stageMode"
+      :incoming="stageDirection === 'receive'"
+      :phase="stageDirection === 'receive' ? receiving?.phase : sendPhase"
+      :file-name="
+        stageDirection === 'receive'
+          ? receiving?.name || stageOutcome?.fileName
+          : activeSendItem?.name || stageOutcome?.fileName
+      "
+      :done-bytes="stageDirection === 'receive' ? receiving?.done : progress"
+      :total-bytes="stageDirection === 'receive' ? receiving?.size || stageOutcome?.totalBytes : total"
+      :item-index="stageBatchMeta.index"
+      :item-count="stageBatchMeta.count"
+      :error-code="stageOutcome?.errorCode"
+      :download-url="stageOutcome?.downloadUrl"
+      :can-retry="stageOutcome?.canRetry"
+      :drag-active="webDragOver"
+      @back="leaveStage"
+      @pick-files="triggerFilePick"
+      @cancel="stageCancel"
+      @retry="retry"
+      @reset="resetStage"
+    />
+  </div>
 
   <template v-else-if="connected">
     <TabBar
@@ -508,16 +769,16 @@ onUnmounted(() => {
 
     <div v-if="page === 'home' && directory && me" class="page-toolbar">
       <span class="page-toolbar-title">
-        <template v-if="peers.length">{{ t('deviceCount', { n: peers.length }) }}</template>
+        <template v-if="sortedPeers.length">{{ t('deviceCount', { n: sortedPeers.length }) }}</template>
       </span>
       <div class="page-toolbar-actions">
         <button type="button" class="icon-btn" :title="t('refresh')" @click="sync">
           <RefreshCw />
         </button>
         <button
-          v-if="!directory.temporary && peers.length"
+          v-if="!directory.temporary && sortedPeers.length"
           type="button"
-          class="icon-btn is-primary"
+          class="icon-btn is-soft"
           :title="t('authorize')"
           @click="panel = 'grant'"
         >
@@ -553,7 +814,7 @@ onUnmounted(() => {
             <RefreshCw />
           </button>
 
-          <div v-if="!peers.length" class="empty-state">
+          <div v-if="!sortedPeers.length" class="empty-state">
             <Artwork />
             <h2>{{ t('empty') }}</h2>
             <button
@@ -567,20 +828,23 @@ onUnmounted(() => {
           </div>
 
           <div v-else class="card-grid">
-            <div v-for="d in peers" :key="d.id" class="device-card">
+            <div
+              v-for="d in sortedPeers"
+              :key="d.id"
+              class="device-card"
+              :class="{ 'is-offline': !d.online || directory.disconnected }"
+            >
               <button
                 type="button"
                 class="device-main"
-                :class="{ 'is-busy': busy || expired }"
-                :aria-disabled="busy || expired"
                 :title="t('sendTo', { name: d.name })"
-                @click="choose(d.id)"
+                @click="openStageForPeer(d.id, d.name, d.kind)"
               >
                 <span
                   class="device-avatar"
                   :class="{ 'is-online': d.online && !directory.disconnected }"
                 >
-                  <component :is="d.kind === 'web' ? Globe2 : Monitor" />
+                  <component :is="peerIcon(d.kind)" />
                 </span>
                 <span class="info">
                   <span class="info-title">{{ d.name }}</span>
@@ -588,13 +852,12 @@ onUnmounted(() => {
                     t(directory.disconnected ? 'unknownPresence' : d.online ? 'online' : 'offline')
                   }}</span>
                 </span>
-                <Send class="send-cue" />
               </button>
 
               <button
                 v-if="!directory.temporary"
                 type="button"
-                class="icon-btn"
+                class="icon-btn device-more"
                 :title="t('manage')"
                 @click="
                   () => {
@@ -612,15 +875,19 @@ onUnmounted(() => {
 
         <template v-else-if="guest">
           <div class="device-card">
-            <div class="device-main guest-peer">
+            <button
+              type="button"
+              class="device-main"
+              @click="openStageForPeer('', owner, 'desktop')"
+            >
               <span class="device-avatar is-online">
-                <Globe2 />
+                <Monitor />
               </span>
               <span class="info">
                 <span class="info-title">{{ owner }}</span>
                 <span class="info-sub">{{ t('until', { n: remaining }) }}</span>
               </span>
-            </div>
+            </button>
             <button
               type="button"
               class="icon-btn is-danger"
@@ -630,15 +897,6 @@ onUnmounted(() => {
               <X />
             </button>
           </div>
-
-          <button
-            type="button"
-            class="btn btn-primary btn-block"
-            :disabled="busy"
-            @click="choose('')"
-          >
-            <FileUp />{{ t('shareFile') }}
-          </button>
         </template>
 
         <template v-if="receivedDownloads.length">
@@ -705,46 +963,15 @@ onUnmounted(() => {
       </div>
     </section>
 
+    <div v-if="miniTransfer" class="mini-pill-dock">
+      <button type="button" class="mini-transfer-pill" @click="openMiniStage">
+        <span class="mini-dot" />
+        <span class="mini-name">{{ miniTransfer.name }}</span>
+        <span class="mini-pct">{{ t('status.' + miniTransfer.status) }} · {{ miniTransfer.pct }}%</span>
+      </button>
+    </div>
+
     <div class="bottom-dock">
-      <div v-if="receiving && page !== 'history'" class="activity-bar">
-        <div class="activity-head">
-          <button type="button" class="activity-main" @click="page = 'history'">
-            <div class="activity-title-row">
-              <b :title="receiving.name">{{ receiving.name }}</b>
-              <span class="pill is-active">
-                {{ t('status.' + receiving.phase) }} · {{ recvPercent }}%
-              </span>
-            </div>
-            <span class="info-sub">
-              {{ size(receiving.done) }} / {{ size(receiving.size) }}
-            </span>
-          </button>
-          <button
-            type="button"
-            class="icon-btn is-danger"
-            :title="t('cancel')"
-            @click="cancelReceive"
-          >
-            <X />
-          </button>
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill" :style="{ width: `${recvPercent}%` }" />
-        </div>
-      </div>
-
-      <BatchPanel
-        v-if="batch"
-        :batch="batch"
-        :fraction="progress / (total || 1)"
-        :phase="sendPhase"
-        :done-bytes="progress"
-        :total-bytes="total"
-        @retry="retry"
-        @clear="clear"
-        @stop="stop"
-      />
-
       <footer class="status-foot">
         <Globe2 />
         <span>{{ t(footerHintKey) }} · {{ t('buildVersion') }}</span>
@@ -944,19 +1171,15 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.stage-drop-shell {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .guest-heading {
   text-align: center;
-}
-
-.guest-peer {
-  cursor: default;
-}
-
-.activity-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
 }
 
 .modal-center {
@@ -976,7 +1199,7 @@ onUnmounted(() => {
 
 .id-chip {
   padding: 8px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   background: var(--surface-subtle);
   color: var(--muted);
   font-size: 12px;

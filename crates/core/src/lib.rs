@@ -129,6 +129,7 @@ impl Engine {
             "answer" => self.answer(id, args["yes"] == true)?,
             "revoke" => self.revoke(id)?,
             "preference" => self.preference(id, name, args["auto"] == true)?,
+            "autoAll" => self.set_auto_all(args["value"] == true)?,
             "refresh" => self.wake.notify_one(),
             "dismiss" => self.lock().error = None,
             "clear" => self.clear_history()?,

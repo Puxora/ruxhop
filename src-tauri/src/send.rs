@@ -237,6 +237,7 @@ async fn continue_on_error_retry_only_failures_and_stop() {
     q.run(a.clone(), &peer, None).await.unwrap();
     assert!(b.inbox().join("missing.txt").exists());
     assert!(!b.inbox().join("good (1).txt").exists());
+    b.set_auto_all(false).unwrap();
     b.preference(&a.id(), "A", false).unwrap();
     let sending = q.run(a.clone(), &peer, Some(vec![good.clone(), good]));
     let stop = async {

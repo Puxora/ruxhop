@@ -101,6 +101,7 @@ async fn encrypted_roundtrip_decline_resume_collision_and_restart() {
     let b = app(&dir.join("b"), bkey).await;
     a.create("Home", "desktop").unwrap();
     pair(&a, &b, "Phone").await;
+    b.set_auto_all(false).unwrap();
     let data: Vec<_> = (0..1_500_023).map(|n| (n % 233) as u8).collect();
     let src = dir.join("海边.jpg");
     fs::write(&src, &data).unwrap();

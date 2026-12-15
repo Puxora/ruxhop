@@ -21,7 +21,11 @@ pub fn token() -> String {
     hex::encode(rand::random::<[u8; 16]>())
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Disk {
     pub center: Option<crate::directory::Directory>,
@@ -29,9 +33,26 @@ pub struct Disk {
     pub group: Option<Group>,
     pub revoked: bool,
     pub auto: HashSet<String>,
+    #[serde(default = "default_true")]
+    pub auto_all: bool,
     pub alias: HashMap<String, String>,
     pub recent: Vec<Job>,
     pub last: HashMap<String, u64>,
+}
+impl Default for Disk {
+    fn default() -> Self {
+        Self {
+            center: None,
+            center_auto: HashSet::new(),
+            group: None,
+            revoked: false,
+            auto: HashSet::new(),
+            auto_all: true,
+            alias: HashMap::new(),
+            recent: Vec::new(),
+            last: HashMap::new(),
+        }
+    }
 }
 impl Disk {
     pub fn load(dir: &Path) -> Result<Self> {
@@ -161,7 +182,7 @@ impl Engine {
         jobs.sort_by_key(|j| std::cmp::Reverse(j.time));
         json!({"id":me,"me":s.member(&me).map(|m|&m.name),"owner":group.map(|g|&g.owner),"revoked":revoked,
             "center":center.map(|c|json!({"url":c.url,"account":c.account,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
-            "internet":self.internet,"devices":devices,"invite":invite,"joining":s.joining,
+            "internet":self.internet,"autoAll":s.disk.auto_all,"devices":devices,"invite":invite,"joining":s.joining,
             "requests":s.pending.values().map(|p|&p.details).collect::<Vec<_>>(),
             "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox})
     }
@@ -265,6 +286,12 @@ impl Engine {
             } else {
                 allowed.remove(peer);
             }
+            Ok(())
+        })
+    }
+    pub fn set_auto_all(&self, enabled: bool) -> Result<()> {
+        self.lock().disk.edit(&self.dir, |d| {
+            d.auto_all = enabled;
             Ok(())
         })
     }

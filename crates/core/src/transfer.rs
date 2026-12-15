@@ -217,8 +217,9 @@ impl Engine {
             ensure!(s.trusted(&self.id(), peer), "unknown");
             let m = s.member(peer).context("unknown")?;
             ensure!(m.kind != "web" || file.size <= WEB_LIMIT, "limit");
+            let is_guest = s.guests.contains_key(peer);
             (
-                s.auto_receive(peer) && m.kind != "web",
+                !is_guest && (s.disk.auto_all || s.auto_receive(peer)),
                 s.display(m).clone(),
             )
         };

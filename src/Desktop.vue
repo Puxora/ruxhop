@@ -5,7 +5,6 @@ import {
   Laptop,
   Smartphone,
   Plus,
-  Send,
   RefreshCw,
   History,
   Monitor,
@@ -15,7 +14,6 @@ import {
   X,
   LockKeyhole,
   Files,
-  FolderArchive,
   Copy,
   Trash2,
   ChevronRight,
@@ -26,11 +24,11 @@ import { invoke } from '@tauri-apps/api/core'
 import type { Credentials, Grant } from './account'
 import CenterLogin from './CenterLogin.vue'
 import AccountPanel from './AccountPanel.vue'
-import BatchPanel from './BatchPanel.vue'
 import Artwork from './Artwork.vue'
 import ModalSheet from './components/ModalSheet.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
 import TransferCard from './components/TransferCard.vue'
+import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
 import { useDesktop, type Device, type Job } from './desktop'
 import { size } from './i18n'
@@ -66,9 +64,29 @@ const alias = ref('')
 const auto = ref(false)
 const qr = ref('')
 
+// Immersive transfer stage state
+const stagePeerId = ref('')
+const stageDirection = ref<'send' | 'receive'>('send')
+const stageOutcome = ref<{
+  mode: Exclude<StageMode, 'idle' | 'active'>
+  jobId?: string
+  fileName?: string
+  totalBytes?: number
+  errorCode?: string
+  canReveal?: boolean
+  canRetry?: boolean
+}>()
+let lastActiveJobId = ''
+let lastIncomingJobId = ''
+
 function closeSettings() {
   emit('update:settingsOpen', false)
 }
+
+const activeJobs = computed(() => v.value?.jobs ?? [])
+const recentJobs = computed(() => v.value?.recent ?? [])
+const sendingJob = computed(() => activeJobs.value.find((j) => !j.incoming))
+const incomingJob = computed(() => activeJobs.value.find((j) => j.incoming))
 
 const tabItems = computed<TabItem[]>(() => [
   { key: 'home', label: t('home'), icon: Monitor },
@@ -81,19 +99,55 @@ function switchPage(key: string) {
   }
 }
 
-const sendingJob = computed(() => v.value?.jobs.find((j) => !j.incoming))
-const incomingJob = computed(() => v.value?.jobs.find((j) => j.incoming))
-const fraction = computed(() =>
-  sendingJob.value ? sendingJob.value.done / (sendingJob.value.size || 1) : 0,
-)
-const incomingPercent = computed(() => {
-  if (!incomingJob.value) return 0
-  return Math.min(100, Math.round((incomingJob.value.done / (incomingJob.value.size || 1)) * 100))
+const devices = computed(() => {
+  const list = [...(v.value?.devices ?? [])]
+  return list.sort((a, b) => Number(Boolean(b.route)) - Number(Boolean(a.route)))
 })
-const devices = computed(() => v.value?.devices ?? [])
 const onlineCount = computed(() => devices.value.filter((d) => Boolean(d.route)).length)
-const activeJobs = computed(() => v.value?.jobs ?? [])
-const recentJobs = computed(() => v.value?.recent ?? [])
+
+const stageDevice = computed(() => devices.value.find((d) => d.id === stagePeerId.value))
+const stageActiveJob = computed(() => {
+  if (!stagePeerId.value) return undefined
+  if (stageDirection.value === 'receive') {
+    return incomingJob.value?.peer === stagePeerId.value ? incomingJob.value : undefined
+  }
+  return sendingJob.value?.peer === stagePeerId.value ? sendingJob.value : undefined
+})
+
+const stageMode = computed<StageMode>(() => {
+  if (stageActiveJob.value) return 'active'
+  if (
+    stageDirection.value === 'send' &&
+    v.value?.batch?.running &&
+    v.value.batch.peer === stagePeerId.value
+  ) {
+    return 'active'
+  }
+  if (stageOutcome.value) return stageOutcome.value.mode
+  return 'idle'
+})
+
+const stageBatchMeta = computed(() => {
+  const b = v.value?.batch
+  if (!b || b.peer !== stagePeerId.value || stageDirection.value !== 'send') {
+    return { index: 1, count: 1 }
+  }
+  const done = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
+  return {
+    index: Math.min(done + 1, b.items.length),
+    count: b.items.length,
+  }
+})
+
+// Background mini-pill when user backed out of an active transfer
+const miniJob = computed(() => {
+  if (stagePeerId.value) return undefined
+  return incomingJob.value || sendingJob.value
+})
+const miniPercent = computed(() => {
+  if (!miniJob.value) return 0
+  return Math.min(100, Math.round((miniJob.value.done / (miniJob.value.size || 1)) * 100))
+})
 
 const center = async <T = unknown,>(request: object) => {
   const data = await invoke<T>('device', { args: { op: 'center', request } })
@@ -113,6 +167,7 @@ async function signIn(data: Credentials) {
 async function logout() {
   if (v.value?.center?.blocked) await center({ op: 'leave' })
   else await center({ op: 'remove', target: v.value?.id })
+  stagePeerId.value = ''
   page.value = 'home'
   closeSettings()
   close()
@@ -142,6 +197,7 @@ const fmt = (secs: number) =>
   })
 
 const network = () => act('network', { value: !v.value?.internet })
+const toggleAutoAll = () => act('autoAll', { value: !(v.value?.autoAll ?? true) })
 
 function deviceIcon(kind: string) {
   if (kind === 'phone') return Smartphone
@@ -161,13 +217,80 @@ function canRevealJob(job: Job) {
   return Boolean(job.path) || (job.incoming && job.status === 'done')
 }
 
-function select(item: Device, action: string) {
-  if (action === 'send' && sending.value) return
+function openStage(item: Device) {
+  closeSettings()
+  stagePeerId.value = item.id
+  stageOutcome.value = undefined
+  if (incomingJob.value?.peer === item.id) {
+    stageDirection.value = 'receive'
+  } else {
+    stageDirection.value = 'send'
+  }
+  if (dropped.value.length && !sending.value) {
+    void send('drop', item.id)
+  }
+}
+
+function openMiniJob() {
+  if (!miniJob.value) return
+  closeSettings()
+  stagePeerId.value = miniJob.value.peer
+  stageDirection.value = miniJob.value.incoming ? 'receive' : 'send'
+  stageOutcome.value = undefined
+}
+
+function leaveStage() {
+  const shouldClearBatch =
+    v.value?.batch && !v.value.batch.running && v.value.batch.peer === stagePeerId.value
+  stagePeerId.value = ''
+  stageOutcome.value = undefined
+  if (shouldClearBatch) {
+    void act('batchClear')
+  }
+}
+
+function resetStage() {
+  stageOutcome.value = undefined
+  stageDirection.value = 'send'
+  if (v.value?.batch && !v.value.batch.running) {
+    void act('batchClear')
+  }
+}
+
+function stagePick(op: 'pick' | 'folder') {
+  if (!stagePeerId.value || sending.value) return
+  stageOutcome.value = undefined
+  stageDirection.value = 'send'
+  void send(op, stagePeerId.value)
+}
+
+function stageCancel() {
+  if (stageDirection.value === 'receive' && incomingJob.value) {
+    void act('cancel', { id: incomingJob.value.id })
+  } else if (v.value?.batch?.running) {
+    void act('batchStop')
+  } else if (sendingJob.value) {
+    void act('cancel', { id: sendingJob.value.id })
+  }
+}
+
+function stageRetry() {
+  if (!stagePeerId.value) return
+  stageOutcome.value = undefined
+  stageDirection.value = 'send'
+  void send('batchRetry', stagePeerId.value)
+}
+
+function stageReveal() {
+  const id = stageOutcome.value?.jobId
+  if (id) void act('reveal', { id })
+}
+
+function selectEdit(item: Device) {
   selected.value = item
   alias.value = item.name
   auto.value = item.auto
-  if (dropped.value.length && action === 'send') void send('drop', item.id)
-  else panel.value = action
+  panel.value = 'edit'
 }
 
 function close() {
@@ -224,12 +347,6 @@ function submit() {
   void act(mode.value, { name: name.value.trim(), ticket: ticket.value.trim(), kind: 'desktop' })
 }
 
-function sendSelected(op: string) {
-  const id = selected.value?.id
-  close()
-  if (id) void send(op, id)
-}
-
 function toggleMode() {
   mode.value = mode.value === 'create' ? 'join' : 'create'
 }
@@ -249,6 +366,104 @@ const modalTitle = computed(() => {
   if (selected.value) return selected.value.name
   return ''
 })
+
+// Auto-open immersive receive stage when a new incoming job begins
+watch(
+  () => incomingJob.value?.id,
+  (id) => {
+    if (id && id !== lastIncomingJobId && incomingJob.value) {
+      lastIncomingJobId = id
+      closeSettings()
+      close()
+      stagePeerId.value = incomingJob.value.peer
+      stageDirection.value = 'receive'
+      stageOutcome.value = undefined
+    }
+  },
+)
+
+// Track completion of the job or batch shown on the active TransferStage
+watch(
+  () => [stageActiveJob.value?.id, recentJobs.value[0]?.id, v.value?.batch?.running] as const,
+  ([activeId, , batchRunning], [, , prevBatchRunning]) => {
+    if (activeId) {
+      lastActiveJobId = activeId
+      stageOutcome.value = undefined
+      return
+    }
+    if (!stagePeerId.value) return
+    if (lastActiveJobId) {
+      const finished = recentJobs.value.find((j) => j.id === lastActiveJobId)
+      if (finished) {
+        lastActiveJobId = ''
+        const batch = v.value?.batch
+        const failedBatch = batch?.items.find((i) => i.status === 'failed')
+        if (finished.status === 'done') {
+          stageOutcome.value = {
+            mode: 'done',
+            jobId: finished.id,
+            fileName: finished.name,
+            totalBytes: finished.size,
+            canReveal: canRevealJob(finished),
+          }
+        } else if (finished.status === 'cancelled' || finished.status === 'denied') {
+          stageOutcome.value = {
+            mode: 'cancelled',
+            jobId: finished.id,
+            fileName: finished.name,
+            errorCode: finished.status,
+            canRetry:
+              !finished.incoming &&
+              Boolean(batch && !batch.running && batch.items.some((i) => i.status === 'cancelled')),
+          }
+        } else {
+          stageOutcome.value = {
+            mode: 'failed',
+            jobId: finished.id,
+            fileName: finished.name,
+            errorCode: failedBatch?.error || 'failed',
+            canRetry:
+              !finished.incoming &&
+              Boolean(batch && !batch.running && batch.items.some((i) => i.status === 'failed')),
+          }
+        }
+        return
+      }
+    }
+    if (
+      prevBatchRunning &&
+      !batchRunning &&
+      v.value?.batch &&
+      v.value.batch.peer === stagePeerId.value &&
+      !stageOutcome.value
+    ) {
+      const items = v.value.batch.items
+      const failed = items.find((i) => i.status === 'failed')
+      const cancelled = items.find((i) => i.status === 'cancelled' || i.status === 'denied')
+      const lastDone = [...items].reverse().find((i) => i.status === 'done')
+      if (failed) {
+        stageOutcome.value = {
+          mode: 'failed',
+          fileName: failed.name,
+          errorCode: failed.error || 'failed',
+          canRetry: true,
+        }
+      } else if (cancelled) {
+        stageOutcome.value = {
+          mode: 'cancelled',
+          fileName: cancelled.name,
+          errorCode: cancelled.status,
+          canRetry: cancelled.status !== 'denied',
+        }
+      } else if (lastDone) {
+        stageOutcome.value = {
+          mode: 'done',
+          fileName: lastDone.name,
+        }
+      }
+    }
+  },
+)
 
 watch(
   () => v.value?.invite?.ticket,
@@ -283,22 +498,32 @@ watch(
 watch(
   () => v.value?.center?.blocked,
   (blocked) => {
-    if (blocked) close()
+    if (blocked) {
+      stagePeerId.value = ''
+      close()
+    }
   },
 )
 
 watch(dropped, (list) => {
-  if (list.length) {
-    page.value = 'home'
-    closeSettings()
-    close()
+  if (!list.length) return
+  if (stagePeerId.value && !sending.value) {
+    stageOutcome.value = undefined
+    stageDirection.value = 'send'
+    void send('drop', stagePeerId.value)
+    return
   }
+  page.value = 'home'
+  closeSettings()
+  close()
 })
 
 watch(
   () => props.settingsOpen,
   (open) => {
-    if (open) login.value = false
+    if (open) {
+      login.value = false
+    }
   },
 )
 </script>
@@ -333,6 +558,7 @@ watch(
         :id="v.id"
         :host="host"
         :internet="v.internet"
+        :auto-all="v.autoAll ?? true"
         :inbox="v.inbox"
         :busy="sending"
         :issue="issue"
@@ -345,6 +571,7 @@ watch(
           }
         "
         @toggle-network="network"
+        @toggle-auto-all="toggleAutoAll"
         @open-inbox="act('inbox')"
       />
     </section>
@@ -459,6 +686,33 @@ watch(
     </div>
   </section>
 
+  <!-- Immersive Single-Device Transfer Stage -->
+  <TransferStage
+    v-else-if="stagePeerId && stageDevice"
+    :peer-name="stageDevice.name"
+    :peer-kind="stageDevice.kind"
+    :mode="stageMode"
+    :incoming="stageDirection === 'receive'"
+    :phase="stageActiveJob?.status || (v.batch?.running ? 'packing' : undefined)"
+    :file-name="stageActiveJob?.name || stageOutcome?.fileName"
+    :done-bytes="stageActiveJob?.done"
+    :total-bytes="stageActiveJob?.size || stageOutcome?.totalBytes"
+    :item-index="stageBatchMeta.index"
+    :item-count="stageBatchMeta.count"
+    :error-code="stageOutcome?.errorCode"
+    :can-reveal="stageOutcome?.canReveal"
+    :can-retry="stageOutcome?.canRetry"
+    :drag-active="dragging"
+    allow-folder
+    @back="leaveStage"
+    @pick-files="stagePick('pick')"
+    @pick-folder="stagePick('folder')"
+    @cancel="stageCancel"
+    @retry="stageRetry"
+    @reveal="stageReveal"
+    @reset="resetStage"
+  />
+
   <template v-else>
     <TabBar
       :model-value="page"
@@ -481,7 +735,7 @@ watch(
         <button
           v-if="host && devices.length"
           type="button"
-          class="icon-btn is-primary"
+          class="icon-btn is-soft"
           :title="t('invite')"
           @click="add"
         >
@@ -502,12 +756,7 @@ watch(
 
     <section :key="page" class="scroll-area">
       <div v-if="page === 'home'" class="content-wrap">
-        <button
-          v-if="!v.center"
-          type="button"
-          class="banner is-brand"
-          @click="login = true"
-        >
+        <button v-if="!v.center" type="button" class="banner is-brand" @click="login = true">
           <Globe2 />
           <span class="info">
             <span class="info-title">{{ t('signIn') }}</span>
@@ -542,46 +791,41 @@ watch(
           </button>
         </div>
 
-        <template v-else>
-          <div class="card-grid">
-            <div v-for="d in devices" :key="d.id" class="device-card">
-              <button
-                type="button"
-                class="device-main"
-                :class="{ 'is-busy': sending }"
-                :aria-disabled="sending"
-                :title="t('sendTo', { name: d.name })"
-                @click="select(d, 'send')"
-              >
-                <span class="device-avatar" :class="{ 'is-online': Boolean(d.route) }">
-                  <component :is="deviceIcon(d.kind)" />
-                </span>
-                <span class="info">
-                  <span class="info-title">{{ d.name }}</span>
-                  <span class="info-sub">{{ deviceMeta(d) }}</span>
-                </span>
-                <Send class="send-cue" />
-              </button>
+        <div v-else class="card-grid">
+          <div
+            v-for="d in devices"
+            :key="d.id"
+            class="device-card"
+            :class="{ 'is-offline': !d.route }"
+          >
+            <button
+              type="button"
+              class="device-main"
+              :title="t('sendTo', { name: d.name })"
+              @click="openStage(d)"
+            >
+              <span class="device-avatar" :class="{ 'is-online': Boolean(d.route) }">
+                <component :is="deviceIcon(d.kind)" />
+              </span>
+              <span class="info">
+                <span class="info-title">{{ d.name }}</span>
+                <span class="info-sub">{{ deviceMeta(d) }}</span>
+              </span>
+            </button>
 
-              <button
-                type="button"
-                class="icon-btn"
-                :title="t('manage')"
-                @click="select(d, 'edit')"
-              >
-                <Ellipsis />
-              </button>
-            </div>
+            <button
+              type="button"
+              class="icon-btn device-more"
+              :title="t('manage')"
+              @click="selectEdit(d)"
+            >
+              <Ellipsis />
+            </button>
           </div>
-
-          <div v-if="!dropped.length" class="drop-hint">
-            <UploadCloud />
-            <span>{{ t('drop') }}</span>
-          </div>
-        </template>
+        </div>
       </div>
 
-      <div v-else-if="page === 'history'" class="content-wrap">
+      <div v-else class="content-wrap">
         <div v-if="!activeJobs.length && !recentJobs.length" class="empty-state">
           <div class="empty-icon">
             <History />
@@ -609,7 +853,7 @@ watch(
           </template>
 
           <template v-if="recentJobs.length">
-            <div class="section-bar">
+            <div v-if="activeJobs.length" class="section-bar">
               <span class="section-label">{{ t('recentTransfers') }}</span>
             </div>
             <TransferCard
@@ -630,46 +874,15 @@ watch(
       </div>
     </section>
 
+    <div v-if="miniJob" class="mini-pill-dock">
+      <button type="button" class="mini-transfer-pill" @click="openMiniJob">
+        <span class="mini-dot" />
+        <span class="mini-name">{{ miniJob.name }}</span>
+        <span class="mini-pct">{{ t('status.' + miniJob.status) }} · {{ miniPercent }}%</span>
+      </button>
+    </div>
+
     <div class="bottom-dock">
-      <BatchPanel
-        v-if="v.batch"
-        :batch="v.batch"
-        :fraction="fraction"
-        :phase="sendingJob?.status"
-        :done-bytes="sendingJob?.done"
-        :total-bytes="sendingJob?.size"
-        @stop="act('batchStop')"
-        @retry="send('batchRetry', v.batch.peer)"
-        @clear="act('batchClear')"
-      />
-
-      <div v-if="incomingJob && page !== 'history'" class="activity-bar">
-        <div class="activity-head">
-          <button type="button" class="activity-main" @click="page = 'history'">
-            <div class="activity-title-row">
-              <b :title="incomingJob.name">{{ incomingJob.name }}</b>
-              <span class="pill is-active">
-                {{ t('status.' + incomingJob.status) }} · {{ incomingPercent }}%
-              </span>
-            </div>
-            <span class="info-sub">
-              {{ size(incomingJob.done) }} / {{ size(incomingJob.size) }}
-            </span>
-          </button>
-          <button
-            type="button"
-            class="icon-btn is-danger"
-            :title="t('cancel')"
-            @click="act('cancel', { id: incomingJob.id })"
-          >
-            <X />
-          </button>
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill" :style="{ width: `${incomingPercent}%` }" />
-        </div>
-      </div>
-
       <footer class="status-foot">
         <LockKeyhole />
         <span>{{ t('e2e') }} · {{ t(v.internet ? 'wan' : 'local') }}</span>
@@ -677,7 +890,7 @@ watch(
     </div>
   </template>
 
-  <div v-if="dragging && v?.me" class="drop-overlay">
+  <div v-if="dragging && v?.me && !stagePeerId" class="drop-overlay">
     <UploadCloud />
     <span>{{ t('dropRelease') }}</span>
   </div>
@@ -752,17 +965,6 @@ watch(
       </p>
     </template>
 
-    <template v-else-if="selected && panel === 'send'">
-      <div class="stack">
-        <button type="button" class="btn btn-primary btn-block" @click="sendSelected('pick')">
-          <Files />{{ t('attach') }}
-        </button>
-        <button type="button" class="btn btn-secondary btn-block" @click="sendSelected('folder')">
-          <FolderArchive />{{ t('folder') }}
-        </button>
-      </div>
-    </template>
-
     <template v-else-if="selected && panel === 'edit'">
       <div class="stack">
         <span class="id-chip break">{{ selected.id }}</span>
@@ -772,7 +974,7 @@ watch(
             <input v-model="alias" class="text-input" maxlength="30" />
           </label>
           <button
-            v-if="selected.kind !== 'web'"
+            v-if="selected.kind !== 'web' && !(v?.autoAll ?? true)"
             type="button"
             class="switch-row"
             role="switch"
@@ -883,19 +1085,6 @@ watch(
   text-align: center;
 }
 
-.drop-hint {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 13px 14px;
-  border-radius: var(--radius);
-  border: 1px dashed var(--line-strong);
-  background: var(--surface-subtle);
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .modal-center {
   display: flex;
   flex-direction: column;
@@ -914,7 +1103,7 @@ watch(
 
 .id-chip {
   padding: 8px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   background: var(--surface-subtle);
   color: var(--muted);
   font-size: 12px;

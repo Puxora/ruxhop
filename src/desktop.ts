@@ -46,6 +46,7 @@ export interface View {
   owner?: string
   revoked: boolean
   internet: boolean
+  autoAll?: boolean
   devices: Device[]
   inbox: string
   invite?: { ticket: string; code: string; until: number }
