@@ -26,7 +26,7 @@ async fn digest(file: &mut File) -> Result<String> {
     }
     Ok(hex::encode(hash.finalize()))
 }
-async fn publish(part: &Path, dir: &Path, name: &str) -> Result<()> {
+async fn publish(part: &Path, dir: &Path, name: &str) -> Result<PathBuf> {
     let clean = Path::new(name);
     let stem = clean.file_stem().context("filename")?.to_string_lossy();
     let ext = clean
@@ -42,7 +42,7 @@ async fn publish(part: &Path, dir: &Path, name: &str) -> Result<()> {
         match fs::hard_link(part, &to).await {
             Ok(()) => {
                 fs::remove_file(part).await?;
-                return Ok(());
+                return Ok(to);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => {
@@ -60,7 +60,7 @@ async fn publish(part: &Path, dir: &Path, name: &str) -> Result<()> {
                 tokio::io::copy(&mut f, &mut out).await?;
                 out.sync_all().await?;
                 fs::remove_file(part).await?;
-                return Ok(());
+                return Ok(to);
             }
         }
     }
@@ -68,6 +68,15 @@ async fn publish(part: &Path, dir: &Path, name: &str) -> Result<()> {
 }
 impl Engine {
     pub async fn send(&self, peer: &str, source: &Path, name: &str) -> Result<()> {
+        self.send_with_origin(peer, source, name, Some(source)).await
+    }
+    pub async fn send_with_origin(
+        &self,
+        peer: &str,
+        source: &Path,
+        name: &str,
+        origin: Option<&Path>,
+    ) -> Result<()> {
         let member = {
             let s = self.lock();
             ensure!(s.trusted(&self.id(), peer), "unknown");
@@ -91,6 +100,7 @@ impl Engine {
                 done: 0,
                 status: "hashing".into(),
                 time: now(),
+                path: origin.map(|p| p.to_string_lossy().into_owned()),
             },
         );
         let result = tokio::select! {
@@ -219,10 +229,17 @@ impl Engine {
                     done: 0,
                     status: "receiving".into(),
                     time: now(),
+                    path: None,
                 },
             );
         }
-        let result = self.download(&id, &key, &file, tx, rx).await;
+        let result = match self.download(&id, &key, &file, tx, rx).await {
+            Ok(saved) => {
+                self.set_job_path(&id, &saved);
+                Ok(())
+            }
+            Err(err) => Err(err),
+        };
         self.lock().receiving.remove(&key);
         self.complete(&id, &result);
         result.map(|_| Reply::Saved)
@@ -234,7 +251,7 @@ impl Engine {
         file: &FileInfo,
         tx: &mut SendStream,
         rx: &mut RecvStream,
-    ) -> Result<()> {
+    ) -> Result<PathBuf> {
         let part = self.inbox.join(format!(".relayleaf-{key}.part"));
         if let Ok(meta) = fs::symlink_metadata(&part).await {
             ensure!(meta.is_file(), "file");
@@ -273,7 +290,7 @@ impl Engine {
             bail!("hash")
         }
         self.progress(id, done, "verifying")?;
-        publish(&part, &self.inbox, &file.name).await?;
-        Ok(())
+        let saved = publish(&part, &self.inbox, &file.name).await?;
+        Ok(saved)
     }
 }

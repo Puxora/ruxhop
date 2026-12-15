@@ -3,25 +3,32 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, LockKeyhole, QrCode } from 'lucide-vue-next'
 import { decodeGrant, type Credentials } from './account'
+import { getBrowserDeviceName } from './deviceName'
 import Scanner from './Scanner.vue'
+
 const props = defineProps<{
   desktop?: boolean
   initialName?: string
   initialCode?: string
   submit: (data: Credentials) => Promise<void>
 }>()
+
 const emit = defineEmits<{ back: [] }>()
 const { t, te } = useI18n()
-const username = ref(''),
-  password = ref(''),
-  server = ref(''),
-  name = ref(props.initialName || t(props.desktop ? 'defaultName' : 'phone'))
-const token = ref(props.initialCode || ''),
-  useCode = ref(!!props.initialCode),
-  remember = ref(!!props.desktop)
-const pending = ref(false),
-  problem = ref(''),
-  scan = ref(false)
+
+const username = ref('')
+const password = ref('')
+const server = ref('')
+const name = ref(
+  props.initialName || (props.desktop ? t('defaultName') : getBrowserDeviceName()),
+)
+const token = ref(props.initialCode || '')
+const useCode = ref(!!props.initialCode)
+const remember = ref(!!props.desktop)
+const pending = ref(false)
+const problem = ref('')
+const scan = ref(false)
+
 const parsed = computed(() => {
   try {
     return decodeGrant(token.value.trim())
@@ -29,6 +36,7 @@ const parsed = computed(() => {
     return undefined
   }
 })
+
 async function go() {
   if (pending.value) return
   problem.value = ''
@@ -40,13 +48,14 @@ async function go() {
       const grant = decodeGrant(token.value.trim())
       if (!props.desktop && grant.url !== url) throw 'wrongServer'
       await props.submit({ ...base, ...grant, op: 'redeem' })
-    } else
+    } else {
       await props.submit({
         ...base,
         op: 'login',
         username: username.value.trim(),
         password: password.value,
       })
+    }
     password.value = ''
     token.value = ''
   } catch (e) {
@@ -56,22 +65,28 @@ async function go() {
   }
 }
 </script>
+
 <template>
-  <section class="setup scroll">
-    <form class="stack" @submit.prevent="go">
-      <div class="flex items-center gap-2">
+  <section class="centered-view">
+    <form class="centered-card" @submit.prevent="go">
+      <div class="login-head">
         <button
           type="button"
-          class="icon"
+          class="icon-btn"
           :disabled="pending"
           :title="t('back')"
           @click="emit('back')"
         >
           <ArrowLeft />
         </button>
-        <h2>{{ t(useCode ? 'fromCode' : 'signIn') }}</h2>
+        <h1 class="page-title">{{ t(useCode ? 'fromCode' : 'signIn') }}</h1>
       </div>
-      <label>{{ t('myName') }}<input v-model="name" maxlength="30" required /></label>
+
+      <label class="field-label">
+        {{ t('myName') }}
+        <input v-model="name" class="text-input" maxlength="30" required />
+      </label>
+
       <template v-if="useCode">
         <Scanner
           v-if="scan"
@@ -88,9 +103,10 @@ async function go() {
             }
           "
         />
-        <div class="field">
+        <div class="input-with-btn">
           <input
             v-model="token"
+            class="text-input"
             :placeholder="t('grantPaste')"
             required
             maxlength="2048"
@@ -99,58 +115,73 @@ async function go() {
           <button
             v-if="!desktop"
             type="button"
-            class="icon"
+            class="icon-btn"
             :title="t('scan')"
             @click="scan = !scan"
           >
             <QrCode />
           </button>
         </div>
-        <b v-if="parsed" class="break">{{ parsed.url }}</b>
+        <div v-if="parsed" class="banner is-brand break">{{ parsed.url }}</div>
       </template>
+
       <template v-else>
-        <label v-if="desktop"
-          >{{ t('server')
-          }}<input v-model="server" type="url" :placeholder="t('serverExample')" required
-        /></label>
-        <label
-          >{{ t('username')
-          }}<input
+        <label v-if="desktop" class="field-label">
+          {{ t('server') }}
+          <input
+            v-model="server"
+            class="text-input"
+            type="url"
+            :placeholder="t('serverExample')"
+            required
+          />
+        </label>
+        <label class="field-label">
+          {{ t('username') }}
+          <input
             v-model="username"
+            class="text-input"
             autocomplete="username"
             maxlength="64"
             autocapitalize="none"
             required
-        /></label>
-        <label
-          >{{ t('password')
-          }}<input
+          />
+        </label>
+        <label class="field-label">
+          {{ t('password') }}
+          <input
             v-model="password"
+            class="text-input"
             type="password"
             required
             autocomplete="current-password"
             minlength="12"
             maxlength="256"
-        /></label>
+          />
+        </label>
       </template>
+
       <button
         v-if="!desktop"
         type="button"
-        class="switchrow"
+        class="switch-row"
         role="switch"
         :aria-checked="remember"
         @click="remember = !remember"
       >
-        {{ t('remember') }}<span class="toggle" :class="{ on: remember }" />
+        <span>{{ t('remember') }}</span>
+        <span class="toggle-track" :class="{ 'is-on': remember }" />
       </button>
-      <small v-if="!desktop && !remember">{{ t('oneHour') }}</small>
-      <p v-if="problem" role="alert" class="danger">{{ problem }}</p>
-      <button class="primary" :disabled="pending">
+
+      <div v-if="problem" role="alert" class="banner is-danger">{{ problem }}</div>
+
+      <button type="submit" class="btn btn-primary btn-block" :disabled="pending">
         <LockKeyhole />{{ t(pending ? 'connecting' : 'signIn') }}
       </button>
+
       <button
         type="button"
-        class="link"
+        class="btn btn-ghost btn-block"
         :disabled="pending"
         @click="
           () => {
@@ -165,3 +196,11 @@ async function go() {
     </form>
   </section>
 </template>
+
+<style scoped>
+.login-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+</style>

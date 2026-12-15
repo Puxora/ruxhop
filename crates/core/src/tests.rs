@@ -133,6 +133,21 @@ async fn encrypted_roundtrip_decline_resume_collision_and_restart() {
     assert_eq!(fs::read(b.inbox.join("photo (1).jpg")).unwrap(), data);
     assert_eq!(fs::read(b.inbox.join("photo.jpg")).unwrap(), b"existing");
     assert!(!part.exists());
+    let received_id = b.view()["recent"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        b.history_path(&received_id),
+        Some(b.inbox.join("photo (1).jpg"))
+    );
+    let sent_id = a.view()["recent"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(a.history_path(&sent_id), Some(src.clone()));
+    a.action(json!({"op":"removeHistory","id":sent_id})).unwrap();
+    assert!(
+        !a.view()["recent"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| j["id"] == sent_id)
+    );
     let old = b.id();
     b.close().await;
     drop(b);

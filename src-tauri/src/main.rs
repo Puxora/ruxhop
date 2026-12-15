@@ -22,10 +22,78 @@ use tokio::sync::RwLock;
 struct Host {
     engine: RwLock<Arc<Engine>>,
     dir: PathBuf,
+    hostname: Option<String>,
     dropped: Mutex<Vec<PathBuf>>,
     queue: send::Queue,
     quit: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
+}
+
+fn sanitize_hostname(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(30)
+        .collect();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+fn detect_hostname() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{
+            ComputerNamePhysicalDnsHostname, GetComputerNameExW,
+        };
+        let mut len: u32 = 0;
+        unsafe {
+            GetComputerNameExW(ComputerNamePhysicalDnsHostname, std::ptr::null_mut(), &mut len);
+        }
+        if len > 0 {
+            let mut buf = vec![0u16; len as usize];
+            let ok = unsafe {
+                GetComputerNameExW(ComputerNamePhysicalDnsHostname, buf.as_mut_ptr(), &mut len)
+            };
+            if ok != 0 {
+                let name = String::from_utf16_lossy(&buf[..len as usize]);
+                if let Some(valid) = sanitize_hostname(&name) {
+                    return Some(valid);
+                }
+            }
+        }
+        if let Ok(env_name) = std::env::var("COMPUTERNAME")
+            && let Some(valid) = sanitize_hostname(&env_name)
+        {
+            return Some(valid);
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(out) = std::process::Command::new("hostname").output()
+            && out.status.success()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            if let Some(valid) = sanitize_hostname(&text) {
+                return Some(valid);
+            }
+        }
+        if let Ok(text) = fs::read_to_string("/etc/hostname")
+            && let Some(valid) = sanitize_hostname(&text)
+        {
+            return Some(valid);
+        }
+        if let Ok(env_name) = std::env::var("HOSTNAME")
+            && let Some(valid) = sanitize_hostname(&env_name)
+        {
+            return Some(valid);
+        }
+        None
+    }
 }
 fn focus(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -34,7 +102,45 @@ fn focus(app: &tauri::AppHandle) {
         let _ = w.set_focus();
     }
 }
+fn reveal_in_file_manager(path: &std::path::Path) -> Result<()> {
+    ensure!(path.exists(), "missing");
+    #[cfg(windows)]
+    {
+        let normalized = path.to_string_lossy().replace('/', "\\");
+        let clean = normalized.strip_prefix(r"\\?\").unwrap_or(&normalized);
+        std::process::Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(clean)
+            .spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(path)
+            .spawn()?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let target = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()?;
+    }
+    Ok(())
+}
 impl Host {
+    fn decorate(&self, view: Value) -> Value {
+        let mut v = self.queue.attach(view);
+        if let Some(name) = &self.hostname {
+            v["hostname"] = json!(name);
+        }
+        v
+    }
     async fn perform(&self, a: Value) -> Result<Value> {
         let op = a["op"].as_str().context("invalid")?;
         let peer = a["id"].as_str().unwrap_or_default();
@@ -59,7 +165,7 @@ impl Host {
                     if online { "internet" } else { "lan" },
                 )?;
             }
-            return Ok(self.queue.attach(engine.view()));
+            return Ok(self.decorate(engine.view()));
         }
         let app = self.engine.read().await.clone();
         match op {
@@ -92,6 +198,10 @@ impl Host {
                 std::process::Command::new(program)
                     .arg(app.inbox())
                     .spawn()?;
+            }
+            "reveal" => {
+                let path = app.history_path(peer).context("missing")?;
+                reveal_in_file_manager(&path)?;
             }
             "dropInfo" => {
                 let files = self.dropped.lock().map_err(|_| anyhow::anyhow!("busy"))?;
@@ -130,9 +240,9 @@ impl Host {
                     self.queue.run(app.clone(), peer, Some(paths)).await?
                 }
             }
-            _ => return app.action(a).map(|v| self.queue.attach(v)),
+            _ => return app.action(a).map(|v| self.decorate(v)),
         }
-        Ok(self.queue.attach(app.view()))
+        Ok(self.decorate(app.view()))
     }
 }
 #[tauri::command]
@@ -203,6 +313,7 @@ fn main() {
             app.manage(Host {
                 engine: RwLock::new(engine),
                 dir,
+                hostname: detect_hostname(),
                 dropped: Mutex::new(vec![]),
                 queue: Default::default(),
                 quit,
@@ -228,7 +339,14 @@ fn main() {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            WindowEvent::DragDrop(DragDropEvent::Enter { .. }) => {
+                let _ = tauri::Emitter::emit(window, "files-hover", true);
+            }
+            WindowEvent::DragDrop(DragDropEvent::Leave) => {
+                let _ = tauri::Emitter::emit(window, "files-hover", false);
+            }
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                let _ = tauri::Emitter::emit(window, "files-hover", false);
                 if let Some(host) = window.try_state::<Host>()
                     && let Ok(mut saved) = host.dropped.lock()
                 {

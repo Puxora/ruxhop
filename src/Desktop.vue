@@ -6,7 +6,6 @@ import {
   Smartphone,
   Plus,
   Send,
-  Settings2,
   RefreshCw,
   History,
   Monitor,
@@ -15,14 +14,12 @@ import {
   ArrowLeft,
   X,
   LockKeyhole,
-  FileUp,
-  FileDown,
-  FolderOpen,
   Files,
   FolderArchive,
   Copy,
   Trash2,
   ChevronRight,
+  UploadCloud,
 } from 'lucide-vue-next'
 import QRCode from 'qrcode'
 import { invoke } from '@tauri-apps/api/core'
@@ -31,8 +28,16 @@ import CenterLogin from './CenterLogin.vue'
 import AccountPanel from './AccountPanel.vue'
 import BatchPanel from './BatchPanel.vue'
 import Artwork from './Artwork.vue'
-import { useDesktop, type Device } from './desktop'
+import ModalSheet from './components/ModalSheet.vue'
+import TabBar, { type TabItem } from './components/TabBar.vue'
+import TransferCard from './components/TransferCard.vue'
+import DesktopSettings from './components/DesktopSettings.vue'
+import { useDesktop, type Device, type Job } from './desktop'
 import { size } from './i18n'
+
+const props = defineProps<{ settingsOpen?: boolean }>()
+const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
+
 const {
   view: v,
   message,
@@ -41,64 +46,93 @@ const {
   host,
   sending,
   dropped,
+  dragging,
   notify,
   act,
   send,
   discard,
 } = useDesktop()
+
 const { t, locale, te } = useI18n()
 const login = ref(false)
+const page = ref<'home' | 'history'>('home')
+const mode = ref<'create' | 'join'>('create')
+const name = ref(t('defaultName'))
+const nameTouched = ref(false)
+const ticket = ref('')
+const panel = ref('')
+const selected = ref<Device>()
+const alias = ref('')
+const auto = ref(false)
+const qr = ref('')
+
+function closeSettings() {
+  emit('update:settingsOpen', false)
+}
+
+const tabItems = computed<TabItem[]>(() => [
+  { key: 'home', label: t('home'), icon: Monitor },
+  { key: 'history', label: t('history'), icon: History, badge: activeJobs.value.length || undefined },
+])
+
+function switchPage(key: string) {
+  if (key === 'home' || key === 'history') {
+    page.value = key
+  }
+}
+
 const sendingJob = computed(() => v.value?.jobs.find((j) => !j.incoming))
 const fraction = computed(() =>
   sendingJob.value ? sendingJob.value.done / (sendingJob.value.size || 1) : 0,
 )
+const active = computed(() => v.value?.jobs[0])
+const activePercent = computed(() => {
+  if (!active.value) return 0
+  return Math.min(100, Math.round((active.value.done / (active.value.size || 1)) * 100))
+})
+const devices = computed(() => v.value?.devices ?? [])
+const onlineCount = computed(() => devices.value.filter((d) => Boolean(d.route)).length)
+const activeJobs = computed(() => v.value?.jobs ?? [])
+const recentJobs = computed(() => v.value?.recent ?? [])
+
 const center = async <T = unknown,>(request: object) => {
   const data = await invoke<T>('device', { args: { op: 'center', request } })
   await act('view')
   return data
 }
+
 async function signIn(data: Credentials) {
   await center(data)
   page.value = 'home'
   login.value = false
+  closeSettings()
   close()
   if (!v.value?.internet) panel.value = 'internet'
 }
+
 async function logout() {
   if (v.value?.center?.blocked) await center({ op: 'leave' })
   else await center({ op: 'remove', target: v.value?.id })
   page.value = 'home'
+  closeSettings()
   close()
 }
+
 function problem(e: unknown) {
   notify(t(te('error.' + e) ? 'error.' + e : 'error.failed'))
 }
+
 async function refresh() {
   if (v.value?.center) await center({ op: 'list' }).catch(problem)
   await act('refresh')
 }
-async function rename(name: string) {
-  await center({ op: 'rename', target: v.value?.id, name })
+
+async function rename(nextName: string) {
+  await center({ op: 'rename', target: v.value?.id, name: nextName })
 }
+
 const issue = () => center<Grant>({ op: 'grant' })
-const page = ref<'home' | 'history' | 'settings'>('home')
-const tabs = [
-  { key: 'home', icon: Monitor },
-  { key: 'history', icon: History },
-  { key: 'settings', icon: Settings2 },
-] as const
-const mode = ref<'create' | 'join'>('create'),
-  name = ref(t('defaultName')),
-  ticket = ref('')
-const panel = ref(''),
-  selected = ref<Device>(),
-  alias = ref(''),
-  auto = ref(false)
-const qr = ref(''),
-  active = computed(() => v.value?.jobs[0]),
-  devices = computed(() => v.value?.devices ?? [])
 const countdown = (end: number) => Math.max(0, Math.ceil(end - clock.value))
-const tasks = computed(() => [...(v.value?.jobs ?? []), ...(v.value?.recent ?? [])])
 const fmt = (secs: number) =>
   new Date(secs * 1000).toLocaleString(locale.value, {
     month: 'short',
@@ -106,7 +140,27 @@ const fmt = (secs: number) =>
     hour: '2-digit',
     minute: '2-digit',
   })
+
 const network = () => act('network', { value: !v.value?.internet })
+
+function deviceIcon(kind: string) {
+  if (kind === 'phone') return Smartphone
+  if (kind === 'web') return Globe2
+  if (kind === 'laptop') return Laptop
+  return Monitor
+}
+
+function deviceMeta(d: Device) {
+  if (d.guest || (!v.value?.center && d.kind === 'web')) return t('guest')
+  if (d.route) return t(d.route)
+  if (d.last) return t('last', { date: fmt(d.last) })
+  return t('offline')
+}
+
+function canRevealJob(job: Job) {
+  return Boolean(job.path) || (job.incoming && job.status === 'done')
+}
+
 function select(item: Device, action: string) {
   selected.value = item
   alias.value = item.name
@@ -114,10 +168,12 @@ function select(item: Device, action: string) {
   if (dropped.value.length && action === 'send') void send('drop', item.id)
   else panel.value = action
 }
+
 function close() {
   if (panel.value === 'invite') void act('cancelInvite')
   panel.value = ''
 }
+
 async function add() {
   if (v.value?.center) {
     panel.value = 'add'
@@ -125,9 +181,11 @@ async function add() {
   }
   await inviteGuest()
 }
+
 async function inviteGuest() {
   if (await act('invite')) panel.value = 'invite'
 }
+
 async function copy() {
   try {
     await navigator.clipboard.writeText(v.value?.invite?.ticket ?? '')
@@ -136,6 +194,7 @@ async function copy() {
     notify(t('error.failed'))
   }
 }
+
 async function commit(action: string) {
   const device = selected.value
   if (v.value?.center && device && !device.guest && action !== 'clear') {
@@ -159,17 +218,37 @@ async function commit(action: string) {
   if (await act(action, { id: selected.value?.id ?? '', name: alias.value, auto: auto.value }))
     close()
 }
+
 function submit() {
   void act(mode.value, { name: name.value.trim(), ticket: ticket.value.trim(), kind: 'desktop' })
 }
+
 function sendSelected(op: string) {
   const id = selected.value?.id
   close()
   if (id) void send(op, id)
 }
-function toggle() {
+
+function toggleMode() {
   mode.value = mode.value === 'create' ? 'join' : 'create'
 }
+
+const modalTitle = computed(() => {
+  if (req.value) {
+    if (req.value.type === 'verify') return t('verify')
+    if (req.value.type === 'offer') return t('incoming')
+    return t(req.value.kind === 'web' ? 'guestApproval' : 'approval')
+  }
+  if (panel.value === 'internet') return t('network')
+  if (panel.value === 'add') return t('invite')
+  if (panel.value === 'grant') return t('authorize')
+  if (panel.value === 'invite') return t('qr')
+  if (panel.value === 'clear') return t('clear')
+  if (panel.value === 'revoke') return t('remove')
+  if (selected.value) return selected.value.name
+  return ''
+})
+
 watch(
   () => v.value?.invite?.ticket,
   async (data) => {
@@ -181,299 +260,547 @@ watch(
     const theme = getComputedStyle(document.documentElement)
     qr.value = await QRCode.toDataURL(data, {
       width: 420,
-      margin: 3,
+      margin: 2,
       color: {
-        dark: theme.getPropertyValue('--qr').trim(),
-        light: theme.getPropertyValue('--paper').trim(),
+        dark: theme.getPropertyValue('--qr-dark').trim(),
+        light: theme.getPropertyValue('--qr-light').trim(),
       },
     })
   },
 )
+
+watch(
+  () => v.value?.hostname,
+  (hostName) => {
+    if (hostName && !nameTouched.value) {
+      name.value = hostName
+    }
+  },
+  { immediate: true },
+)
+
 watch(
   () => v.value?.center?.blocked,
   (blocked) => {
     if (blocked) close()
   },
 )
+
 watch(dropped, (list) => {
   if (list.length) {
     page.value = 'home'
+    closeSettings()
     close()
   }
 })
+
+watch(
+  () => props.settingsOpen,
+  (open) => {
+    if (open) login.value = false
+  },
+)
 </script>
+
 <template>
-  <div v-if="!v" class="center">
-    <p>{{ t('loading') }}</p>
+  <div v-if="!v" class="centered-view">
+    <div class="centered-card is-text-center">
+      <p class="info-sub">{{ t('loading') }}</p>
+    </div>
   </div>
+
   <CenterLogin
     v-else-if="login"
     desktop
-    :initial-name="v.me"
+    :initial-name="v.me || v.hostname"
     :submit="signIn"
     @back="login = false"
   />
-  <section v-else-if="v.center?.blocked" class="center">
-    <h2>{{ t('revoked') }}</h2>
-    <button class="primary" @click="login = true">{{ t('signIn') }}</button>
-    <button class="link" @click="logout().catch(problem)">{{ t('localMode') }}</button>
-  </section>
-  <section v-else-if="v.revoked" class="center">
-    <h2>{{ t('revoked') }}</h2>
-    <button class="primary" @click="login = true">{{ t('signIn') }}</button>
-    <button class="link" @click="act('reset')">{{ t('reset') }}</button>
-  </section>
-  <section v-else-if="v.joining != null" class="center">
-    <Artwork />
-    <h2>{{ v.joining ? t('verify') : t('connecting') }}</h2>
-    <b class="code">{{ v.joining }}</b>
-    <p>{{ t('wait') }}</p>
-  </section>
-  <section v-else-if="!v.me" class="setup scroll">
-    <Artwork v-if="mode === 'create'" /><button
-      v-else
-      class="icon"
-      :title="t('back')"
-      @click="toggle"
-    >
-      <ArrowLeft />
-    </button>
-    <h1>{{ mode === 'create' ? t('intro') : t('join') }}</h1>
-    <form @submit.prevent="submit" class="stack">
-      <button v-if="mode === 'create'" class="primary" type="button" @click="login = true">
-        <Globe2 />{{ t('signIn') }}
-      </button>
-      <label>{{ t('myName') }}<input v-model="name" maxlength="30" required /></label>
-      <label v-if="mode === 'join'"
-        >{{ t('invitation')
-        }}<textarea
-          v-model="ticket"
-          :placeholder="t('ticket')"
-          required
-          rows="3"
-          maxlength="2048"
-        />
-      </label>
-      <button
-        type="button"
-        class="switchrow"
-        role="switch"
-        :aria-checked="v.internet"
-        @click="network"
-      >
-        <Globe2 />{{ t('network') }}<span class="toggle" :class="{ on: v.internet }" />
-      </button>
-      <p class="note" v-if="v.internet">{{ t('networkInfo') }}</p>
-      <button :class="mode === 'create' ? 'secondary' : 'primary'" :disabled="!name.trim()">
-        {{ mode === 'create' ? t('create') : t('joinShort') }}<ChevronRight />
-      </button>
-      <button type="button" class="link" @click="toggle">
-        {{ t(mode === 'create' ? 'join' : 'create') }}
-      </button>
-    </form>
-  </section>
-  <template v-else>
-    <div class="heading flex items-center">
-      <h1 class="grow">{{ t(page) }}</h1>
-      <template v-if="page === 'home'">
-        <button class="icon" :title="t('refresh')" @click="refresh"><RefreshCw /></button>
-        <button v-if="host && devices.length" class="icon filled" :title="t('invite')" @click="add">
-          <Plus />
-        </button>
-      </template>
-      <button
-        v-else-if="page === 'history' && v.recent.length"
-        class="icon"
-        :title="t('clear')"
-        @click="panel = 'clear'"
-      >
-        <Trash2 />
+
+  <template v-else-if="settingsOpen">
+    <div class="subpage-bar">
+      <button type="button" class="subpage-back" @click="closeSettings">
+        <ArrowLeft />
+        <span>{{ t('settings') }}</span>
       </button>
     </div>
-    <section :key="page" class="scroll grow">
-      <template v-if="page === 'home'">
-        <button v-if="!v.center" class="rowmain item" @click="login = true">
-          <Globe2 /><span class="info"
-            ><b>{{ t('signIn') }}</b></span
-          ><ChevronRight />
+    <section class="scroll-area">
+      <DesktopSettings
+        desktop
+        :center="v.center"
+        :me="v.me"
+        :id="v.id"
+        :host="host"
+        :internet="v.internet"
+        :inbox="v.inbox"
+        :busy="sending"
+        :issue="issue"
+        :rename="rename"
+        :logout="logout"
+        @login="
+          () => {
+            closeSettings()
+            login = true
+          }
+        "
+        @toggle-network="network"
+        @open-inbox="act('inbox')"
+      />
+    </section>
+  </template>
+
+  <section v-else-if="v.center?.blocked" class="centered-view">
+    <div class="centered-card is-text-center">
+      <h1 class="page-title">{{ t('revoked') }}</h1>
+      <button type="button" class="btn btn-primary btn-block" @click="login = true">
+        {{ t('signIn') }}
+      </button>
+      <button type="button" class="btn btn-ghost btn-block" @click="logout().catch(problem)">
+        {{ t('localMode') }}
+      </button>
+    </div>
+  </section>
+
+  <section v-else-if="v.revoked" class="centered-view">
+    <div class="centered-card is-text-center">
+      <h1 class="page-title">{{ t('revoked') }}</h1>
+      <button type="button" class="btn btn-primary btn-block" @click="login = true">
+        {{ t('signIn') }}
+      </button>
+      <button type="button" class="btn btn-ghost btn-block" @click="act('reset')">
+        {{ t('reset') }}
+      </button>
+    </div>
+  </section>
+
+  <section v-else-if="v.joining != null" class="centered-view">
+    <div class="centered-card is-text-center">
+      <Artwork />
+      <h1 class="page-title">{{ v.joining ? t('verify') : t('connecting') }}</h1>
+      <strong v-if="v.joining" class="verify-code">{{ v.joining }}</strong>
+      <p class="info-sub">{{ t('wait') }}</p>
+    </div>
+  </section>
+
+  <section v-else-if="!v.me" class="centered-view">
+    <div class="centered-card">
+      <div v-if="mode === 'join'" class="setup-head">
+        <button type="button" class="icon-btn" :title="t('back')" @click="toggleMode">
+          <ArrowLeft />
+        </button>
+        <h1 class="page-title">{{ t('join') }}</h1>
+      </div>
+      <template v-else>
+        <Artwork />
+        <h1 class="page-title setup-title">{{ t('intro') }}</h1>
+      </template>
+
+      <form class="stack" @submit.prevent="submit">
+        <button
+          v-if="mode === 'create'"
+          type="button"
+          class="btn btn-primary btn-block"
+          @click="login = true"
+        >
+          <Globe2 />{{ t('signIn') }}
+        </button>
+
+        <label class="field-label">
+          {{ t('myName') }}
+          <input
+            v-model="name"
+            class="text-input"
+            maxlength="30"
+            required
+            @input="nameTouched = true"
+          />
+        </label>
+
+        <label v-if="mode === 'join'" class="field-label">
+          {{ t('invitation') }}
+          <textarea
+            v-model="ticket"
+            class="text-area"
+            :placeholder="t('ticket')"
+            required
+            rows="3"
+            maxlength="2048"
+          />
+        </label>
+
+        <button
+          type="button"
+          class="switch-row"
+          role="switch"
+          :aria-checked="v.internet"
+          :title="t('networkInfo')"
+          @click="network"
+        >
+          <Globe2 />
+          <span>{{ t('network') }}</span>
+          <span class="toggle-track" :class="{ 'is-on': v.internet }" />
+        </button>
+
+        <button
+          type="submit"
+          class="btn btn-block"
+          :class="mode === 'create' ? 'btn-secondary' : 'btn-primary'"
+          :disabled="!name.trim()"
+        >
+          {{ mode === 'create' ? t('create') : t('joinShort') }}
+          <ChevronRight />
+        </button>
+
+        <button type="button" class="btn btn-ghost btn-block" @click="toggleMode">
+          {{ t(mode === 'create' ? 'join' : 'create') }}
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <template v-else>
+    <TabBar
+      :model-value="page"
+      :tabs="tabItems"
+      :label="t('title')"
+      @update:model-value="switchPage"
+    />
+
+    <div v-if="page === 'home'" class="page-toolbar">
+      <span class="page-toolbar-title">
+        <template v-if="devices.length">
+          {{ t('deviceCount', { n: devices.length }) }}
+          <template v-if="onlineCount"> · {{ t('onlineCount', { n: onlineCount }) }}</template>
+        </template>
+      </span>
+      <div class="page-toolbar-actions">
+        <button type="button" class="icon-btn" :title="t('refresh')" @click="refresh">
+          <RefreshCw />
         </button>
         <button
+          v-if="host && devices.length"
+          type="button"
+          class="icon-btn is-primary"
+          :title="t('invite')"
+          @click="add"
+        >
+          <Plus />
+        </button>
+      </div>
+    </div>
+
+    <div v-else-if="page === 'history' && recentJobs.length" class="page-toolbar">
+      <span class="page-toolbar-title" />
+      <div class="page-toolbar-actions">
+        <button type="button" class="toolbar-text-btn is-danger" @click="panel = 'clear'">
+          <Trash2 />
+          <span>{{ t('clear') }}</span>
+        </button>
+      </div>
+    </div>
+
+    <section :key="page" class="scroll-area">
+      <div v-if="page === 'home'" class="content-wrap">
+        <button
+          v-if="!v.center"
+          type="button"
+          class="banner is-brand"
+          @click="login = true"
+        >
+          <Globe2 />
+          <span class="info">
+            <span class="info-title">{{ t('signIn') }}</span>
+          </span>
+          <ChevronRight />
+        </button>
+
+        <button
           v-else-if="v.center.disconnected || v.center.expires <= clock"
-          class="link danger"
+          type="button"
+          class="banner is-danger"
           @click="refresh"
         >
-          {{ t(v.center.expires <= clock ? 'leaseExpired' : 'cached') }}
+          <span class="info">{{ t(v.center.expires <= clock ? 'leaseExpired' : 'cached') }}</span>
+          <RefreshCw />
         </button>
-        <div v-if="dropped.length" class="drop flex items-center justify-between">
-          {{ t('files', { n: dropped.length }) }} · {{ t('choose') }}
-          <button class="icon" :title="t('cancel')" @click="discard"><X /></button>
-        </div>
-        <div v-if="!devices.length" class="center empty">
-          <Artwork />
-          <h2>{{ t('empty') }}</h2>
-          <p v-if="!v.center">{{ t('emptyHint') }}</p>
-          <button v-if="host" class="primary" @click="add"><Plus />{{ t('invite') }}</button>
-        </div>
-        <div v-for="d in devices" :key="d.id" class="item">
-          <button
-            class="rowmain"
-            :title="t('sendTo', { name: d.name })"
-            :disabled="sending"
-            @click="select(d, 'send')"
-          >
-            <i class="glyph" :class="{ connected: d.route }"
-              ><component
-                :is="
-                  d.kind === 'phone'
-                    ? Smartphone
-                    : d.kind === 'web'
-                      ? Globe2
-                      : d.kind === 'laptop'
-                        ? Laptop
-                        : Monitor
-                "
-            /></i>
-            <span class="info"
-              ><b>{{ d.name }}</b
-              ><small>{{
-                d.guest || (!v.center && d.kind === 'web')
-                  ? t('guest')
-                  : d.route
-                    ? t(d.route)
-                    : d.last
-                      ? t('last', { date: fmt(d.last) })
-                      : t('offline')
-              }}</small></span
-            >
-            <Send class="plane" />
-          </button>
-          <button class="icon quiet" :title="t('manage')" @click="select(d, 'edit')">
-            <Ellipsis />
-          </button>
-        </div>
-        <p class="drop note" v-if="devices.length && !dropped.length">{{ t('drop') }}</p>
-      </template>
-      <template v-if="page === 'history'">
-        <div class="center empty" v-if="!tasks.length">
-          <History />
-          <h2>{{ t('emptyHistory') }}</h2>
-        </div>
-        <div v-for="job in tasks" :key="job.id" class="item transfer">
-          <component :is="job.incoming ? FileDown : FileUp" />
-          <div class="info">
-            <b>{{ job.name }}</b><small>{{ size(job.size) }} · {{ fmt(job.time) }}</small>
-            <small v-if="job.status === 'failed'">{{ t('reconnect') }}</small>
-            <progress
-              v-if="v.jobs.some((j) => j.id === job.id)"
-              :value="job.done"
-              :max="job.size || 1"
-            />
-          </div>
-          <span :class="{ danger: job.status === 'failed' }">{{ t('status.' + job.status) }}</span>
-          <button
-            class="icon"
-            v-if="v.jobs.some((j) => j.id === job.id)"
-            :title="t('cancel')"
-            @click="act('cancel', { id: job.id })"
-          >
+
+        <div v-if="dropped.length" class="banner is-brand">
+          <Files />
+          <span class="info">{{ t('files', { n: dropped.length }) }} · {{ t('choose') }}</span>
+          <button type="button" class="icon-btn" :title="t('cancel')" @click="discard">
             <X />
           </button>
         </div>
-      </template>
-      <template v-if="page === 'settings'">
-        <AccountPanel
-          v-if="v.center"
-          :center="v.center"
-          :me="v.me"
-          :issue="issue"
-          :busy="sending"
-          :rename="rename"
-          :logout="logout"
-        />
-        <button v-else class="rowmain item" @click="login = true">
-          <Monitor />
-          <div class="info">
-            <b>{{ v.me }}</b><small
-              >{{ t(host ? 'groupOwner' : 'member') }} · {{ v.id.slice(0, 12) }}</small
-            >
-          </div>
-          <span>{{ t('signIn') }}</span><ChevronRight />
-        </button>
-        <button class="switchrow item" role="switch" :aria-checked="v.internet" @click="network">
-          <Globe2 />{{ t('network') }}<span class="toggle" :class="{ on: v.internet }" />
-        </button>
-        <p class="note my-3">{{ t('networkInfo') }}</p>
-        <button class="rowmain item" @click="act('inbox')">
-          <FolderOpen /><span class="info"
-            ><b>{{ t('inbox') }}</b
-            ><small>{{ v.inbox }}</small></span
-          ><ChevronRight />
-        </button>
-      </template>
-    </section>
-    <BatchPanel
-      v-if="v.batch"
-      :batch="v.batch"
-      :fraction="fraction"
-      @stop="act('batchStop')"
-      @retry="send('batchRetry', v.batch.peer)"
-      @clear="act('batchClear')"
-    />
-    <button v-if="active && page !== 'history'" class="activity" @click="page = 'history'">
-      <b>{{ active.name }}</b><span>{{ t('status.' + active.status) }}</span>
-      <progress :value="active.done" :max="active.size || 1" />
-    </button>
-    <footer v-else-if="!v.batch" class="foot">
-      <LockKeyhole />{{ t('e2e') }} · {{ t(v.internet ? 'wan' : 'local') }}
-    </footer>
-    <nav>
-      <button
-        v-for="tab in tabs"
-        :key="tab.key"
-        :class="{ current: page === tab.key }"
-        @click="page = tab.key"
-      >
-        <component :is="tab.icon" />{{ t(tab.key) }}
-      </button>
-    </nav>
-  </template>
-  <div v-if="req || panel" class="veil" @click.self="!req && close()">
-    <section class="sheet stack" role="dialog" aria-modal="true">
-      <button v-if="!req" class="icon close" :title="t('close')" @click="close"><X /></button>
-      <template v-if="req">
-        <h2>
-          {{
-            t(
-              req.type === 'verify'
-                ? 'verify'
-                : req.type === 'offer'
-                  ? 'incoming'
-                  : req.kind === 'web'
-                    ? 'guestApproval'
-                    : 'approval',
-            )
-          }}
-        </h2>
-        <b class="break">{{ req.name }}</b>
-        <p v-if="req.file" class="break">{{ req.file }} · {{ size(req.size || 0) }}</p>
-        <template v-if="req.code"
-          ><p v-if="req.type !== 'verify'">{{ t('verify') }}</p>
-          <strong class="code">{{ req.code }}</strong></template
-        >
-        <div class="buttons">
-          <button class="secondary" @click="act('answer', { id: req.id, yes: false })">
-            {{ t('deny') }}
-          </button>
-          <button class="primary" @click="act('answer', { id: req.id, yes: true })">
-            {{ t(req.file ? 'accept' : 'match') }}
+
+        <div v-if="!devices.length" class="empty-state">
+          <Artwork />
+          <h2>{{ t('empty') }}</h2>
+          <p v-if="!v.center">{{ t('emptyHint') }}</p>
+          <button v-if="host" type="button" class="btn btn-primary" @click="add">
+            <Plus />{{ t('invite') }}
           </button>
         </div>
-      </template>
-      <template v-else-if="panel === 'internet'">
-        <h2>{{ t('network') }}</h2>
-        <p>{{ t('networkInfo') }}</p>
+
+        <template v-else>
+          <div class="card-grid">
+            <div v-for="d in devices" :key="d.id" class="device-card">
+              <button
+                type="button"
+                class="device-main"
+                :title="t('sendTo', { name: d.name })"
+                :disabled="sending"
+                @click="select(d, 'send')"
+              >
+                <span class="device-avatar" :class="{ 'is-online': Boolean(d.route) }">
+                  <component :is="deviceIcon(d.kind)" />
+                </span>
+                <span class="info">
+                  <span class="info-title">{{ d.name }}</span>
+                  <span class="info-sub">{{ deviceMeta(d) }}</span>
+                </span>
+                <Send class="send-cue" />
+              </button>
+
+              <button
+                type="button"
+                class="icon-btn"
+                :title="t('manage')"
+                @click="select(d, 'edit')"
+              >
+                <Ellipsis />
+              </button>
+            </div>
+          </div>
+
+          <div v-if="!dropped.length" class="drop-hint">
+            <UploadCloud />
+            <span>{{ t('drop') }}</span>
+          </div>
+        </template>
+      </div>
+
+      <div v-else-if="page === 'history'" class="content-wrap">
+        <div v-if="!activeJobs.length && !recentJobs.length" class="empty-state">
+          <div class="empty-icon">
+            <History />
+          </div>
+          <h2>{{ t('emptyHistory') }}</h2>
+        </div>
+
+        <template v-else>
+          <template v-if="activeJobs.length">
+            <div class="section-bar">
+              <span class="section-label">{{ t('activeTransfers') }}</span>
+            </div>
+            <TransferCard
+              v-for="job in activeJobs"
+              :key="job.id"
+              :name="job.name"
+              :bytes="job.size"
+              :time-label="fmt(job.time)"
+              :status="job.status"
+              :incoming="job.incoming"
+              :done-bytes="job.done"
+              active
+              @cancel="act('cancel', { id: job.id })"
+            />
+          </template>
+
+          <template v-if="recentJobs.length">
+            <div class="section-bar">
+              <span class="section-label">{{ t('recentTransfers') }}</span>
+            </div>
+            <TransferCard
+              v-for="job in recentJobs"
+              :key="job.id"
+              :name="job.name"
+              :bytes="job.size"
+              :time-label="fmt(job.time)"
+              :status="job.status"
+              :incoming="job.incoming"
+              :can-reveal="canRevealJob(job)"
+              can-delete
+              @reveal="act('reveal', { id: job.id })"
+              @remove="act('removeHistory', { id: job.id })"
+            />
+          </template>
+        </template>
+      </div>
+    </section>
+
+    <div class="bottom-dock">
+      <BatchPanel
+        v-if="v.batch"
+        :batch="v.batch"
+        :fraction="fraction"
+        @stop="act('batchStop')"
+        @retry="send('batchRetry', v.batch.peer)"
+        @clear="act('batchClear')"
+      />
+
+      <button
+        v-if="active && page !== 'history'"
+        type="button"
+        class="activity-bar"
+        @click="page = 'history'"
+      >
+        <div class="activity-head">
+          <b>{{ active.name }}</b>
+          <span class="pill is-active">{{ t('status.' + active.status) }} · {{ activePercent }}%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" :style="{ width: `${activePercent}%` }" />
+        </div>
+      </button>
+
+      <footer class="status-foot">
+        <LockKeyhole />
+        <span>{{ t('e2e') }} · {{ t(v.internet ? 'wan' : 'local') }}</span>
+      </footer>
+    </div>
+  </template>
+
+  <div v-if="dragging && v?.me" class="drop-overlay">
+    <UploadCloud />
+    <span>{{ t('dropRelease') }}</span>
+  </div>
+
+  <ModalSheet v-if="req || panel" :title="modalTitle" :dismissible="!req" @close="close">
+    <template v-if="req">
+      <div class="modal-center">
+        <strong class="break">{{ req.name }}</strong>
+        <p v-if="req.file" class="info-sub break">{{ req.file }} · {{ size(req.size || 0) }}</p>
+        <template v-if="req.code">
+          <p v-if="req.type !== 'verify'" class="info-sub">{{ t('verify') }}</p>
+          <strong class="verify-code">{{ req.code }}</strong>
+        </template>
+      </div>
+    </template>
+
+    <template v-else-if="panel === 'internet'">
+      <p class="modal-copy">{{ t('networkInfo') }}</p>
+    </template>
+
+    <template v-else-if="panel === 'add'">
+      <div class="stack">
+        <button type="button" class="btn btn-primary btn-block" @click="panel = 'grant'">
+          {{ t('authorize') }}
+        </button>
         <button
-          class="primary"
+          v-if="v?.internet"
+          type="button"
+          class="btn btn-secondary btn-block"
+          @click="inviteGuest"
+        >
+          {{ t('inviteGuest') }}
+        </button>
+        <button
+          v-else
+          type="button"
+          class="btn btn-secondary btn-block"
+          @click="panel = 'internet'"
+        >
+          {{ t('enableNetwork') }}
+        </button>
+      </div>
+    </template>
+
+    <AccountPanel
+      v-else-if="panel === 'grant' && v?.center && v.me"
+      initial-grant
+      :center="v.center"
+      :me="v.me"
+      :issue="issue"
+      :busy="sending"
+      :rename="rename"
+      :logout="logout"
+    />
+
+    <template v-else-if="panel === 'invite' && v?.invite">
+      <div class="modal-center">
+        <div v-if="qr" class="qr-frame">
+          <img :src="qr" :alt="t('invitation')" />
+        </div>
+        <template v-if="!v.center">
+          <span class="info-sub">{{ t('code') }}</span>
+          <strong class="verify-code">{{ v.invite.code }}</strong>
+        </template>
+        <span class="info-sub">{{ t('time', { n: countdown(v.invite.until) }) }}</span>
+      </div>
+    </template>
+
+    <template v-else-if="panel === 'clear' || panel === 'revoke'">
+      <p class="modal-copy break">
+        {{ panel === 'clear' ? t('sureClear') : t('sure', { name: selected?.name }) }}
+      </p>
+    </template>
+
+    <template v-else-if="selected && panel === 'send'">
+      <div class="stack">
+        <button type="button" class="btn btn-primary btn-block" @click="sendSelected('pick')">
+          <Files />{{ t('attach') }}
+        </button>
+        <button type="button" class="btn btn-secondary btn-block" @click="sendSelected('folder')">
+          <FolderArchive />{{ t('folder') }}
+        </button>
+      </div>
+    </template>
+
+    <template v-else-if="selected && panel === 'edit'">
+      <div class="stack">
+        <span class="id-chip break">{{ selected.id }}</span>
+        <template v-if="selected.kind !== 'web' || (v?.center && !selected.guest)">
+          <label class="field-label">
+            {{ t(v?.center ? 'rename' : 'alias') }}
+            <input v-model="alias" class="text-input" maxlength="30" />
+          </label>
+          <button
+            v-if="selected.kind !== 'web'"
+            type="button"
+            class="switch-row"
+            role="switch"
+            :aria-checked="auto"
+            @click="auto = !auto"
+          >
+            <span>{{ t('auto') }}</span>
+            <span class="toggle-track" :class="{ 'is-on': auto }" />
+          </button>
+        </template>
+      </div>
+    </template>
+
+    <template
+      v-if="
+        req ||
+        panel === 'internet' ||
+        (panel === 'invite' && v?.invite) ||
+        panel === 'clear' ||
+        panel === 'revoke' ||
+        (selected && panel === 'edit')
+      "
+      #footer
+    >
+      <div v-if="req" class="btn-row">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          @click="act('answer', { id: req.id, yes: false })"
+        >
+          {{ t('deny') }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          @click="act('answer', { id: req.id, yes: true })"
+        >
+          {{ t(req.file ? 'accept' : 'match') }}
+        </button>
+      </div>
+
+      <template v-else-if="panel === 'internet'">
+        <button
+          type="button"
+          class="btn btn-primary btn-block"
           @click="
             () => {
               network()
@@ -483,81 +810,97 @@ watch(dropped, (list) => {
         >
           {{ t('enableNetwork') }}
         </button>
-        <button class="link" @click="close">{{ t('local') }}</button>
-      </template>
-      <template v-else-if="panel === 'add'">
-        <h2>{{ t('invite') }}</h2>
-        <button class="primary" @click="panel = 'grant'">{{ t('authorize') }}</button>
-        <button v-if="v?.internet" class="secondary" @click="inviteGuest">
-          {{ t('inviteGuest') }}
-        </button>
-        <button v-else class="secondary" @click="panel = 'internet'">
-          {{ t('enableNetwork') }}
+        <button type="button" class="btn btn-ghost btn-block" @click="close">
+          {{ t('local') }}
         </button>
       </template>
-      <AccountPanel
-        v-else-if="panel === 'grant' && v?.center && v.me"
-        initial-grant
-        :center="v.center"
-        :me="v.me"
-        :issue="issue"
-        :busy="sending"
-        :rename="rename"
-        :logout="logout"
-      />
-      <template v-else-if="panel === 'invite' && v?.invite">
-        <h2>{{ t('qr') }}</h2>
-        <img v-if="qr" class="qr" :src="qr" :alt="t('invitation')" />
-        <template v-if="!v.center"
-          ><p>{{ t('code') }}</p>
-          <b class="code">{{ v.invite.code }}</b></template
-        >
-        <small>{{ t('time', { n: countdown(v.invite.until) }) }}</small><button
-          class="primary"
-          @click="copy"
-        >
-          <Copy />{{ t('copy') }}
-        </button>
-      </template>
-      <template v-else-if="panel === 'clear' || panel === 'revoke'">
-        <h2 class="break">
-          {{ panel === 'clear' ? t('sureClear') : t('sure', { name: selected?.name }) }}
-        </h2>
-        <button class="secondary danger" @click="commit(panel)">
+
+      <button
+        v-else-if="panel === 'invite' && v?.invite"
+        type="button"
+        class="btn btn-primary btn-block"
+        @click="copy"
+      >
+        <Copy />{{ t('copy') }}
+      </button>
+
+      <div v-else-if="panel === 'clear' || panel === 'revoke'" class="btn-row">
+        <button type="button" class="btn btn-secondary" @click="close">{{ t('cancel') }}</button>
+        <button type="button" class="btn btn-danger" @click="commit(panel)">
           {{ t(panel === 'clear' ? 'clear' : 'remove') }}
         </button>
+      </div>
+
+      <template v-else-if="selected && panel === 'edit'">
+        <button
+          v-if="selected.kind !== 'web' || (v?.center && !selected.guest)"
+          type="button"
+          class="btn btn-primary btn-block"
+          @click="commit('preference')"
+        >
+          {{ t('save') }}
+        </button>
+        <button
+          v-if="host"
+          type="button"
+          class="btn btn-ghost is-danger btn-block"
+          @click="panel = 'revoke'"
+        >
+          {{ t('remove') }}
+        </button>
       </template>
-      <template v-else-if="selected">
-        <h2 class="break">{{ selected.name }}</h2>
-        <template v-if="panel === 'send'">
-          <button class="primary" @click="sendSelected('pick')"><Files />{{ t('attach') }}</button>
-          <button class="secondary" @click="sendSelected('folder')">
-            <FolderArchive />{{ t('folder') }}
-          </button>
-        </template>
-        <template v-if="panel === 'edit'">
-          <small class="break">{{ selected.id }}</small>
-          <template v-if="selected.kind !== 'web' || (v?.center && !selected.guest)">
-            <label
-              >{{ t(v?.center ? 'rename' : 'alias') }}<input v-model="alias" maxlength="30"
-            /></label>
-            <button
-              v-if="selected.kind !== 'web'"
-              class="switchrow"
-              role="switch"
-              :aria-checked="auto"
-              @click="auto = !auto"
-            >
-              {{ t('auto') }}<span class="toggle" :class="{ on: auto }" />
-            </button>
-            <button class="primary" @click="commit('preference')">{{ t('save') }}</button>
-          </template>
-          <button v-if="host" class="link danger" @click="panel = 'revoke'">
-            {{ t('remove') }}
-          </button>
-        </template>
-      </template>
-    </section>
-  </div>
+    </template>
+  </ModalSheet>
+
   <div v-if="message" class="toast" role="status">{{ message }}</div>
 </template>
+
+<style scoped>
+.setup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-title {
+  text-align: center;
+}
+
+.drop-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--line-strong);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.modal-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.modal-copy {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+  text-align: center;
+}
+
+.id-chip {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+</style>

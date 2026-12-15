@@ -132,6 +132,7 @@ impl Engine {
             "refresh" => self.wake.notify_one(),
             "dismiss" => self.lock().error = None,
             "clear" => self.clear_history()?,
+            "removeHistory" => self.remove_history(id)?,
             "cancel" => {
                 let mut s = self.lock();
                 if s.jobs.contains_key(id) {
@@ -177,7 +178,7 @@ impl Engine {
             "name" | "owner" | "busy" | "expired" | "bound" | "invalid" | "no_group"
             | "unknown" | "invite" | "filename" | "file" | "denied" | "offline" | "save"
             | "cancelled" | "limit" | "address" | "removed" | "centerOffline" | "credentials"
-            | "rate" | "conflict" | "clock" => code,
+            | "rate" | "conflict" | "clock" | "missing" => code,
             _ => "failed".into(),
         }
     }

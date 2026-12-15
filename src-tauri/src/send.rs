@@ -49,9 +49,11 @@ async fn send_one(queue: &Queue, app: &Engine, peer: &str, path: PathBuf) -> Res
         .context("filename")?
         .to_owned();
     if path.is_dir() {
+        let origin = path.clone();
         let file = tokio::task::spawn_blocking(move || zip_folder(&path)).await??;
         ensure!(!queue.lock().stopped, "cancelled");
-        app.send(peer, file.path(), &format!("{name}.zip")).await?;
+        app.send_with_origin(peer, file.path(), &format!("{name}.zip"), Some(&origin))
+            .await?;
     } else {
         ensure!(!queue.lock().stopped, "cancelled");
         app.send(peer, &path, &name).await?

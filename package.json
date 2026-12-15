@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vue-tsc --noEmit && vite build && node scripts/installable.mjs",
-    "test:web": "node --experimental-strip-types --test tests/relay-transport.test.mjs",
+    "test:web": "node --experimental-strip-types --test tests/relay-transport.test.mjs tests/web-storage.test.mjs",
     "desktop": "tauri dev",
     "package": "tauri build --no-bundle",
     "preview": "vite preview",

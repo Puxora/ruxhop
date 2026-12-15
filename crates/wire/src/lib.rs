@@ -11,7 +11,7 @@ use std::{collections::BTreeSet, net::SocketAddr};
 pub const ALPN: &[u8] = b"relayleaf/v1";
 pub const MAX_HEADER: usize = 64 * 1024;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024 * 1024;
-pub const WEB_LIMIT: u64 = 96 * 1024 * 1024;
+pub const WEB_LIMIT: u64 = MAX_FILE;
 const DOMAIN: &[u8] = b"Relayleaf/roster/1\0";
 pub const PREFIX: &str = "relayleaf:1:";
 

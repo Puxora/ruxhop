@@ -71,6 +71,8 @@ pub struct Job {
     pub incoming: bool,
     pub status: String,
     pub time: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 pub struct Pending {
     pub details: Value,
@@ -271,6 +273,34 @@ impl Engine {
             d.recent.clear();
             Ok(())
         })
+    }
+    pub fn remove_history(&self, id: &str) -> Result<()> {
+        ensure!(!id.is_empty(), "invalid");
+        self.lock().disk.edit(&self.dir, |d| {
+            d.recent.retain(|j| j.id != id);
+            Ok(())
+        })
+    }
+    pub fn history_path(&self, id: &str) -> Option<std::path::PathBuf> {
+        let s = self.lock();
+        let job = s
+            .disk
+            .recent
+            .iter()
+            .find(|j| j.id == id)
+            .or_else(|| s.jobs.get(id))?;
+        if let Some(path) = &job.path {
+            return Some(std::path::PathBuf::from(path));
+        }
+        if job.incoming && job.status == "done" {
+            return Some(self.inbox.join(&job.name));
+        }
+        None
+    }
+    pub fn set_job_path(&self, id: &str, path: &Path) {
+        if let Some(j) = self.lock().jobs.get_mut(id) {
+            j.path = Some(path.to_string_lossy().into_owned());
+        }
     }
     pub fn progress(&self, id: &str, done: u64, status: &str) -> Result<()> {
         let mut s = self.lock();

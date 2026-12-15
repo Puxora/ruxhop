@@ -14,11 +14,17 @@
       {
         "label": "main",
         "title": "Relayleaf",
-        "width": 442,
-        "height": 650,
-        "minWidth": 354,
-        "minHeight": 506,
+        "width": 440,
+        "height": 660,
+        "minWidth": 380,
+        "minHeight": 520,
+        "maxWidth": 540,
+        "maxHeight": 860,
         "center": true,
+        "decorations": false,
+        "maximizable": false,
+        "shadow": true,
+        "resizable": true,
         "dragDropEnabled": true
       }
     ],
