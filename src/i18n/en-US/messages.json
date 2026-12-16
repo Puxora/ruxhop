@@ -320,6 +320,8 @@
   "activeTransfers": "Active",
   "recentTransfers": "History",
   "accountSection": "Account",
+  "accountLabel": "Account",
+  "centerServer": "Device center",
   "preferencesSection": "Connection & Appearance",
   "automationSection": "AI & CLI",
   "automationControl": "Allow local CLI control",

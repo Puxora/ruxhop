@@ -320,6 +320,8 @@
   "activeTransfers": "进行中",
   "recentTransfers": "历史记录",
   "accountSection": "账号信息",
+  "accountLabel": "账号",
+  "centerServer": "设备中心",
   "preferencesSection": "连接与外观",
   "automationSection": "AI 与命令行",
   "automationControl": "允许本机命令行控制",

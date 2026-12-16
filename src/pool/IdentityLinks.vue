@@ -25,10 +25,6 @@ const available = computed(() => {
   return props.embedded ? list.filter((id) => props.center.providers?.[id] === true) : list
 })
 
-function providerHandle(id: Provider): string | undefined {
-  return props.center.identities?.[id]?.trim() || undefined
-}
-
 function check(result: LinkProof, provider: Provider) {
   if (!result.proof || result.provider !== provider || !result.identity?.startsWith(provider + ':'))
     throw 'invalid'
@@ -93,9 +89,7 @@ async function confirmLink() {
         </span>
         <span class="linked-badge">
           <Check :size="12.5" />
-          <span class="linked-label">
-            {{ providerHandle(id) ? `@${providerHandle(id)}` : t('auth.linked') }}
-          </span>
+          <span class="linked-label">{{ t('auth.linked') }}</span>
         </span>
       </div>
 

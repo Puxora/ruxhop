@@ -9,6 +9,7 @@ import {
   Monitor,
   Pencil,
   QrCode,
+  Server,
   UserRound,
   X,
 } from 'lucide-vue-next'
@@ -200,18 +201,28 @@ if (props.initialGrant) void perform(make)
 
     <template v-else>
       <div class="group-card">
-        <div class="group-row account-head-row">
+        <div class="group-row">
           <span class="settings-icon-tile is-brand" aria-hidden="true">
             <UserRound />
           </span>
           <div class="info">
-            <AppTooltip :content="displayAccount" only-when-truncated block>
-              <span class="info-title account-name">{{ displayAccount }}</span>
-            </AppTooltip>
-            <AppTooltip :content="center.url" only-when-truncated block>
-              <span class="info-sub">{{ displayHost }}</span>
-            </AppTooltip>
+            <span class="info-title">{{ t('accountLabel') }}</span>
           </div>
+          <AppTooltip :content="displayAccount" only-when-truncated>
+            <span class="row-value is-strong">{{ displayAccount }}</span>
+          </AppTooltip>
+        </div>
+
+        <div class="group-row">
+          <span class="settings-icon-tile" aria-hidden="true">
+            <Server />
+          </span>
+          <div class="info">
+            <span class="info-title">{{ t('centerServer') }}</span>
+          </div>
+          <AppTooltip :content="center.url">
+            <span class="row-value is-host">{{ displayHost }}</span>
+          </AppTooltip>
         </div>
 
         <form v-if="editing" class="group-row edit-row" @submit.prevent="perform(save)">
@@ -361,15 +372,6 @@ if (props.initialGrant) void perform(make)
   color: var(--ink);
 }
 
-.account-head-row {
-  padding-top: 12px;
-  padding-bottom: 12px;
-}
-
-.account-name {
-  font-weight: 600;
-}
-
 .edit-row {
   gap: 8px;
 }
@@ -382,13 +384,23 @@ if (props.initialGrant) void perform(make)
 }
 
 .row-value {
-  max-width: 170px;
+  max-width: 210px;
   font-size: 13px;
   color: var(--ink-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   flex-shrink: 0;
+}
+
+.row-value.is-strong {
+  color: var(--ink);
+  font-weight: 580;
+}
+
+.row-value.is-host {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .row-trailing {
