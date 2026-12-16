@@ -1,0 +1,25 @@
+name: ruxhop-shared-relay
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_CENTER: ${NODE_CENTER:?Set the center HTTPS origin}
+      NODE_URL: ${NODE_URL:?Set your relay HTTPS origin}
+      NODE_INVITATION: ${NODE_INVITATION:-}
+      NODE_TOKEN: ${NODE_TOKEN:?Generate a persistent node token}
+      NODE_CONNECTIONS: ${NODE_CONNECTIONS:-64}
+      NODE_MBPS: ${NODE_MBPS:-20}
+      NODE_MONTHLY_GIB: ${NODE_MONTHLY_GIB:-0}
+      NODE_LISTEN: "0.0.0.0:3340"
+    ports:
+      - "127.0.0.1:${NODE_PORT:-3340}:3340"
+    volumes:
+      - usage:/var/lib/ruxhop
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+volumes:
+  usage:

@@ -1,21 +1,39 @@
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from config.settings import settings
+from core import shared
 from model.tables import Account, Base, Device, Grant, UsedNonce
+from repository.identity import IdentityStore, import_legacy_identities
+from repository.pool import PoolStore
 
 url = make_url(settings.database_url)
-engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+engine = create_engine(
+    url,
+    pool_pre_ping=True,
+    hide_parameters=True,
+    connect_args={"timeout": 15} if url.get_backend_name() == "sqlite" else {},
+)
+_sweep = Lock()
+_next_cleanup = 0.0
 
 
 def initialize():
     if engine.dialect.name == "sqlite" and url.database:
         Path(url.database).parent.mkdir(parents=True, exist_ok=True)
-    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        if engine.dialect.name == "sqlite":
+            connection.exec_driver_sql("PRAGMA journal_mode=WAL")
+        elif engine.dialect.name == "postgresql":
+            connection.exec_driver_sql("SELECT pg_advisory_xact_lock(168522123)")
+        Base.metadata.create_all(connection)
+        import_legacy_identities(connection)
 
 
 def has_active_device(endpoint_id: str, at: int) -> bool:
@@ -25,14 +43,14 @@ def has_active_device(endpoint_id: str, at: int) -> bool:
 
 
 @contextmanager
-def transaction():
+def transaction(write=True):
     with Session(engine) as db, db.begin():
-        if engine.dialect.name == "sqlite":
+        if write and engine.dialect.name == "sqlite":
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         yield Directory(db)
 
 
-class Directory:
+class Directory(PoolStore, IdentityStore):
     def __init__(self, db: Session):
         self.db = db
 
@@ -42,9 +60,11 @@ class Directory:
     def get_device(self, key):
         return self.db.get(Device, key, populate_existing=True)
 
-    def list_devices(self, username):
+    def list_devices(self, username, at):
         return self.db.scalars(
-            select(Device).where(Device.username == username).order_by(Device.id)
+            select(Device)
+            .where(Device.username == username, (Device.until == 0) | (Device.until > at))
+            .order_by(Device.id)
         ).all()
 
     def save(self, record):
@@ -57,14 +77,13 @@ class Directory:
         self.db.flush()
 
     def clear_account(self, username):
+        self.revoke_sessions(username)
         for table in (Grant, Device):
             self.db.execute(delete(table).where(table.username == username))
 
     def consume(self, digest, now):
         return self.db.scalar(
-            delete(Grant)
-            .where(Grant.digest == digest, Grant.until > now)
-            .returning(Grant.username)
+            delete(Grant).where(Grant.digest == digest, Grant.until > now).returning(Grant.username)
         )
 
     def new_grant(self, grant):
@@ -72,9 +91,18 @@ class Directory:
         self.save(grant)
 
     def register_nonce(self, nonce, now, until):
-        for table in (UsedNonce, Grant):
-            self.db.execute(delete(table).where(table.until <= now))
-        self.db.execute(delete(Device).where(Device.until > 0, Device.until <= now))
+        global _next_cleanup
+        with _sweep:
+            due = monotonic() >= _next_cleanup
+            if due:
+                _next_cleanup = monotonic() + 60
+        if due:
+            self.sweep_sessions(now)
+            for table in (UsedNonce, Grant):
+                self.db.execute(delete(table).where(table.until <= now))
+            self.db.execute(delete(Device).where(Device.until > 0, Device.until <= now))
+        if settings.redis_url:
+            return shared.claim_nonce(nonce, until - now)
         if self.db.get(UsedNonce, nonce):
             return False
         self.save(UsedNonce(nonce=nonce, until=until))

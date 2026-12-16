@@ -4,7 +4,19 @@ use state::State;
 use std::collections::HashSet;
 
 #[derive(Clone, Serialize, Deserialize)]
+pub struct PoolInfo {
+    pub community: bool,
+    pub region: String,
+    pub source: String,
+    pub account_mbps: u32,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Directory {
+    #[serde(default)]
+    pub pool: Option<PoolInfo>,
+    #[serde(default)]
+    pub providers: std::collections::BTreeMap<String, bool>,
     #[serde(default)]
     pub url: String,
     #[serde(default)]

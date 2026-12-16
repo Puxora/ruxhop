@@ -3,5 +3,7 @@ pub mod control;
 #[cfg(any(windows, target_os = "macos", test))]
 pub mod desktop;
 pub mod installation;
+#[cfg(any(windows, target_os = "macos", test))]
+pub mod oauth;
 pub mod send;
 pub mod update;

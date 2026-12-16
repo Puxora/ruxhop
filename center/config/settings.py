@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, HttpUrl, field_validator
+from pydantic import Field, HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,12 +12,44 @@ class Settings(BaseSettings):
     bundled_relay: bool = False
     relay_url: HttpUrl | None = None
 
-    @field_validator("relay_url", mode="before")
+    public_url: HttpUrl | None = None
+    redis_url: SecretStr | None = None
+    pool_enabled: bool = False
+    pool_admin_token: SecretStr | None = Field(default=None, min_length=32)
+    account_mbps: int = Field(default=4, ge=1, le=10000)
+    linuxdo_client_id: str | None = None
+    linuxdo_client_secret: SecretStr | None = None
+    github_client_id: str | None = None
+    github_client_secret: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def deployment(self):
+        if self.pool_enabled and (not self.relay_url or self.bundled_relay):
+            raise ValueError("共享池需要独立的官方中继地址，不能与内置私有中继混用")
+        for name, client, secret in (
+            ("Linux DO", self.linuxdo_client_id, self.linuxdo_client_secret),
+            ("GitHub", self.github_client_id, self.github_client_secret),
+        ):
+            if (client or secret) and not (self.public_url and client and secret):
+                raise ValueError(f"请完整配置 {name} 应用和设备中心公网地址")
+        return self
+
+    @field_validator(
+        "relay_url",
+        "public_url",
+        "pool_admin_token",
+        "redis_url",
+        "linuxdo_client_id",
+        "linuxdo_client_secret",
+        "github_client_id",
+        "github_client_secret",
+        mode="before",
+    )
     @classmethod
-    def empty_relay(cls, value):
+    def empty_optional(cls, value):
         return None if value == "" else value
 
-    @field_validator("relay_url")
+    @field_validator("relay_url", "public_url")
     @classmethod
     def validate_relay(cls, value: HttpUrl | None) -> HttpUrl | None:
         if value is not None and (
@@ -29,7 +61,7 @@ class Settings(BaseSettings):
             or value.path != "/"
             or value.port == 0
         ):
-            raise ValueError("中继地址必须为 HTTPS 源地址，不能包含凭据、路径、查询参数或片段")
+            raise ValueError("服务地址必须为 HTTPS 源地址，不能包含凭据、路径、查询参数或片段")
         return value
 
     @property

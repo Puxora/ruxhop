@@ -1,4 +1,20 @@
+export interface PoolInfo {
+  community: boolean
+  source: 'official' | 'community'
+  region: string
+  account_mbps: number
+}
+export type Provider = 'linuxdo' | 'github'
+export type ProviderStatus = Partial<Record<Provider, boolean>>
+export interface LinkProof {
+  proof: string
+  provider: Provider
+  identity: string
+  expires: number
+}
 export interface Center {
+  providers?: ProviderStatus
+  pool?: PoolInfo | null
   relay?: string | null
   url: string
   account: string

@@ -82,7 +82,22 @@ impl Engine {
                 payload["token"] = args["token"].clone();
                 "/v1/auth/redeem"
             }
-            "list" => "/v1/device/list",
+            "list" => {
+                if current.as_ref().is_some_and(|c| c.pool.is_some()) && self.busy() {
+                    payload["transferring"] = json!(true);
+                }
+                "/v1/device/list"
+            }
+            "pool" => {
+                ensure!(!self.busy(), "busy");
+                let pool = current
+                    .as_ref()
+                    .and_then(|c| c.pool.as_ref())
+                    .context("invalid")?;
+                payload["community"] = json!(args["community"].as_bool().context("invalid")?);
+                payload["region"] = json!(args["region"].as_str().unwrap_or(&pool.region));
+                "/v1/pool/preference/update"
+            }
             "rename" => {
                 payload["name"] = args["name"].clone();
                 payload["target"] = args["target"].clone();
@@ -91,6 +106,11 @@ impl Engine {
             "remove" => {
                 payload["target"] = args["target"].clone();
                 "/v1/device/remove"
+            }
+            "link" => {
+                payload["provider"] = args["provider"].clone();
+                payload["proof"] = args["proof"].clone();
+                "/v1/oauth/link/confirm"
             }
             "grant" => "/v1/grant/create",
             _ => anyhow::bail!("invalid"),
@@ -150,6 +170,15 @@ impl Engine {
                     old.registration == next.registration && old.account == next.account,
                     "invalid"
                 );
+            }
+            if !login && op == "list" && self.busy() {
+                // Preserve a live direct transfer while the center replaces an offline relay.
+                next.relay = self
+                    .lock()
+                    .disk
+                    .center
+                    .as_ref()
+                    .and_then(|c| c.relay.clone());
             }
             self.update_directory(next)?;
         }

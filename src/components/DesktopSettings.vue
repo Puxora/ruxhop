@@ -22,13 +22,17 @@ import AccountPanel from '../AccountPanel.vue'
 import AppTooltip from './AppTooltip.vue'
 import ShortcutRecorder from './ShortcutRecorder.vue'
 import SmoothSwitch, { type SwitchOption } from './SmoothSwitch.vue'
-import type { Center, Grant } from '../account'
+import PoolPreference from '../pool/PoolPreference.vue'
+import IdentityLinks from '../pool/IdentityLinks.vue'
+import type { Center, Grant, LinkProof } from '../account'
 import type { UpdateInfo, UpdateState } from '../desktop'
 import { useTheme, type ThemeMode } from '../theme'
 import { formatMiddleEllipsis } from '../utils/format'
 
 const props = defineProps<{
   center?: Center
+  linkIdentity?: (proof: LinkProof) => Promise<void>
+  updatePool?: (community: boolean) => Promise<void>
   me?: string
   id?: string
   host?: boolean
@@ -116,6 +120,11 @@ function onLocaleChange(value: string) {
         :rename="rename"
         :logout="logout"
       />
+      <IdentityLinks
+        v-if="id && linkIdentity && !center.temporary && !center.blocked && Object.keys(center.providers || {}).length"
+        :key="id + center.account + center.url"
+        :center="center" :device="id" :desktop="desktop" :busy="busy" :confirm="linkIdentity"
+      />
     </template>
 
     <template v-else-if="desktop && me && id">
@@ -144,6 +153,12 @@ function onLocaleChange(value: string) {
     </div>
 
     <div class="group-card">
+      <PoolPreference
+        v-if="center?.pool && !center.temporary && updatePool"
+        :pool="center.pool"
+        :update="updatePool"
+        :busy="busy"
+      />
       <button
         v-if="autoAll !== undefined"
         type="button"

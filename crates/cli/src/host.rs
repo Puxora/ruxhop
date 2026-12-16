@@ -193,6 +193,16 @@ impl Host {
                 app.directory_action(request).await?;
                 self.queue.forget_tasks();
             }
+            Call::Set(key, value) if key == "pool" => {
+                ensure!(!app.busy(), "busy");
+                let community = match value.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => anyhow::bail!("invalid"),
+                };
+                app.directory_action(json!({"op":"pool","community":community}))
+                    .await?;
+            }
             Call::Set(key, value) => {
                 cfg.set(&key, &value)?;
                 cfg.validate(&self.paths)?;

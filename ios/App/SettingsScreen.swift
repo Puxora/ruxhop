@@ -6,7 +6,7 @@ struct SettingsScreen: View {
     @State private var confirmClear = false
 
     private var appVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.4.2"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.5.2"
     }
 
     var body: some View {

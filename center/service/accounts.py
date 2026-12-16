@@ -14,14 +14,19 @@ from constants.limits import (
 from core.errors import Problem
 from model.tables import Account, Device, Grant
 from repository.directory import transaction
-from schema.requests import Login, Member, Redeem, Remove, Rename, Username
+from schema.identity import ConfirmLink
+from schema.pool import Preference
+from schema.requests import Login, Member, Poll, Redeem, Remove, Rename, Username
+from service import identity, pool, providers
 from utils.security import check_password, digest, hasher, now, verify
 
 ACTIONS = {
     "/v1/auth/login": Login,
     "/v1/auth/redeem": Redeem,
     "/v1/grant/create": Member,
-    "/v1/device/list": Member,
+    "/v1/oauth/link/confirm": ConfirmLink,
+    "/v1/device/list": Poll,
+    "/v1/pool/preference/update": Preference,
     "/v1/device/rename": Rename,
     "/v1/device/remove": Remove,
 }
@@ -55,10 +60,10 @@ def enroll(store, key, cmd, at, encoded):
         raise Problem(401, "凭证无效或已过期")
     previous = store.get_device(key)
     if previous:
-        if previous.username != username:
+        if previous.username != username and (not previous.until or previous.until > at):
             raise Problem(409, "设备已绑定其他账号")
         store.forget(previous)
-    if len(store.list_devices(username)) >= MAX_DEVICES:
+    if len(store.list_devices(username, at)) >= MAX_DEVICES:
         raise Problem(409, "设备数已达上限")
     me = Device(
         id=key,
@@ -84,11 +89,20 @@ def member(store, key, cmd, at):
         or (device.until and device.until <= at)
     ):
         raise Problem(403, "这台设备的授权已失效，请重新登录")
-    device.last = at
+    if at - device.last >= 5:
+        device.last = at
     return device
 
 
-def roster(store, me, at):
+def provider_status(store, me):
+    enabled = [key for key, active in providers.enabled().items() if active]
+    if me.until or not enabled:
+        return {}
+    linked = store.providers(me.username)
+    return {key: key in linked for key in enabled}
+
+
+def roster(store, me, at, transferring=False):
     expiry = at + settings.lease_seconds
     if me.until:
         expiry = min(expiry, me.until)
@@ -97,7 +111,8 @@ def roster(store, me, at):
         "registration": me.registration,
         "expires": expiry,
         "temporary": bool(me.until),
-        "relay": settings.relay,
+        "providers": provider_status(store, me),
+        **pool.route(store, me.username, at, transferring),
         "members": [
             {
                 "id": m.id,
@@ -107,7 +122,7 @@ def roster(store, me, at):
                 "until": m.until,
                 "online": at - m.last < ONLINE_WINDOW,
             }
-            for m in store.list_devices(me.username)
+            for m in store.list_devices(me.username, at)
         ],
     }
 
@@ -131,6 +146,18 @@ def execute(store, key, cmd, path, at, encoded):
             )
         )
         return {"token": token, "expires": at + QR_LIFETIME}
+    if isinstance(cmd, ConfirmLink):
+        identity.confirm_link(store, me, cmd)
+    if isinstance(cmd, Preference):
+        pool.require_pool()
+        if me.until:
+            raise Problem(401, "请在常用设备上修改中继偏好")
+        pref = pool.preference(store, me.username)
+        if pref.busy_until > at:
+            raise Problem(409, "账号有传输正在进行，稍后再试")
+        if (pref.community, pref.region) != (cmd.community, cmd.region):
+            pref.community, pref.region = cmd.community, cmd.region
+            pref.until = 0
     if isinstance(cmd, Remove):
         other = store.get_device(cmd.target)
         if not other or other.username != me.username or (me.until and other.id != key):
@@ -141,7 +168,7 @@ def execute(store, key, cmd, path, at, encoded):
             store.forget(other)
             if key == cmd.target:
                 return {}
-    return roster(store, me, at)
+    return roster(store, me, at, isinstance(cmd, Poll) and cmd.transferring)
 
 
 def dispatch(packet, path):
@@ -156,7 +183,7 @@ def dispatch(packet, path):
         raise Problem(408, "请校准设备时间")
     encoded = None
     if isinstance(cmd, Login):
-        with transaction() as store:
+        with transaction(write=False) as store:
             account = store.get_account(cmd.username)
             encoded = account.password_hash if account else None
         if not check_password(encoded, cmd.password.get_secret_value()):

@@ -167,6 +167,8 @@ impl Guest {
                     | "/v1/device/remove"
                     | "/v1/device/rename"
                     | "/v1/grant/create"
+                    | "/v1/pool/preference/update"
+                    | "/v1/oauth/link/confirm"
             )
         {
             return Err("denied".into());

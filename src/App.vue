@@ -13,6 +13,12 @@ useTheme()
 const chrome = provideChrome()
 
 const desktop = isTauri()
+const query = new URLSearchParams(location.search)
+const portal = !desktop && query.has('pool')
+  ? defineAsyncComponent(() => import('./pool/PoolAdmin.vue'))
+  : !desktop && query.has('login') && !['web', 'link'].includes(query.get('login') || '')
+    ? defineAsyncComponent(() => import('./pool/LoginPortal.vue'))
+    : null
 const macDesktop = desktop && isMacDesktop()
 const settingsOpen = ref(false)
 const surface = desktop
@@ -51,7 +57,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="shell" :class="desktop ? 'desktop-shell' : 'web-shell'">
+  <component :is="portal" v-if="portal" />
+  <main v-else class="shell" :class="desktop ? 'desktop-shell' : 'web-shell'">
     <TitleBar
       v-if="!macDesktop"
       :settings-open="settingsOpen"

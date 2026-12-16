@@ -23,6 +23,7 @@ import QRCode from 'qrcode'
 import { invoke } from '@tauri-apps/api/core'
 import type { Credentials, Grant } from './account'
 import CenterLogin from './CenterLogin.vue'
+import type { LinkProof } from './account'
 import Artwork from './Artwork.vue'
 import AppTooltip from './components/AppTooltip.vue'
 import ClipboardPanel, { type ClipboardDisplayItem } from './components/ClipboardPanel.vue'
@@ -456,6 +457,17 @@ const center = async <T = unknown,>(request: object) => {
   return data
 }
 
+async function useLan() {
+  if (v.value?.internet && !await act('network', { value: false })) return
+  login.value = false
+  closeSettings()
+  page.value = 'home'
+}
+
+async function linkIdentity({ proof, provider }: LinkProof) {
+  await center({ op: 'link', proof, provider })
+}
+
 async function signIn(data: Credentials) {
   await center(data)
   page.value = 'home'
@@ -487,6 +499,9 @@ async function rename(nextName: string) {
   await center({ op: 'rename', target: v.value?.id, name: nextName })
 }
 
+const updatePool = async (community: boolean) => {
+  await center({ op: 'pool', community })
+}
 const issue = () => center<Grant>({ op: 'grant' })
 const fmt = (secs: number) =>
   new Date(secs * 1000).toLocaleString(locale.value, {
@@ -956,6 +971,8 @@ watch(
         :hide-back="!mac || showMacSplit"
         :initial-name="preferredLoginName"
         :submit="signIn"
+        :allow-local="!v.center && !v.revoked"
+        @local="useLan"
         @back="login = false"
       />
 
@@ -963,6 +980,8 @@ watch(
     <DesktopSettings
       desktop
       :center="v.center"
+      :update-pool="updatePool"
+      :link-identity="linkIdentity"
       :me="v.me"
       :id="v.id"
       :host="host"

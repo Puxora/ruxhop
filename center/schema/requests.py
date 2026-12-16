@@ -1,5 +1,6 @@
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, AfterValidator
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
 
 Key = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
 Token = Annotated[str, Field(pattern="^[a-f0-9]{32}$")]
@@ -46,6 +47,10 @@ class Redeem(Enroll):
 
 class Member(Action):
     registration: Token
+
+
+class Poll(Member):
+    transferring: bool = False
 
 
 class Remove(Member):

@@ -7,9 +7,9 @@
 运行 `uname -m` 查看架构。下载对应的 `ruxhop-cli-版本-linux-架构.tar.gz` 和同名的 `.sha256` 校验文件。以下以 x86_64 为例，在下载目录执行。
 
 ```sh
-sha256sum -c ruxhop-cli-0.4.2-linux-x86_64.tar.gz.sha256
-tar -xzf ruxhop-cli-0.4.2-linux-x86_64.tar.gz
-cd ruxhop-cli-0.4.2-linux-x86_64
+sha256sum -c ruxhop-cli-0.5.2-linux-x86_64.tar.gz.sha256
+tar -xzf ruxhop-cli-0.5.2-linux-x86_64.tar.gz
+cd ruxhop-cli-0.5.2-linux-x86_64
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ruxhop -v
@@ -27,6 +27,20 @@ ruxhop
 - 用 `ruxhop login --grant` 粘贴其他设备生成的完整一次性授权内容，核对中心地址后确认。服务器会成为账号中的常用设备。
 - 用 `ruxhop logout` 从中心注销当前设备。若之前有本地设备组，退出后恢复该组。
 - 不使用设备中心时，按下文的本地设备组流程配对。
+
+## 公共账号与共享中继
+
+中心启用 Linux DO 或 GitHub 后，可在有浏览器的设备上打开中心的 `/?login`。登录后在 Linux 上执行 `ruxhop login --grant`，粘贴完整授权内容。也可以通过 `--server` 指定中心地址并校验授权来源。授权码两分钟内有效，不能重复使用。
+
+使用支持共享池的中心时，账号默认使用官方中继。社区节点能看到设备公钥、IP 和流量信息，传输内容经过端到端加密。以下设置会影响这个账号的所有设备。仅在同意使用第三方节点时执行开启命令。
+
+```sh
+ruxhop config set pool on
+ruxhop status --json
+ruxhop config set pool off
+```
+
+状态里的 `center.pool.source` 表示当前分配的中继。直连文件不受账号中继带宽上限影响。仅处于局域网模式时，仍需开启互联网互传才能跨网。
 
 ## 发文件
 

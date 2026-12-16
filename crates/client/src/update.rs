@@ -18,6 +18,12 @@ pub fn is_allowed_url(raw: &str) -> bool {
     {
         return false;
     }
+    if let Some(origin) = option_env!("VITE_RUXHOP_PUBLIC_URL")
+        && origin.starts_with("https://")
+        && trimmed == format!("{}/?login", origin.trim_end_matches('/'))
+    {
+        return true;
+    }
     trimmed == REPO_URL
         || trimmed.starts_with(&format!("{REPO_URL}/"))
         || trimmed.starts_with("https://objects.githubusercontent.com/")
@@ -26,21 +32,62 @@ pub fn is_allowed_url(raw: &str) -> bool {
 
 pub fn open_allowed_url(raw: &str) -> Result<()> {
     ensure!(is_allowed_url(raw), "invalid");
-    let url = raw.trim();
-    #[cfg(windows)]
-    {
-        std::process::Command::new("explorer.exe")
-            .arg(url)
-            .spawn()?;
-    }
+    launch_browser(raw.trim())
+}
+
+#[cfg(windows)]
+pub(crate) fn launch_browser(url: &str) -> Result<()> {
+    use windows_sys::Win32::{
+        System::Com::{
+            COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+        },
+        UI::{
+            Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
+            WindowsAndMessaging::SW_SHOWNORMAL,
+        },
+    };
+    // Only called with a validated update URL or a URL built by BrowserFlow.
+    ensure!(!url.contains('\0'), "invalid");
+    let target = url.encode_utf16().chain([0]).collect::<Vec<_>>();
+    // Shell extensions may require STA. Keep COM independent of Tauri/Tokio workers.
+    std::thread::Builder::new()
+        .name("ruxhop-browser".into())
+        .spawn(move || {
+            let mut info = SHELLEXECUTEINFOW {
+                cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+                fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+                lpVerb: windows_sys::core::w!("open"),
+                lpFile: target.as_ptr(),
+                nShow: SW_SHOWNORMAL,
+                ..Default::default()
+            };
+            // SAFETY: target and the nul-terminated verb are valid for the full
+            // synchronous shell call. COM is released on this same thread.
+            unsafe {
+                let flags = (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32;
+                ensure!(CoInitializeEx(std::ptr::null(), flags) >= 0, "browserOpen");
+                let opened = ShellExecuteExW(&mut info);
+                CoUninitialize();
+                ensure!(opened != 0, "browserOpen");
+            }
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| anyhow::anyhow!("browserOpen"))?
+}
+
+#[cfg(not(windows))]
+pub(crate) fn launch_browser(url: &str) -> Result<()> {
     #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg(url).spawn()?;
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::process::Command::new("xdg-open").arg(url).spawn()?;
-    }
+    let command = "open";
+    #[cfg(not(target_os = "macos"))]
+    let command = "xdg-open";
+    let status = std::process::Command::new(command)
+        .arg(url)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()?;
+    ensure!(status.success(), "browserOpen");
     Ok(())
 }
 

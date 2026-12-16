@@ -1,0 +1,22 @@
+[package]
+name = "ruxhop-relay"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+axum = { version = "0.8", features = ["ws"] }
+bytes = "1"
+futures-channel = { version = "0.3", features = ["sink"] }
+futures-util = { version = "0.3", features = ["sink"] }
+iroh-relay = { version = "1.7", default-features = false, features = ["server", "tls-ring"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+time = { version = "0.3", features = ["std"] }
+
+[dev-dependencies]
+iroh-base = "1.7"
+iroh-dns = "1.7"

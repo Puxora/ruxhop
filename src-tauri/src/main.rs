@@ -39,6 +39,7 @@ struct PendingDrop {
 }
 
 struct Host {
+    browser_login: ruxhop_client::oauth::BrowserLogin,
     engine: Arc<RwLock<Arc<Engine>>>,
     clipboard: Arc<clipboard::ClipboardBridge>,
     dir: PathBuf,
@@ -381,9 +382,55 @@ impl Host {
                     if a["value"] == true { "on" } else { "off" },
                 )?;
             }
+            "loginOptions" => {
+                return ruxhop_client::oauth::options(a["url"].as_str().context("address")?).await;
+            }
+            "cancelBrowserLogin" => {
+                self.browser_login
+                    .cancel(a["requestId"].as_str().context("invalid")?);
+                return Ok(Value::Null);
+            }
+            "beginBrowserLogin" => {
+                let device = (a["link"] == true).then(|| app.id());
+                self.browser_login
+                    .begin(
+                        a["requestId"].as_str().context("invalid")?,
+                        a["url"].as_str().context("address")?,
+                        a["provider"].as_str().context("invalid")?,
+                        device.as_deref(),
+                    )
+                    .await?;
+                return Ok(Value::Null);
+            }
+            "openBrowserLogin" | "copyBrowserLogin" => {
+                let url = self
+                    .browser_login
+                    .url(a["requestId"].as_str().context("invalid")?)?;
+                if op == "openBrowserLogin" {
+                    tokio::task::spawn_blocking(move || url.open()).await??;
+                } else {
+                    // Suppress the bridge's automatic broadcast when copying a login link.
+                    let hash = clipboard::sha256_hex(url.as_str().as_bytes());
+                    self.clipboard
+                        .apply_to_os("text/plain".into(), url.as_str().as_bytes().to_vec(), hash)
+                        .await?;
+                }
+                return Ok(Value::Null);
+            }
+            "waitBrowserLogin" => {
+                let result = self
+                    .browser_login
+                    .wait(a["requestId"].as_str().context("invalid")?)
+                    .await;
+                if !matches!(&result, Err(error) if error.to_string() == "cancelled") {
+                    focus(app_handle);
+                }
+                return result;
+            }
             "openUrl" => {
                 let url = a["url"].as_str().context("invalid")?;
-                update::open_allowed_url(url)?;
+                let url = url.to_owned();
+                tokio::task::spawn_blocking(move || update::open_allowed_url(&url)).await??;
             }
             "checkUpdate" => {
                 return update::check_latest().await.context("updateCheckFailed");
@@ -644,6 +691,7 @@ fn main() {
                     dir.clone(),
                 ));
             app.manage(Host {
+                browser_login: Default::default(),
                 engine: engine_slot,
                 clipboard: clipboard_bridge,
                 dir,

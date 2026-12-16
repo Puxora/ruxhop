@@ -69,6 +69,18 @@ pub async fn login(
     let prompt = ui::interactive() && !machine && !args.grant_stdin && !args.password_stdin;
     let credentials = if args.grant || args.grant_stdin {
         ensure!(!machine || args.grant_stdin, "terminal");
+        if prompt
+            && let Some(base) = args
+                .server
+                .as_deref()
+                .or(option_env!("VITE_RUXHOP_PUBLIC_URL"))
+        {
+            println!(
+                "{}  {}/?login",
+                lang.t("浏览器授权", "Browser login"),
+                safe(base.trim_end_matches('/'))
+            );
+        }
         let key = secret(args.grant_stdin, lang.t("一次性授权", "One-time grant"))?;
         let value = grant(key.trim(), args.server)?;
         if prompt
@@ -158,6 +170,9 @@ pub async fn config(
     let mut result = current["config"].clone();
     if current["me"].is_string() {
         result["name"] = current["me"].clone();
+    }
+    if current["center"]["pool"].is_object() {
+        result["pool"] = current["center"]["pool"].clone();
     }
     result["autostart"] = json!(service::enabled(paths));
     result["allow"] = devices(&current)?

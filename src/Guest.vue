@@ -108,7 +108,7 @@ const input = ref<HTMLInputElement>()
 const scanning = ref(false)
 const offer = ref<IncomingOffer>()
 const receiving = ref<ActiveReceive>()
-const signing = ref(false)
+const signing = ref(new URLSearchParams(location.search).get('login') === 'web')
 const panel = ref('')
 const selected = ref<Member>()
 const alias = ref('')
@@ -197,7 +197,8 @@ const {
   rename,
   logout,
   grant,
-} = useDirectory(handle, reset, error)
+  updatePool, linkIdentity,
+} = useDirectory(handle, reset, error, () => busy.value || !!(receiving.value || offer.value))
 
 const {
   items: clipboardItems,
@@ -531,7 +532,10 @@ watch(
     panel.value = ''
     page.value = 'home'
     stageOpen.value = false
-    closeSettings()
+    if (directory.value) signing.value = false
+    if (directory.value && new URLSearchParams(location.search).get('login') === 'link')
+      emit('update:settingsOpen', true)
+    else closeSettings()
   },
 )
 
@@ -897,7 +901,7 @@ onUnmounted(() => {
   </div>
 
   <CenterLogin
-    v-else-if="signing"
+    v-else-if="signing && !directory"
     hide-back
     :initial-name="name"
     :initial-code="grantText"
@@ -913,6 +917,8 @@ onUnmounted(() => {
   <section v-else-if="settingsOpen" class="scroll-area">
     <DesktopSettings
       :center="directory"
+      :update-pool="updatePool"
+      :link-identity="linkIdentity"
       :me="me?.name"
       :id="me?.id"
       :auto-all="autoReceive"

@@ -91,6 +91,17 @@ fn directory(t: Screen, l: Language, v: &Value) -> Vec<String> {
             out.push(t.field(label, format!("{state}  {user}")));
             out.push(t.field("", addr));
         }
+        let pool = &center["pool"];
+        if let Some(rate) = pool["account_mbps"].as_u64() {
+            let source = if pool["source"] == "community" {
+                l.t("社区", "Community")
+            } else if pool["community"] == true {
+                l.t("官方回退", "Official fallback")
+            } else {
+                l.t("官方", "Official")
+            };
+            out.push(t.field(l.t("中继", "Relay"), format!("{source}  ·  {rate} Mbps")));
+        }
     } else if v["revoked"] == true {
         out.push(t.paint(Bad, l.t("  ! 已移出设备组", "  ! Removed from group")));
     } else if v["owner"].is_null() && v["role"] == "desktop" {

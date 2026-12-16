@@ -23,15 +23,37 @@ async function post(key, action, args) {
   return result.data
 }
 
-test('private relay admission, delivery, cancellation and connection reuse', {
-  skip: !password, timeout: 45000,
-}, async (t) => {
+async function loadWeb() {
   globalThis.self = globalThis
   const files = readdirSync(assets)
   const js = files.find(name => /^ruxhop_web-.*\.js$/.test(name))
   const wasm = files.find(name => /^ruxhop_web_bg-.*\.wasm$/.test(name))
   const api = await import(new URL(js, assets))
   await api.default({ module_or_path: readFileSync(new URL(wasm, assets)) })
+  return api
+}
+
+test('only account endpoints can sign a relay preference change', async (t) => {
+  const api = await loadWeb()
+  const seed = randomBytes(32)
+  const login = new api.LoginKey(new Uint8Array(seed))
+  t.after(() => login.free())
+  const endpoint = await api.account(seed, () => {}, origin)
+  t.after(() => endpoint.close())
+  const path = '/v1/pool/preference/update'
+  const body = JSON.stringify({ community: true })
+  assert.throws(() => login.sign(path, body), e => e === 'denied')
+  assert.throws(() => endpoint.sign('/v1/pool/node/update', body), e => e === 'denied')
+  assert.match(endpoint.sign(path, body), /^[a-f0-9]{128}$/)
+  const link = '/v1/oauth/link/confirm'
+  assert.throws(() => login.sign(link, body), e => e === 'denied')
+  assert.match(endpoint.sign(link, body), /^[a-f0-9]{128}$/)
+})
+
+test('private relay admission, delivery, cancellation and connection reuse', {
+  skip: !password, timeout: 45000,
+}, async (t) => {
+  const api = await loadWeb()
   const sockets = []
   const Native = globalThis.WebSocket
   t.mock.method(globalThis, 'WebSocket', class extends Native {

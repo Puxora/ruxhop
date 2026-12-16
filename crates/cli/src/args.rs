@@ -137,7 +137,7 @@ pub struct Login {
     #[arg(
         long,
         conflicts_with = "grant_stdin",
-        help = "粘贴一次性授权 / Prompt for a one-time grant"
+        help = "粘贴授权码，支持 Linux DO / Sign in with a grant or Linux DO"
     )]
     pub grant: bool,
     #[arg(long, help = "从标准输入读取授权 / Read grant from stdin")]
@@ -151,7 +151,10 @@ pub enum ConfigAction {
     #[command(about = "查看当前配置 / Show settings")]
     List,
     #[cfg(target_os = "linux")]
-    #[command(about = "修改配置 / Change a setting")]
+    #[command(
+        about = "修改配置 / Change a setting",
+        after_help = "ruxhop config set pool on|off"
+    )]
     Set { key: String, value: String },
     #[command(about = "允许指定设备自动发送 / Allow automatic receipt")]
     Allow { device: String },

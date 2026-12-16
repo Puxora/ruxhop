@@ -12,7 +12,7 @@ jobs:
           sudo apt-get install -y musl-tools gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       - run: cargo clippy --locked -p ruxhop-cli -p ruxhop-client -p ruxhop-core --all-targets -- -D warnings
-      - run: cargo test --locked -p ruxhop-cli -p ruxhop-client -p ruxhop-core -p ruxhop-wire
+      - run: cargo test --locked -p ruxhop-cli -p ruxhop-client -p ruxhop-core -p ruxhop-wire -p ruxhop-relay
       - run: |
           bash scripts/package-cli.sh x86_64
           bash scripts/package-cli.sh aarch64
@@ -55,6 +55,20 @@ jobs:
           if-no-files-found: error
   center:
     runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: ruxhop_ci
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+      cache:
+        image: redis:7-alpine
+        ports:
+          - 6379/tcp
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     defaults:
       run:
         working-directory: center
@@ -63,6 +77,12 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen --python 3.12
       - run: uv run --frozen python -m pytest -q
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen python -m pytest tests/relay_smoke.py -q
+      - run: uv run --frozen python -m pytest tests/cluster_smoke.py -q
+        env:
+          RUXHOP_DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}@127.0.0.1:${{ job.services.db.ports[5432] }}/ruxhop_ci
+          RUXHOP_REDIS_URL: redis://127.0.0.1:${{ job.services.cache.ports[6379] }}/0
   apple:
     runs-on: macos-15
     steps:

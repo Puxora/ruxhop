@@ -1,5 +1,5 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import type { Credentials, Grant, Center } from '../account'
+import type { Credentials, Grant, Center, LinkProof } from '../account'
 import type { Guest } from '../wasm/ruxhop_web'
 import { readIdentity, saveIdentity, forgetIdentity } from './identity'
 
@@ -65,6 +65,7 @@ export function useDirectory(
   handle: (raw: string, bytes: Uint8Array<ArrayBuffer>) => unknown,
   reset: () => void,
   notify: (e: unknown) => void,
+  transferring: () => boolean,
 ) {
   const directory = ref<Directory>(),
     endpoint = shallowRef<Guest>(),
@@ -176,20 +177,23 @@ export function useDirectory(
       signer.free()
     }
   }
-  async function command(action: string, params: Record<string, string> = {}) {
+  async function command(action: string, params: Record<string, string | boolean> = {}) {
     const ep = endpoint.value,
       registration = directory.value?.registration
     if (!ep || !registration) throw 'removed'
     const current = ++revision
     try {
-      const next = await post<Directory>(ep, '/v1/device/' + action, { registration, ...params })
+      const path = action === 'pool' ? '/v1/pool/preference/update'
+        : action === 'link' ? '/v1/oauth/link/confirm' : '/v1/device/' + action
+      const next = await post<Directory>(ep, path, { registration, ...params })
       if (current !== revision || ep !== endpoint.value) return
       if (action === 'remove' && params.target === ep.id) {
         await clear()
         return
       }
       if (seed && directory.value && relayUrl(next) !== relayUrl(directory.value)) {
-        await open(seed, next, current)
+        if (action === 'list' && transferring()) next.relay = directory.value.relay
+        else await open(seed, next, current)
       }
       apply(next)
       if (key && seed) await saveIdentity(seed, next, key)
@@ -205,7 +209,7 @@ export function useDirectory(
     refreshing = true
     refreshAt = now() + 15
     try {
-      await command('list')
+      await command('list', directory.value.pool && transferring() ? { transferring: true } : {})
     } catch (e) {
       if (e !== 'centerOffline') notify(e)
     } finally {
@@ -237,6 +241,10 @@ export function useDirectory(
     })
   const rename = (name: string, target = me.value!.id) => command('rename', { name, target })
   const remove = (target: string) => command('remove', { target })
+  async function updatePool(community: boolean) {
+    if (transferring()) throw 'busy'
+    await command('pool', { community, region: directory.value?.pool?.region || '' })
+  }
   const logout = () => remove(me.value!.id)
   const handleResumeEvent = () => {
     if (document.visibilityState !== 'hidden') {
@@ -294,5 +302,7 @@ export function useDirectory(
     rename,
     logout,
     grant,
+    updatePool,
+    linkIdentity: ({ proof, provider }: LinkProof) => command('link', { proof, provider }),
   }
 }

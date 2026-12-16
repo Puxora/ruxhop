@@ -1,4 +1,4 @@
-from sqlalchemy import String, ForeignKey, BigInteger
+from sqlalchemy import BigInteger, ForeignKey, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
