@@ -207,7 +207,7 @@
   "unknownPresence": "Unknown status",
   "accountLimit": "Encrypted · Streaming & resume",
   "accountLimitFallback": "Encrypted · 96 MB limit in this browser",
-  "buildVersion": "v0.5.2",
+  "buildVersion": "v0.5.3",
   "auth": {
     "linuxdo": "Linux DO",
     "github": "GitHub",

@@ -70,7 +70,9 @@ def test_provider_exchange(oauth, monkeypatch):
             return httpx.Response(200, json={"access_token": "test-access"})
         assert request.url.path == "/api/user"
         assert request.headers["authorization"] == "Bearer test-access"
-        return httpx.Response(200, json={"id": 42, "active": True, "username": "test"})
+        return httpx.Response(
+            200, json={"id": 42, "active": True, "username": "test", "name": "Display Name"}
+        )
 
     original = httpx.Client
     monkeypatch.setattr(
@@ -80,6 +82,8 @@ def test_provider_exchange(oauth, monkeypatch):
     )
     result = Client(oauth).call("/v1/auth/redeem", token=finish(oauth), name="phone", kind="phone")
     assert result.account != "test" and len(requests) == 2
+    assert result.login_provider == "linuxdo"
+    assert result.identities == {"linuxdo": "test"}
 
 
 def test_expired_request(oauth, monkeypatch):

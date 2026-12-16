@@ -5,10 +5,16 @@ from model.identity import ExternalIdentity, LinkedIdentity, OAuthFlow
 
 def ensure_identity_columns(connection):
     inspector = inspect(connection)
-    for table in ("linked_identities", "oauth_flows"):
+    additions = (
+        ("linked_identities", "handle", 64),
+        ("oauth_flows", "handle", 64),
+        ("devices", "login_provider", 16),
+        ("grants", "login_provider", 16),
+    )
+    for table, field, length in additions:
         columns = {col["name"] for col in inspector.get_columns(table)}
-        if "handle" not in columns:
-            connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN handle VARCHAR(64)")
+        if field not in columns:
+            connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {field} VARCHAR({length})")
 
 
 def import_legacy_identities(connection):

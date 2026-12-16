@@ -160,6 +160,8 @@ impl Engine {
             self.leave_directory()?;
         } else {
             let mut next: Directory = serde_json::from_value(data.clone())?;
+            #[cfg(target_os = "windows")]
+            next.select_login_identity(data["login_provider"].as_str());
             next.url = url;
             if let Some(old) = current
                 && !login

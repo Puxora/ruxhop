@@ -153,6 +153,7 @@ def complete(store, flow):
             digest=digest(token),
             username=flow.username,
             issuer="oauth:" + token_hex(16),
+            login_provider=flow.provider,
             until=expiry,
         )
     )

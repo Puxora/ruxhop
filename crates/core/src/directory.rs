@@ -38,6 +38,17 @@ pub struct Entry {
     pub until: u64,
 }
 impl Directory {
+    // The Windows settings panel presents the current login, not the list of
+    // identities linked to the account. Older centers omit the login source.
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn select_login_identity(&mut self, source: Option<&str>) {
+        if let Some(provider) = source {
+            self.providers
+                .retain(|id, linked| *linked && id == provider);
+            self.identities.retain(|id, _| id == provider);
+        }
+    }
+
     pub fn valid(&self) -> bool {
         !self.blocked && self.expires > now()
     }
@@ -177,5 +188,35 @@ impl Engine {
             self.wake.notify_one();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+
+    #[test]
+    fn windows_settings_show_only_the_signed_in_identity() {
+        let original: Directory = serde_json::from_value(json!({
+            "account":"user-0123456789abcdef0123", "registration":"reg",
+            "expires":1, "members":[],
+            "providers":{"linuxdo":true,"github":true},
+            "identities":{"linuxdo":"alice","github":"bob"}
+        }))
+        .unwrap();
+        for (source, expected) in [("github", "bob"), ("linuxdo", "alice")] {
+            let mut current = original.clone();
+            current.select_login_identity(Some(source));
+            assert_eq!(current.account, original.account);
+            assert_eq!(current.identities.len(), 1);
+            assert_eq!(current.identities[source], expected);
+            assert_eq!(current.providers.len(), 1);
+            assert!(current.providers[source]);
+        }
+        let mut legacy = original.clone();
+        legacy.select_login_identity(None);
+        assert_eq!(legacy.identities, original.identities);
+        legacy.select_login_identity(Some("password"));
+        assert!(legacy.providers.is_empty() && legacy.identities.is_empty());
     }
 }

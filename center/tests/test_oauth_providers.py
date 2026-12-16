@@ -6,11 +6,13 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from pydantic import HttpUrl, SecretStr
+from sqlalchemy import create_engine
 from test_directory import Client, hub  # noqa: F401
 
 from config.settings import settings
 from model.identity import ExternalIdentity
 from repository.directory import initialize, transaction
+from repository.identity import ensure_identity_columns
 from service import providers
 from utils.security import digest
 
@@ -73,7 +75,7 @@ def test_github_exchange_pkce_and_provider_isolation(center, monkeypatch):
             return httpx.Response(200, json={"access_token": "fake"})
         assert str(request.url) == "https://api.github.com/user"
         assert request.headers["authorization"] == "Bearer fake"
-        return httpx.Response(200, json={"id": 96, "login": "test"})
+        return httpx.Response(200, json={"id": 96, "login": "test", "name": "Display Name"})
 
     original = httpx.Client
     monkeypatch.setattr(
@@ -86,6 +88,8 @@ def test_github_exchange_pkce_and_provider_isolation(center, monkeypatch):
     account = Client(center).call(REDEEM, token=result["token"], name="A", kind="web")
     assert account.account != "test"
     assert account.providers == {"github": True}
+    assert account.login_provider == "github"
+    assert account.identities == {"github": "test"}
 
 
 def test_desktop_proof_required_and_single_use(center):
@@ -121,6 +125,55 @@ def test_link_needs_device_and_confirmation_then_reuses_group(center):
     assert other.account == group.account and len(other.members) == 2
 
 
+def test_login_name_follows_the_device_not_the_last_provider(center, monkeypatch):
+    handles = {"linuxdo": "first-user", "github": "second-user"}
+
+    def exchange(provider, code, _):
+        return f"{provider}:{code}", handles[provider]
+
+    monkeypatch.setattr(providers, "exchange", exchange)
+    first, second, third = Client(center), Client(center), Client(center)
+    start = authorize(center, provider="linuxdo")
+    group = first.call(REDEEM, token=start["token"], name="A", kind="desktop")
+    assert group.identities == {"linuxdo": "first-user"}
+    proof = authorize(center, link_device=first.id, web=True)
+    assert proof["handle"] == "second-user"
+    first.call(LINK, proof=proof["proof"], provider="github")
+    verifier = token_hex(32)
+    result = authorize(center, challenge=digest(verifier))
+    reply = center.post(
+        "/v1/oauth/desktop/collect", json={"ticket": result["ticket"], "verifier": verifier}
+    ).json()["data"]
+    logged_in = second.call(REDEEM, token=reply["token"], name="B", kind="desktop")
+    assert logged_in.account == group.account
+    assert logged_in.login_provider == "github"
+    assert logged_in.identities == {"github": "second-user"}
+    assert first.call("/v1/device/list").identities == {"linuxdo": "first-user"}
+    grant = second.call("/v1/grant/create")
+    shared = third.call(REDEEM, token=grant.token, name="C", kind="desktop")
+    assert shared.identities == {"github": "second-user"}
+    handles["github"] = "renamed-user"
+    authorize(center)
+    assert second.call("/v1/device/list").identities == {"github": "renamed-user"}
+    assert third.call("/v1/device/list").identities == {"github": "renamed-user"}
+    assert first.call("/v1/device/list").identities == {"linuxdo": "first-user"}
+
+
+def test_old_device_gets_username_on_next_authorization(center, monkeypatch):
+    device = Client(center)
+    grant = authorize(center, provider="linuxdo")
+    old = device.call(REDEEM, token=grant["token"], name="A", kind="desktop")
+    assert old.identities == {}
+    with transaction() as store:
+        store.get_device(device.id).login_provider = None
+    monkeypatch.setattr(providers, "exchange", lambda *_: ("linuxdo:96", "restored-user"))
+    authorize(center, provider="linuxdo")
+    updated = device.call("/v1/device/list")
+    assert (updated.account, updated.registration) == (old.account, old.registration)
+    assert updated.identities == {"linuxdo": "restored-user"}
+    assert not any("identities" in member for member in updated.members)
+
+
 def test_duplicate_provider_cannot_merge_or_replace_accounts(center):
     a, b = Client(center), Client(center)
     a.login("A")
@@ -152,6 +205,24 @@ def test_binding_proof_expires_when_device_signs_in_again(center):
     proof = center.post("/v1/oauth/finish", json={}).json()["data"]["proof"]
     a.call(LINK, 401, provider="github", proof=proof)
     assert not a.call("/v1/device/list").providers["github"]
+
+
+def test_pre_handle_schema_keeps_existing_registrations():
+    fields = {
+        "linked_identities": "handle",
+        "oauth_flows": "handle",
+        "devices": "login_provider",
+        "grants": "login_provider",
+    }
+    with create_engine("sqlite://").begin() as conn:
+        for table in fields:
+            conn.exec_driver_sql(f"CREATE TABLE {table} (id TEXT PRIMARY KEY)")
+            conn.exec_driver_sql(f"INSERT INTO {table} VALUES ('existing')")
+        ensure_identity_columns(conn)
+        ensure_identity_columns(conn)
+        for table, field in fields.items():
+            row = conn.exec_driver_sql(f"SELECT id, {field} FROM {table}").one()
+            assert tuple(row) == ("existing", None)
 
 
 def test_legacy_upgrade_idempotent(center):

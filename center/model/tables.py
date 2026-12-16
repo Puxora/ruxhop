@@ -17,6 +17,7 @@ class Device(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     username: Mapped[str] = mapped_column(ForeignKey("accounts.username"), index=True)
     registration: Mapped[str] = mapped_column(String(32))
+    login_provider: Mapped[str | None] = mapped_column(String(16))
     name: Mapped[str] = mapped_column(String(96))
     kind: Mapped[str] = mapped_column(String(16))
     last: Mapped[int] = mapped_column(BigInteger)
@@ -28,6 +29,7 @@ class Grant(Base):
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     username: Mapped[str] = mapped_column(ForeignKey("accounts.username"))
     issuer: Mapped[str] = mapped_column(String(64))
+    login_provider: Mapped[str | None] = mapped_column(String(16))
     until: Mapped[int] = mapped_column(BigInteger)
 
 

@@ -4,7 +4,7 @@
 
 **Files in a hop.**
 
-0.5.2 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
+0.5.3 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
 
 ## Windows、macOS 与 Agent
 

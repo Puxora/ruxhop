@@ -83,9 +83,11 @@ class Directory(PoolStore, IdentityStore):
             self.db.execute(delete(table).where(table.username == username))
 
     def consume(self, digest, now):
-        return self.db.scalar(
-            delete(Grant).where(Grant.digest == digest, Grant.until > now).returning(Grant.username)
-        )
+        return self.db.execute(
+            delete(Grant)
+            .where(Grant.digest == digest, Grant.until > now)
+            .returning(Grant.username, Grant.login_provider)
+        ).one_or_none()
 
     def new_grant(self, grant):
         self.db.execute(delete(Grant).where(Grant.issuer == grant.issuer))

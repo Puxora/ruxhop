@@ -45,8 +45,9 @@ class Profile(BaseModel):
     login: str | None = None
     name: str | None = None
 
-    def handle(self) -> str | None:
-        for raw in (self.username, self.login, self.name):
+    def handle(self, provider: Provider) -> str | None:
+        primary = self.login if provider == "github" else self.username
+        for raw in (primary, self.name):
             if not raw:
                 continue
             cleaned = "".join(ch for ch in raw.strip() if ord(ch) >= 32 and ord(ch) != 127)[:64]

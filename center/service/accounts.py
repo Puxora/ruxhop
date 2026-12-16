@@ -52,9 +52,12 @@ def provision(username, password, reset=False):
 
 def enroll(store, key, cmd, at, encoded):
     if isinstance(cmd, Login):
-        username = cmd.username
+        username, login_provider = cmd.username, "password"
     else:
-        username = store.consume(digest(cmd.token), at)
+        grant = store.consume(digest(cmd.token), at)
+        if grant is None:
+            raise Problem(401, "凭证无效或已过期")
+        username, login_provider = grant
     account = store.get_account(username, lock=True) if username else None
     if not account or (isinstance(cmd, Login) and encoded != account.password_hash):
         raise Problem(401, "凭证无效或已过期")
@@ -71,6 +74,7 @@ def enroll(store, key, cmd, at, encoded):
         name=cmd.name,
         kind=cmd.kind,
         registration=token_hex(16),
+        login_provider=login_provider,
         last=at,
         until=0 if cmd.remember else at + TEMPORARY_LIFETIME,
     )
@@ -104,6 +108,10 @@ def provider_status(store, me):
 
 def identity_handles(store, me):
     enabled = {key for key, active in providers.enabled().items() if active}
+    # A grant belongs to a specific sign-in. Linking a second identity on
+    # another device must never replace the username for this registration.
+    if me.login_provider:
+        enabled.intersection_update({me.login_provider})
     if not enabled:
         return {}
     return {
@@ -119,6 +127,7 @@ def roster(store, me, at, transferring=False):
         expiry = min(expiry, me.until)
     return {
         "account": me.username,
+        "login_provider": me.login_provider,
         "registration": me.registration,
         "expires": expiry,
         "temporary": bool(me.until),
@@ -154,6 +163,7 @@ def execute(store, key, cmd, path, at, encoded):
                 digest=digest(token),
                 username=me.username,
                 issuer=key,
+                login_provider=me.login_provider,
                 until=at + QR_LIFETIME,
             )
         )
