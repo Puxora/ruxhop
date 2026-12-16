@@ -1,4 +1,5 @@
 //! Authenticated device group and file transfer engine. No HTTP file server.
+mod batches;
 mod center;
 pub mod clipboard;
 mod directory;
@@ -17,8 +18,8 @@ use anyhow::{Context, Result, ensure};
 #[cfg(test)]
 use iroh::endpoint::presets;
 use iroh::{Endpoint, RelayMode, SecretKey};
-pub use ruxhop_wire::BatchInfo;
 use ruxhop_wire::{ALPN, Member};
+pub use ruxhop_wire::{BatchFile, BatchInfo};
 use serde_json::{Value, json};
 use state::{Disk, State, now};
 use std::{
@@ -30,7 +31,30 @@ use std::{
 use tokio::sync::{Notify, Semaphore};
 use transport::Transport;
 
+/// Per-process choices applied before opening the first network socket.
+/// Existing desktop and mobile clients keep their stored preferences.
+#[derive(Clone, Copy, Default)]
+pub enum Acceptance {
+    #[default]
+    Stored,
+    Reject,
+    Confirm,
+    Selected,
+    Trusted,
+}
+
+#[derive(Default)]
+pub struct EngineOptions {
+    pub acceptance: Acceptance,
+    pub unattended: bool,
+    pub disable_clipboard: bool,
+    pub max_bytes: Option<u64>,
+    /// Report the free bytes available for incoming transfers after any reserve.
+    pub available: Option<Box<dyn Fn() -> u64 + Send + Sync>>,
+}
+
 pub struct Engine {
+    options: EngineOptions,
     transport: tokio::sync::watch::Sender<Transport>,
     dir: PathBuf,
     inbox: PathBuf,
@@ -55,12 +79,23 @@ impl Engine {
         inbox: PathBuf,
         internet: bool,
     ) -> Result<Arc<Self>> {
+        Self::open_with_options(seed, dir, inbox, internet, EngineOptions::default()).await
+    }
+
+    pub async fn open_with_options(
+        seed: [u8; 32],
+        dir: PathBuf,
+        inbox: PathBuf,
+        internet: bool,
+        options: EngineOptions,
+    ) -> Result<Arc<Self>> {
         let key = SecretKey::from_bytes(&seed);
         let disk = Disk::load(&dir)?;
         std::fs::create_dir_all(&inbox)?;
         let relay = transport::configured_relay(internet, disk.center.as_ref())?;
         let transport = Transport::bind(key, internet, relay).await?;
         let this = Arc::new(Self {
+            options,
             transport: tokio::sync::watch::channel(transport).0,
             data: Mutex::new(State {
                 disk,
@@ -169,6 +204,9 @@ impl Engine {
         !s.jobs.is_empty() || !s.pending.is_empty() || s.joining.is_some()
     }
     pub fn public_error(e: &anyhow::Error) -> String {
+        if let Some(reason) = e.downcast_ref::<ruxhop_wire::Refusal>() {
+            return reason.code().into();
+        }
         let code = e.to_string();
         match code.as_str() {
             "name" | "owner" | "busy" | "expired" | "bound" | "invalid" | "no_group"

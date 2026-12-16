@@ -1,11 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod clipboard;
 mod identity;
-mod send;
 mod shortcut;
 mod system;
-mod update;
 mod window;
+use ruxhop_client::{send, update};
 
 use anyhow::{Context, Result, ensure};
 use directories::{ProjectDirs, UserDirs};
@@ -365,7 +364,7 @@ impl Host {
                 update::open_allowed_url(url)?;
             }
             "checkUpdate" => {
-                return update::check_latest().await;
+                return update::check_latest().await.context("updateCheckFailed");
             }
             "clipboardSync" => {
                 self.clipboard.set_enabled(a["value"] == true)?;

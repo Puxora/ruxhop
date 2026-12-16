@@ -570,7 +570,10 @@ impl Guest {
             JsValue::NULL,
         );
         write(tx, &file.into_offer()).await?;
-        let Reply::Ready { offset, progress } = read(rx).await? else {
+        let Reply::Ready {
+            offset, progress, ..
+        } = read(rx).await?
+        else {
             bail!("denied")
         };
         ensure!(offset <= total, "file");
@@ -667,7 +670,7 @@ impl Guest {
             let reply: Reply = read(&mut rx).await?;
             let items = match reply {
                 Reply::ClipboardBatch { items } => items,
-                Reply::Denied => return Ok(0),
+                Reply::Denied { .. } => return Ok(0),
                 _ => bail!("invalid"),
             };
             let mut count = 0u32;
@@ -872,7 +875,7 @@ async fn serve_connection(
     let peer = c.remote_id();
     while let Ok((mut tx, mut rx)) = c.accept_bi().await {
         if !allowed(peers, peer) {
-            let _ = finish_reply(&mut tx, Reply::Denied).await;
+            let _ = finish_reply(&mut tx, Reply::DENIED).await;
             break;
         }
         let cb = cb.clone();
@@ -920,11 +923,12 @@ async fn handle_bi_stream(
             file,
             progress,
             preferred_name,
+            ..
         } if allowed(peers, peer) && !busy.replace(true) => {
             (file.incoming(preferred_name), progress)
         }
         _ => {
-            let _ = finish_reply(tx, Reply::Denied).await;
+            let _ = finish_reply(tx, Reply::DENIED).await;
             return Ok(());
         }
     };
@@ -954,16 +958,24 @@ async fn handle_bi_stream(
     };
 
     let Some(sink) = sink_val else {
-        return finish_reply(tx, Reply::Denied).await;
+        return finish_reply(tx, Reply::DENIED).await;
     };
 
     let offset = sink_offset(&sink)?;
     if offset > file.size || !allowed(peers, peer) {
         let _ = call_sink(&sink, "pause", &[]).await;
-        return finish_reply(tx, Reply::Denied).await;
+        return finish_reply(tx, Reply::DENIED).await;
     }
 
-    write(tx, &Reply::Ready { offset, progress }).await?;
+    write(
+        tx,
+        &Reply::Ready {
+            offset,
+            progress,
+            listing: false,
+        },
+    )
+    .await?;
 
     let (task, handle) = abortable(stream_into_sink(
         peer, &file, offset, &sink, tx, progress, rx, peers, cb,

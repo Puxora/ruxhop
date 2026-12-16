@@ -91,6 +91,8 @@ pub struct Job {
     pub done: u64,
     pub incoming: bool,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     pub time: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -113,6 +115,7 @@ pub struct State {
     pub pending: HashMap<String, Pending>,
     pub jobs: HashMap<String, Job>,
     pub cancelled: HashSet<String>,
+    pub batches: crate::batches::Batches,
     pub receiving: HashSet<String>,
     pub guests: HashMap<String, (Member, u64)>,
     pub active: HashMap<String, u64>,
@@ -228,6 +231,25 @@ impl Engine {
             Ok(())
         })
     }
+    pub fn rename_group_owner(&self, name: &str) -> Result<()> {
+        ensure!(valid_name(name), "name");
+        let me = self.id();
+        let mut state = self.lock();
+        ensure!(state.disk.center.is_none(), "bound");
+        state.disk.edit(&self.dir, |disk| {
+            let group = disk.group.as_mut().context("no_group")?;
+            ensure!(group.owner == me, "owner");
+            group
+                .members
+                .iter_mut()
+                .find(|m| m.id == me)
+                .context("unknown")?
+                .name = name.into();
+            group.sign(self.ep().secret_key())
+        })?;
+        self.wake.notify_one();
+        Ok(())
+    }
     pub fn invite(&self) -> Result<()> {
         let mut s = self.lock();
         ensure!(s.can_invite(&self.id()), "owner");
@@ -322,6 +344,29 @@ impl Engine {
             Ok(())
         })
     }
+    /// Replace a set chosen in one terminal interaction in a single disk edit.
+    pub fn set_auto_senders(&self, ids: Vec<String>) -> Result<()> {
+        let mut s = self.lock();
+        let me = self.id();
+        for id in &ids {
+            ensure!(
+                id != &me
+                    && s.trusted(&me, id)
+                    && !s.guests.contains_key(id)
+                    && s.member(id).is_some_and(|m| m.kind != "web"),
+                "unknown"
+            );
+        }
+        s.disk.edit(&self.dir, |disk| {
+            let allowed = if disk.center.is_some() {
+                &mut disk.center_auto
+            } else {
+                &mut disk.auto
+            };
+            *allowed = ids.into_iter().collect();
+            Ok(())
+        })
+    }
     pub fn set_auto_all(&self, enabled: bool) -> Result<()> {
         self.lock().disk.edit(&self.dir, |d| {
             d.auto_all = enabled;
@@ -389,17 +434,62 @@ impl Engine {
                 Err(_) => "failed",
             }
             .into();
+            if let Err(err) = result {
+                j.error = Some(if j.status == "cancelled" {
+                    j.status.clone()
+                } else {
+                    Self::public_error(err)
+                });
+            }
             if j.incoming && self.incoming_tx.receiver_count() > 0 {
                 let _ = self.incoming_tx.send(json!(&j));
             }
-            s.disk.recent.insert(0, j);
-            s.disk.recent.truncate(80);
-            if s.disk.save(&self.dir).is_err() {
-                s.error = Some("save".into())
-            }
+            self.remember(&mut s, j);
         }
     }
-    pub async fn ask(&self, mut details: Value) -> bool {
+
+    fn remember(&self, s: &mut State, job: Job) {
+        s.batches.finished(&job);
+        s.disk.recent.insert(0, job);
+        s.disk.recent.truncate(80);
+        if s.disk.save(&self.dir).is_err() {
+            s.error = Some("save".into())
+        }
+    }
+
+    // No transfer job is started for a rejected offer. Retain it locally for
+    // headless diagnostics, without announcing an incoming file or a path.
+    pub(crate) fn record_refusal(
+        &self,
+        peer: &str,
+        file: &ruxhop_wire::FileInfo,
+        reason: ruxhop_wire::Refusal,
+    ) {
+        let mut state = self.lock();
+        if !state.trusted(&self.id(), peer) || state.guests.contains_key(peer) {
+            return;
+        }
+        self.remember(
+            &mut state,
+            Job {
+                id: token(),
+                incoming: true,
+                peer: peer.to_owned(),
+                name: file.name.clone(),
+                size: file.size,
+                done: 0,
+                status: "denied".into(),
+                error: Some(reason.code().into()),
+                time: now(),
+                path: None,
+                batch: file.batch.clone(),
+            },
+        )
+    }
+    pub async fn ask(&self, details: Value) -> bool {
+        self.decision(details).await == Some(true)
+    }
+    pub(crate) async fn decision(&self, mut details: Value) -> Option<bool> {
         let id = token();
         let (tx, rx) = oneshot::channel();
         details["id"] = json!(id);
@@ -407,7 +497,7 @@ impl Engine {
         {
             let mut s = self.lock();
             if s.pending.len() >= 8 {
-                return false;
+                return None;
             }
             s.pending.insert(
                 id.clone(),
@@ -419,6 +509,6 @@ impl Engine {
         }
         let _guard = PendingGuard(self, id);
         let result = tokio::time::timeout(std::time::Duration::from_secs(100), rx).await;
-        matches!(result, Ok(Ok(true)))
+        result.ok().and_then(Result::ok)
     }
 }

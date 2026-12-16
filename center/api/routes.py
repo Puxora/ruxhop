@@ -10,7 +10,7 @@ router = APIRouter()
 
 @router.get("/health")
 def health():
-    return response(data={"version": "0.2.0"})
+    return response(data={"version": "0.3.2"})
 
 
 @router.post("/internal/relay/authorize", include_in_schema=False)

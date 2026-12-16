@@ -48,6 +48,7 @@ pub fn destination(id: EndpointId, relay: Option<&RelayUrl>) -> EndpointAddr {
 // would also tear down concurrent clipboard, sync and reverse transfers.
 pub const CANCEL: u32 = 0x5258;
 pub const FAILED: u32 = 0x5259;
+pub const CANCEL_BATCH: u32 = 0x525a;
 pub const RECEIPT_CHUNK: usize = 64 * 1024;
 
 // Negotiated on Offer/Ready. Older peers send only Saved. Receipt frames
@@ -69,13 +70,33 @@ pub async fn receipts(
     Ok(())
 }
 
+pub fn disconnected(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<ReadExactError>(),
+        Some(ReadExactError::ReadError(ReadError::ConnectionLost(_)))
+    ) || matches!(
+        error.downcast_ref::<ReadError>(),
+        Some(ReadError::ConnectionLost(_))
+    ) || matches!(
+        error.downcast_ref::<WriteError>(),
+        Some(WriteError::ConnectionLost(_))
+    )
+}
+
 pub fn cancelled(error: &anyhow::Error) -> bool {
-    let code = CANCEL.into();
+    batch_cancelled(error) || stopped_with(error, CANCEL) || error.to_string() == "cancelled"
+}
+
+pub fn batch_cancelled(error: &anyhow::Error) -> bool {
+    stopped_with(error, CANCEL_BATCH) || error.to_string() == "batchCancelled"
+}
+
+fn stopped_with(error: &anyhow::Error, value: u32) -> bool {
+    let code = value.into();
     matches!(error.downcast_ref::<ReadExactError>(),
         Some(ReadExactError::ReadError(ReadError::Reset(c))) if *c == code)
         || matches!(error.downcast_ref::<ReadError>(), Some(ReadError::Reset(c)) if *c == code)
         || matches!(error.downcast_ref::<WriteError>(), Some(WriteError::Stopped(c)) if *c == code)
-        || error.to_string() == "cancelled"
 }
 
 pub struct FileStream {
@@ -114,7 +135,8 @@ mod tests {
             serde_json::from_value::<crate::Reply>(ready).unwrap(),
             crate::Reply::Ready {
                 offset: 7,
-                progress: false
+                progress: false,
+                listing: false,
             }
         ));
         let offer = serde_json::json!({
@@ -125,6 +147,7 @@ mod tests {
             serde_json::from_value::<crate::Request>(offer).unwrap(),
             crate::Request::Offer {
                 progress: false,
+                listing: false,
                 ..
             }
         ));

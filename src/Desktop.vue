@@ -766,7 +766,7 @@ const receipts = incomingReceipts((job) => {
     showBatchResult(result)
   } else if (!successful || !job.batch || job.batch.count <= 1) {
     stageOutcome.value = {
-      mode: successful ? 'done' : ['denied', 'cancelled'].includes(job.status) ? 'cancelled' : 'failed',
+      mode: successful ? 'done' : job.status === 'denied' || job.status === 'cancelled' ? job.status : 'failed',
       jobId: job.id,
       fileName: job.name,
       totalBytes: job.size,

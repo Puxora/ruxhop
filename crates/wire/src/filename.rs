@@ -72,12 +72,17 @@ fn legacy_name(name: &str) -> String {
 }
 
 impl FileInfo {
-    pub fn into_offer(mut self) -> Request {
+    pub fn into_offer(self) -> Request {
+        self.offer_with_listing(false)
+    }
+
+    pub fn offer_with_listing(mut self, listing: bool) -> Request {
         let alias = legacy_name(&self.name);
         let preferred_name = (alias != self.name).then(|| std::mem::replace(&mut self.name, alias));
         Request::Offer {
             file: self,
             progress: true,
+            listing,
             preferred_name,
         }
     }

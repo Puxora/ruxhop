@@ -121,6 +121,10 @@ async fn encrypted_roundtrip_decline_resume_collision_and_restart() {
             Some("denied"),
             "send: {attempt:?}"
         );
+        assert_eq!(
+            Engine::public_error(attempt.as_ref().unwrap_err()),
+            "declined"
+        );
         attempt
     };
     let reject = async {
@@ -211,7 +215,7 @@ async fn group_sync_unsigned_injection_expiry_replay_and_revocation() {
             .unwrap();
         assert!(matches!(
             read::<Reply>(&mut rx).await.unwrap(),
-            Reply::Denied
+            Reply::Denied { .. }
         ));
     };
     denied(c.clone(), a.clone()).await;
@@ -261,6 +265,7 @@ async fn relay_only_invite_and_transfer() {
         let inbox = dir.join("files");
         fs::create_dir_all(&inbox).unwrap();
         let this = Arc::new(Engine {
+            options: EngineOptions::default(),
             transport: tokio::sync::watch::channel(Transport {
                 ep,
                 port: 0,
@@ -359,7 +364,7 @@ async fn browser_approval_does_not_publish_the_roster_or_survive_expiry() {
     };
     assert!(matches!(ping().await, Reply::Pong));
     a.lock().guests.get_mut(&browser.id()).unwrap().1 = now() - 1;
-    assert!(matches!(ping().await, Reply::Denied));
+    assert!(matches!(ping().await, Reply::Denied { .. }));
     a.close().await;
     browser.close().await;
 }

@@ -4,7 +4,20 @@
 
 **Files in a hop.**
 
-0.2.0 预览版。把常用电脑和手机登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，传输协议由 Rust 与 Iroh 提供。
+0.3.2 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
+
+## Linux CLI
+
+解压与机器架构匹配的压缩包，进入解压目录运行 `./install.sh`。默认安装到 `~/.local/bin`。支持 x86_64 和 ARM64，无需桌面环境。
+
+```sh
+ruxhop login
+ruxhop start
+ruxhop
+ruxhop send Windows-PC ./report.pdf
+```
+
+直接运行 `ruxhop` 查看本机和在线设备，`ruxhop status -a` 查看全部设备。另开 SSH 终端执行 `ruxhop h`，可以按批次实时查看传输、取消任务和回看最近记录。回车查看文件明细，按 `Q` 退出。首次登录时勾选允许自动收件的设备，之后可运行 `ruxhop c` 修改，也可在接收端执行 `ruxhop config allow 发送方ID`。前台确认、配对、自动化及升级步骤见 [Linux CLI 使用说明](crates/cli/README.md)。
 
 RuxHop 使用独立的设备身份、邀请和传输协议。首次使用时，请让收发双方都安装 RuxHop，重新配对或登录新版设备中心。旧版的本地记录和下载文件保留在原处。
 
@@ -38,11 +51,12 @@ Windows、macOS、iPhone 原生应用和网页可以登录同一个私有设备�
 
 桌面端关闭窗口后仍留在托盘，右键托盘菜单可退出。要自动接收，在设备行点「…」，只对自己控制的设备单独开启。支持修改本机对其他设备的备注。在本地设备组中，普通成员能相互发送文件，只有管理设备能加入或撤销成员。
 
-## 三个客户端
+## 客户端
 
 | 入口 | 当前支持 | 使用条件 |
 | --- | --- | --- |
 | Windows 桌面 | 持久设备组、拖放、多文件、文件夹、收发历史和托盘 | Windows x64，安装 WebView2 运行时 |
+| Linux CLI | 设备中心、本地组、文件和文件夹、前台收件、后台服务、JSON 输出 | Linux x86_64 或 ARM64 |
 | macOS 桌面 | 复用 Tauri 工程，密钥存入钥匙串 | 在 Mac 上编译，未完成实机验证 |
 | iPhone | 账号登录、扫码授权、本地配对、剪贴板和前台收发，支持照片与文件分享扩展 | iOS 16 及以上，需用 Mac 构建签名。详见 [iPhone 使用说明](ios/README.md) |
 | 网页 / PWA | 登录设备中心、扫码授权、临时邀请、多文件收发 | 浏览器需联网，电脑开启互联网互传。暂不支持在 iPhone 系统分享列表中接收内容 |
@@ -103,6 +117,8 @@ npm run preview
 | --- | --- |
 | `crates/wire` | 帧格式、邀请、公钥签名、文件名约束 |
 | `crates/core` | 连接、身份验证、名单同步、续传、移动端 C 桥接 |
+| `crates/client` | 桌面端与命令行共用的发送队列、文件夹打包和更新检查 |
+| `crates/cli` | Linux 命令行、身份与配置、收件策略、用户服务和本地控制 |
 | `crates/web` | 浏览器账号或临时身份和 WebAssembly 传输 |
 | `center` | FastAPI、SQLAlchemy、SQLite 或 PostgreSQL、容器部署 |
 | `src-tauri` | 桌面密钥保护、原生文件选择、拖放、托盘 |

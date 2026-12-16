@@ -867,6 +867,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "console"
+version = "0.16.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd750a4de70c5061be919fd94fc5a79d6edb134ca5c1b18e0826c8de9e4f72f3"
+dependencies = [
+ "encode_unicode",
+ "libc",
+ "unicode-width",
+ "windows-link 0.101.0",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1258,6 +1270,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dialoguer"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d88c1848e5c9f6573b751bc794a8b73a433b3771b962a66916a00fd882d88e6"
+dependencies = [
+ "console",
+ "shell-words",
+ "zeroize",
+]
+
+[[package]]
 name = "diatomic-waker"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1484,6 +1507,12 @@ name = "embedded-io"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
+name = "encode_unicode"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 
 [[package]]
 name = "endi"
@@ -4664,7 +4693,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "ruxhop"
-version = "0.2.0"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4672,9 +4701,8 @@ dependencies = [
  "directories",
  "hex",
  "image",
- "reqwest",
  "rfd",
- "rustls",
+ "ruxhop-client",
  "ruxhop-core",
  "security-framework",
  "serde_json",
@@ -4689,12 +4717,48 @@ dependencies = [
  "walkdir",
  "windows-sys 0.61.2",
  "zeroize",
+]
+
+[[package]]
+name = "ruxhop-cli"
+version = "0.3.2"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "console",
+ "dialoguer",
+ "libc",
+ "rustix",
+ "ruxhop-client",
+ "ruxhop-core",
+ "ruxhop-wire",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "ruxhop-client"
+version = "0.3.2"
+dependencies = [
+ "anyhow",
+ "reqwest",
+ "rustls",
+ "ruxhop-core",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "walkdir",
  "zip",
 ]
 
 [[package]]
 name = "ruxhop-core"
-version = "0.2.0"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4717,7 +4781,7 @@ dependencies = [
 
 [[package]]
 name = "ruxhop-web"
-version = "0.2.0"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -4734,7 +4798,7 @@ dependencies = [
 
 [[package]]
 name = "ruxhop-wire"
-version = "0.2.0"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5117,6 +5181,12 @@ checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
 dependencies = [
  "lazy_static",
 ]
+
+[[package]]
+name = "shell-words"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc6fe69c597f9c37bfeeeeeb33da3530379845f10be461a66d16d03eca2ded77"
 
 [[package]]
 name = "shlex"
@@ -6261,6 +6331,12 @@ name = "unicode-segmentation"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unicode-xid"

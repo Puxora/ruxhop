@@ -467,7 +467,7 @@ impl Engine {
                 .and_then(|item| item.data.clone())
         };
         let Some(bytes) = data else {
-            write(tx, &Reply::Denied).await?;
+            write(tx, &Reply::DENIED).await?;
             tx.finish()?;
             return Ok(());
         };

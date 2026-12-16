@@ -1,6 +1,6 @@
 [package]
 name = "ruxhop"
-version = "0.2.0"
+version.workspace = true
 edition = "2024"
 
 [build-dependencies]
@@ -8,6 +8,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 ruxhop-core = { path = "../crates/core" }
+ruxhop-client = { path = "../crates/client" }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
@@ -19,11 +20,8 @@ tokio.workspace = true
 serde_json.workspace = true
 directories = "6"
 walkdir = "2"
-zip = {version = "4", default-features = false}
 tempfile = "3"
 zeroize = "1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
 arboard = "3"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "bmp"] }

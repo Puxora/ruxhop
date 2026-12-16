@@ -3,6 +3,26 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  linux-cli:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      - run: cargo clippy --locked -p ruxhop-cli -p ruxhop-client -p ruxhop-core --all-targets -- -D warnings
+      - run: cargo test --locked -p ruxhop-cli -p ruxhop-client -p ruxhop-core -p ruxhop-wire
+      - run: |
+          bash scripts/package-cli.sh x86_64
+          bash scripts/package-cli.sh aarch64
+          target/x86_64-unknown-linux-musl/release/ruxhop-cli -v
+          qemu-aarch64 target/aarch64-unknown-linux-musl/release/ruxhop-cli -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruxhop-linux-cli
+          path: target/packages/*
+          if-no-files-found: error
   core-and-desktop:
     runs-on: windows-latest
     steps:

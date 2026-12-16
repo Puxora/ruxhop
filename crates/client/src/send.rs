@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use ruxhop_core::{BatchInfo, Engine};
+use ruxhop_core::{BatchFile, BatchInfo, Engine};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -25,11 +25,11 @@ fn zip_folder(root: &Path) -> Result<NamedTempFile> {
         if entry.file_type().is_symlink() || path.canonicalize()? == exclude {
             continue;
         }
-        let relative = path
-            .strip_prefix(root)?
-            .to_str()
-            .context("filename")?
-            .replace('\\', "/");
+        let relative = path.strip_prefix(root)?.to_str().context("filename")?;
+        // A backslash in a Unix leaf must not become a ZIP traversal component.
+        #[cfg(unix)]
+        ensure!(!relative.contains('\\'), "filename");
+        let relative = relative.replace('\\', "/");
         let opts = SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored)
             .large_file(entry.metadata()?.len() >= u32::MAX as u64);
@@ -195,6 +195,7 @@ impl Queue {
         for item in &mut batch.items {
             if matches!(item.status, "queued" | "sending") {
                 item.status = "cancelled";
+                item.problem = Some("cancelledHere".into());
             }
         }
         for job in app.view()["jobs"].as_array().into_iter().flatten() {
@@ -255,6 +256,28 @@ impl Queue {
                 batch.total_bytes = total_bytes;
                 batch.done_bytes = done_bytes;
             }
+            if batch.items.len() > 1 {
+                let files = batch
+                    .items
+                    .iter()
+                    .map(|item| {
+                        let mut name = item
+                            .path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned();
+                        if item.path.is_dir() {
+                            name.push_str(".zip");
+                        }
+                        BatchFile {
+                            name,
+                            size: item.size,
+                        }
+                    })
+                    .collect();
+                app.stage_batch(peer, &batch.id, files);
+            }
             batch.stopped = false;
             batch.running = true;
             batch.items.len()
@@ -302,10 +325,21 @@ impl Queue {
                 }
                 Err(_) if stopped => {
                     batch.items[i].status = "cancelled";
+                    batch.items[i].problem = Some("cancelledHere".into());
                 }
                 Err(e) if e.to_string() == "denied" => {
                     batch.done_bytes = batch.done_bytes.saturating_add(prev_size);
                     batch.items[i].status = "denied";
+                    batch.items[i].problem = Some(Engine::public_error(&e));
+                }
+                Err(e) if e.to_string() == "batchCancelled" => {
+                    batch.stopped = true;
+                    for item in &mut batch.items[i..] {
+                        if matches!(item.status, "queued" | "sending") {
+                            item.status = "cancelled";
+                            item.problem = Some("cancelled".into());
+                        }
+                    }
                 }
                 Err(e) if e.to_string() == "cancelled" => {
                     batch.items[i].status = "cancelled";
@@ -377,6 +411,50 @@ async fn continue_on_error_retry_only_failures_and_stop() {
     q.run(a.clone(), &peer, None).await.unwrap();
     assert!(b.inbox().join("missing.txt").exists());
     assert!(!b.inbox().join("good (1).txt").exists());
+    // A receiver can end an entire batch, or just skip the active item. The
+    // manifest crosses a page boundary and never enters durable job history.
+    let first = root.join("first-big.bin");
+    File::create(&first).unwrap().set_len(16 << 20).unwrap();
+    for whole in [true, false] {
+        let next = root.join(if whole { "skip.txt" } else { "keep.txt" });
+        std::fs::write(&next, b"next").unwrap();
+        let mut paths = vec![first.clone(), next.clone()];
+        if whole {
+            paths.extend(std::iter::repeat_n(good.clone(), 64));
+        }
+        let count = paths.len();
+        let sending = q.run(a.clone(), &peer, Some(paths));
+        let stop = async {
+            timeout(Duration::from_secs(20), async {
+                loop {
+                    let lists = b.active_lists();
+                    if let Some((id, list)) = lists.as_object().and_then(|o| o.iter().next()) {
+                        assert_eq!(list["files"].as_array().unwrap().len(), count);
+                        assert_eq!(
+                            list["files"][1]["name"],
+                            next.file_name().unwrap().to_str().unwrap()
+                        );
+                        b.cancel_transfer(id, whole).unwrap();
+                        break;
+                    }
+                    sleep(Duration::from_millis(2)).await;
+                }
+            })
+            .await
+            .unwrap();
+        };
+        let (result, ()) = tokio::join!(sending, stop);
+        result.unwrap();
+        let view = q.attach(a.view());
+        assert_eq!(view["batch"]["items"][0]["status"], "cancelled");
+        assert_eq!(
+            view["batch"]["items"][1]["status"],
+            if whole { "cancelled" } else { "done" }
+        );
+        assert_eq!(b.inbox().join(next.file_name().unwrap()).exists(), !whole);
+        assert!(b.view()["recent"][0]["batch"].get("files").is_none());
+        assert!(b.active_lists().as_object().unwrap().is_empty());
+    }
     b.set_auto_all(false).unwrap();
     b.preference(&a.id(), "A", false).unwrap();
     let sending = q.run(a.clone(), &peer, Some(vec![good.clone(), good]));

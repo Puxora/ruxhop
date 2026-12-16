@@ -12,7 +12,9 @@ pub fn is_allowed_url(raw: &str) -> bool {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.len() > 2048
-        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"')
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '"')
     {
         return false;
     }
@@ -27,7 +29,9 @@ pub fn open_allowed_url(raw: &str) -> Result<()> {
     let url = raw.trim();
     #[cfg(windows)]
     {
-        std::process::Command::new("explorer.exe").arg(url).spawn()?;
+        std::process::Command::new("explorer.exe")
+            .arg(url)
+            .spawn()?;
     }
     #[cfg(target_os = "macos")]
     {
@@ -70,7 +74,9 @@ fn pick_asset_url(assets: &[Value]) -> Option<String> {
         for asset in assets {
             let name = asset["name"].as_str().unwrap_or_default();
             let url = asset["browser_download_url"].as_str().unwrap_or_default();
-            if name.to_ascii_lowercase().ends_with(&ext.to_ascii_lowercase())
+            if name
+                .to_ascii_lowercase()
+                .ends_with(&ext.to_ascii_lowercase())
                 && is_allowed_url(url)
             {
                 return Some(url.to_owned());
@@ -78,6 +84,16 @@ fn pick_asset_url(assets: &[Value]) -> Option<String> {
         }
     }
     None
+}
+
+fn release_exists(status: u16, remaining: Option<&str>) -> Result<bool> {
+    match status {
+        200 => Ok(true),
+        404 => Ok(false),
+        429 => bail!("updateRate"),
+        403 if remaining == Some("0") => bail!("updateRate"),
+        _ => bail!("updateCheckFailed"),
+    }
 }
 
 pub async fn check_latest() -> Result<Value> {
@@ -98,17 +114,17 @@ pub async fn check_latest() -> Result<Value> {
         .await
         .map_err(|_| anyhow::anyhow!("updateCheckFailed"))?;
 
-    let status = response.status().as_u16();
-    if status == 404 {
+    let remaining = response
+        .headers()
+        .get("x-ratelimit-remaining")
+        .and_then(|value| value.to_str().ok());
+    if !release_exists(response.status().as_u16(), remaining)? {
         return Ok(json!({
             "current": CURRENT_VERSION,
             "latest": CURRENT_VERSION,
             "available": false,
             "url": REPO_URL,
         }));
-    }
-    if status != 200 {
-        bail!("updateCheckFailed");
     }
 
     let bytes = response
@@ -154,6 +170,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn distinguish_rate_limits_from_missing_releases() {
+        assert!(release_exists(200, Some("0")).unwrap());
+        assert!(!release_exists(404, None).unwrap());
+        assert_eq!(
+            release_exists(403, Some("0")).unwrap_err().to_string(),
+            "updateRate"
+        );
+        assert_eq!(
+            release_exists(429, None).unwrap_err().to_string(),
+            "updateRate"
+        );
+        assert_eq!(
+            release_exists(403, None).unwrap_err().to_string(),
+            "updateCheckFailed"
+        );
+    }
+
+    #[test]
     fn semver_comparison_works() {
         assert!(is_newer("v0.2.1", "0.2.0"));
         assert!(is_newer("1.0.0", "0.9.9"));
@@ -164,7 +198,7 @@ mod tests {
 
     #[test]
     fn desktop_and_browser_link_to_the_same_release_repository() {
-        let package: Value = serde_json::from_str(include_str!("../../package.json")).unwrap();
+        let package: Value = serde_json::from_str(include_str!("../../../package.json")).unwrap();
         assert_eq!(package["repository"], REPO_URL);
         let repo = REPO_URL.strip_prefix("https://github.com/").unwrap();
         assert_eq!(

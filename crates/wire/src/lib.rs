@@ -133,6 +133,12 @@ impl Ticket {
 }
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct BatchFile {
+    pub name: String,
+    pub size: u64,
+}
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct BatchInfo {
     pub id: String,
     pub index: u32,
@@ -212,6 +218,49 @@ impl ClipboardInfo {
         Ok(())
     }
 }
+/// Only send a finite reason, never a path, peer list or raw OS error.
+/// Older peers ignore additional fields on the internally tagged "denied" reply.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Refusal {
+    NotAllowed,
+    ReceiveOff,
+    ManualOnly,
+    Declined,
+    NoResponse,
+    TooLarge,
+    NoSpace,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl Refusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NotAllowed => "notAllowed",
+            Self::ReceiveOff => "receiveOff",
+            Self::ManualOnly => "manualOnly",
+            Self::Declined => "declined",
+            Self::NoResponse => "noResponse",
+            Self::TooLarge => "tooLarge",
+            Self::NoSpace => "noSpace",
+            Self::Unknown => "denied",
+        }
+    }
+    fn unknown(&self) -> bool {
+        *self == Self::Unknown
+    }
+}
+
+// Keep the stable status for callers that only distinguish refusal from failure.
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("denied")
+    }
+}
+impl std::error::Error for Refusal {}
+
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Request {
@@ -228,6 +277,8 @@ pub enum Request {
         preferred_name: Option<String>,
         #[serde(default)]
         progress: bool,
+        #[serde(default)]
+        listing: bool,
     },
     Clipboard {
         item: ClipboardInfo,
@@ -255,11 +306,16 @@ pub enum Reply {
         owner: Member,
     },
     Pong,
-    Denied,
+    Denied {
+        #[serde(default, skip_serializing_if = "Refusal::unknown")]
+        reason: Refusal,
+    },
     Ready {
         offset: u64,
         #[serde(default)]
         progress: bool,
+        #[serde(default)]
+        listing: bool,
     },
     Progress {
         done: u64,
@@ -271,6 +327,11 @@ pub enum Reply {
         items: Vec<ClipboardInfo>,
     },
     Saved,
+}
+impl Reply {
+    pub const DENIED: Self = Self::Denied {
+        reason: Refusal::Unknown,
+    };
 }
 pub fn match_code(c: &Connection) -> Result<String> {
     let mut b = [0; 8];
@@ -297,6 +358,43 @@ pub async fn read<T: DeserializeOwned>(r: &mut RecvStream) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn denied_is_compatible_in_both_directions() {
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Legacy {
+            Denied,
+        }
+        let simple = serde_json::json!({"type":"denied"});
+        assert_eq!(serde_json::to_value(Reply::DENIED).unwrap(), simple);
+        for data in [
+            simple,
+            serde_json::json!({"type":"denied","reason":"future"}),
+        ] {
+            assert!(matches!(
+                serde_json::from_value::<Reply>(data).unwrap(),
+                Reply::Denied {
+                    reason: Refusal::Unknown
+                }
+            ));
+        }
+        for reason in [
+            Refusal::NotAllowed,
+            Refusal::ReceiveOff,
+            Refusal::ManualOnly,
+            Refusal::Declined,
+            Refusal::NoResponse,
+            Refusal::TooLarge,
+            Refusal::NoSpace,
+        ] {
+            let msg = serde_json::to_value(Reply::Denied { reason }).unwrap();
+            assert_eq!(msg["reason"], reason.code());
+            assert!(serde_json::from_value::<Legacy>(msg.clone()).is_ok());
+            assert!(matches!(serde_json::from_value::<Reply>(msg).unwrap(),
+                Reply::Denied { reason: decoded } if decoded == reason));
+        }
+    }
+
     #[test]
     fn rejects_unsafe_names() {
         for n in [

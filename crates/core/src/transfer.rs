@@ -1,8 +1,8 @@
 use super::*;
 use anyhow::bail;
 use iroh::endpoint::{RecvStream, SendStream};
-use ruxhop_wire::transport::{self, CANCEL, FAILED, FileStream, RECEIPT_CHUNK};
-use ruxhop_wire::{BatchInfo, FileInfo, MAX_FILE, Reply, WEB_LIMIT, read, write};
+use ruxhop_wire::transport::{self, CANCEL, CANCEL_BATCH, FAILED, FileStream, RECEIPT_CHUNK};
+use ruxhop_wire::{BatchInfo, FileInfo, MAX_FILE, Refusal, Reply, WEB_LIMIT, read, write};
 use sha2::{Digest, Sha256};
 use state::{Job, token};
 use std::path::Path;
@@ -115,6 +115,7 @@ impl Engine {
                 size,
                 done: 0,
                 status: "hashing".into(),
+                error: None,
                 time: now(),
                 path: origin.map(|p| p.to_string_lossy().into_owned()),
                 batch: batch.clone(),
@@ -125,8 +126,12 @@ impl Engine {
             _=self.wait_cancelled(&id,peer)=>Err(anyhow::anyhow!("cancelled"))
         };
         let result = result.map_err(|e| {
-            if transport::cancelled(&e) {
+            if transport::batch_cancelled(&e) || self.stopping_batch(&id) {
+                anyhow::anyhow!("batchCancelled")
+            } else if transport::cancelled(&e) {
                 anyhow::anyhow!("cancelled")
+            } else if e.is::<tokio::time::error::Elapsed>() || transport::disconnected(&e) {
+                anyhow::anyhow!("offline")
             } else {
                 e
             }
@@ -166,7 +171,9 @@ impl Engine {
             self.progress(id, 0, "connecting")?;
             Ok::<_, anyhow::Error>(hash)
         };
-        let (hash, (c, tx, rx)) = tokio::try_join!(hashing, self.open_file_stream(&m))?;
+        let (hash, (c, tx, rx)) = tokio::try_join!(hashing, async {
+            self.open_file_stream(&m).await.context("offline")
+        })?;
         let _transfer_link = self.track_connection(&m.id, &c);
         let file = FileInfo {
             name: name.into(),
@@ -180,13 +187,29 @@ impl Engine {
         let mut guard = FileStream::new(tx, rx);
         let tx = &mut guard.tx;
         let rx = &mut guard.rx;
-        write(tx, &file.into_offer()).await?;
-        let Reply::Ready { offset, progress } =
-            timeout(Duration::from_secs(125), read(rx)).await??
-        else {
-            bail!("denied")
-        };
+        let files = file
+            .batch
+            .as_ref()
+            .and_then(|b| self.lock().batches.files(&m.id, false, b));
+        write(tx, &file.offer_with_listing(files.is_some())).await?;
+        let (offset, progress, listing) =
+            match timeout(Duration::from_secs(125), read(rx)).await?? {
+                Reply::Ready {
+                    offset,
+                    progress,
+                    listing,
+                } => (offset, progress, listing),
+                Reply::Denied { reason } => return Err(reason.into()),
+                _ => bail!("file"),
+            };
         ensure!(offset <= size, "file");
+        if listing {
+            timeout(
+                IDLE,
+                batches::write_listing(tx, files.as_deref().context("file")?),
+            )
+            .await??;
+        }
         f.seek(std::io::SeekFrom::Start(offset)).await?;
         tx.set_priority(-1)?;
         self.progress(id, offset, "sending")?;
@@ -241,38 +264,75 @@ impl Engine {
     pub(crate) async fn receive(
         &self,
         peer: &str,
-        file: FileInfo,
+        file: &FileInfo,
         progress: bool,
+        listing: bool,
         tx: &mut SendStream,
         rx: &mut RecvStream,
     ) -> Result<Reply> {
         file.check()?;
+        if let Some(batch) = &file.batch
+            && self.lock().batches.skip(peer, batch)
+        {
+            let code = if listing { CANCEL_BATCH } else { CANCEL };
+            let _ = rx.stop(code.into());
+            let _ = tx.reset(code.into());
+            bail!("cancelled");
+        }
+        if matches!(self.options.acceptance, Acceptance::Reject) {
+            return Ok(Reply::Denied {
+                reason: Refusal::ReceiveOff,
+            });
+        }
+        if self.options.max_bytes.is_some_and(|max| file.size > max) {
+            return Ok(Reply::Denied {
+                reason: Refusal::TooLarge,
+            });
+        }
         let (auto, name) = {
             let s = self.lock();
             ensure!(s.trusted(&self.id(), peer), "unknown");
             let m = s.member(peer).context("unknown")?;
             ensure!(m.kind != "web" || file.size <= WEB_LIMIT, "limit");
             let is_guest = s.guests.contains_key(peer);
-            (
-                !is_guest && (s.disk.auto_all || s.auto_receive(peer)),
-                s.display(m).clone(),
-            )
+            let permitted = match self.options.acceptance {
+                Acceptance::Stored => s.disk.auto_all || s.auto_receive(peer),
+                Acceptance::Confirm | Acceptance::Reject => false,
+                Acceptance::Selected => s.auto_receive(peer),
+                Acceptance::Trusted => true,
+            };
+            (!is_guest && permitted, s.display(m).clone())
         };
         if !auto {
-            let prompt = self.ask(json!({
+            if self.options.unattended {
+                let reason = match self.options.acceptance {
+                    Acceptance::Selected if !self.lock().guests.contains_key(peer) => {
+                        Refusal::NotAllowed
+                    }
+                    _ => Refusal::ManualOnly,
+                };
+                return Ok(Reply::Denied { reason });
+            }
+            let prompt = self.decision(json!({
                 "type": "offer",
                 "name": name,
+                "peer": peer,
                 "file": file.name,
                 "size": file.size,
                 "batch": file.batch,
             }));
             let consent = tokio::select! {
                 yes=prompt=>yes,
-                _=tx.stopped()=>false,
-                _=self.wait_untrusted(peer)=>false,
+                _=tx.stopped()=>None,
+                _=self.wait_untrusted(peer)=>return Ok(Reply::DENIED),
             };
-            if !consent {
-                return Ok(Reply::Denied);
+            if consent != Some(true) {
+                let reason = if consent.is_some() {
+                    Refusal::Declined
+                } else {
+                    Refusal::NoResponse
+                };
+                return Ok(Reply::Denied { reason });
             }
         }
         let key = hex::encode(Sha256::digest(format!(
@@ -280,9 +340,35 @@ impl Engine {
             peer, file.hash, file.name
         )));
         let id = token();
+        let remaining = if self.options.available.is_some() {
+            let part = self.inbox.join(format!(".ruxhop-{key}.part"));
+            let offset = fs::symlink_metadata(part)
+                .await
+                .ok()
+                .filter(|m| m.is_file() && m.len() <= file.size)
+                .map_or(0, |m| m.len());
+            file.size - offset
+        } else {
+            file.size
+        };
         {
             let mut s = self.lock();
             ensure!(s.trusted(&self.id(), peer), "unknown");
+            if let Some(available) = &self.options.available {
+                // Reserve the outstanding writes of concurrent jobs before admitting another.
+                let needed = s
+                    .jobs
+                    .values()
+                    .filter(|j| j.incoming)
+                    .fold(remaining, |sum, j| {
+                        sum.saturating_add(j.size.saturating_sub(j.done))
+                    });
+                if needed > available() {
+                    return Ok(Reply::Denied {
+                        reason: Refusal::NoSpace,
+                    });
+                }
+            }
             ensure!(
                 s.receiving.len() < 6 && s.receiving.insert(key.clone()),
                 "busy"
@@ -297,6 +383,7 @@ impl Engine {
                     size: file.size,
                     done: 0,
                     status: "receiving".into(),
+                    error: None,
                     time: now(),
                     path: None,
                     batch: file.batch.clone(),
@@ -304,13 +391,14 @@ impl Engine {
             );
         }
         let _ = self.incoming_tx.send(Value::Null);
+        let ask_list = listing
+            && file
+                .batch
+                .as_ref()
+                .is_some_and(|b| self.lock().batches.files(peer, true, b).is_none());
         let download_res = tokio::select! {
-            res = self.download(&id, &key, &file, progress, tx, rx) => res,
-            _ = self.wait_cancelled(&id, peer) => {
-                let _ = rx.stop(CANCEL.into());
-                let _ = tx.reset(CANCEL.into());
-                Err(anyhow::anyhow!("cancelled"))
-            }
+            res = self.download(&id, &key, file, (progress, ask_list), tx, rx) => res,
+            _ = self.wait_cancelled(&id, peer) => Err(anyhow::anyhow!("cancelled")),
         };
         let result = match download_res {
             Ok(saved) => {
@@ -318,7 +406,17 @@ impl Engine {
                 Ok(())
             }
             Err(err) => {
-                let _ = rx.stop(FAILED.into());
+                if self.lock().cancelled.contains(&id) {
+                    let code = if listing && self.stopping_batch(&id) {
+                        CANCEL_BATCH
+                    } else {
+                        CANCEL
+                    };
+                    let _ = rx.stop(code.into());
+                    let _ = tx.reset(code.into());
+                } else {
+                    let _ = rx.stop(FAILED.into());
+                }
                 Err(err)
             }
         };
@@ -338,7 +436,7 @@ impl Engine {
         id: &str,
         key: &str,
         file: &FileInfo,
-        progress: bool,
+        (progress, listing): (bool, bool),
         tx: &mut SendStream,
         rx: &mut RecvStream,
     ) -> Result<PathBuf> {
@@ -365,9 +463,15 @@ impl Engine {
             &Reply::Ready {
                 offset: done,
                 progress,
+                listing,
             },
         )
         .await?;
+        if listing {
+            let peer = self.lock().jobs.get(id).context("cancelled")?.peer.clone();
+            self.read_listing(rx, &peer, file.batch.as_ref().context("file")?)
+                .await?;
+        }
         let mut buf = vec![0; if progress { RECEIPT_CHUNK } else { CHUNK }];
         while done < file.size {
             let n = (file.size - done).min(buf.len() as u64) as usize;

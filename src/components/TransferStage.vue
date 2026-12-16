@@ -19,7 +19,7 @@ import { startWindowDrag } from '../chrome'
 import { size as formatSize } from '../i18n'
 import { createSpeedTracker } from '../speed'
 
-export type StageMode = 'idle' | 'active' | 'done' | 'failed' | 'cancelled'
+export type StageMode = 'idle' | 'active' | 'done' | 'failed' | 'cancelled' | 'denied'
 
 const RING_RADIUS = 88
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
@@ -70,6 +70,7 @@ const tracker = createSpeedTracker()
 const speedText = ref('')
 const etaSeconds = ref<number | null>(null)
 
+const isProblem = computed(() => ['failed', 'cancelled', 'denied'].includes(props.mode))
 const isActive = computed(() => props.mode === 'active')
 const batchCount = computed(() => Math.max(1, props.itemCount || 1))
 const isMultiBatch = computed(() => batchCount.value > 1)
@@ -149,7 +150,7 @@ const deviceType = computed<'phone' | 'web' | 'desktop'>(() => {
 
 const pillState = computed(() => {
   if (props.mode === 'done') return 'is-done'
-  if (props.mode === 'failed' || props.mode === 'cancelled') return 'is-danger'
+  if (isProblem.value) return 'is-danger'
   return 'is-active'
 })
 
@@ -188,6 +189,7 @@ const pillLabel = computed(() => {
     }
     return t(props.incoming ? 'stageReceiveDone' : 'stageSendDone')
   }
+  if (props.mode === 'denied') return t('stageDenied')
   if (props.mode === 'cancelled') return t('stageCancelled')
   return t(props.incoming ? 'stageReceiveFailed' : 'stageSendFailed')
 })
@@ -219,11 +221,19 @@ const showTelemetryFooter = computed(() =>
   Boolean(hasSpeed.value || telemetryPhaseLabel.value || bytesProgressText.value),
 )
 
+const refusalMessage = computed(() => {
+  const key = props.errorCode
+  return key && ['notAllowed', 'receiveOff', 'manualOnly', 'declined', 'noResponse', 'tooLarge', 'noSpace'].includes(key)
+    ? t(key)
+    : t('transferDenied')
+})
+
 const outcomeMessage = computed(() => {
   if (props.expectedCount && props.outcomeCount && props.outcomeCount < props.expectedCount) {
-    return t(props.incoming ? 'partialReceive' : 'batchResult', {
+    const partial = t(props.incoming ? 'partialReceive' : 'batchResult', {
       ok: props.outcomeCount, n: props.expectedCount,
     })
+    return props.mode === 'denied' ? `${partial} · ${refusalMessage.value}` : partial
   }
   if (props.mode === 'done') {
     if ((props.outcomeCount || 1) > 1) {
@@ -244,9 +254,11 @@ const outcomeMessage = computed(() => {
     }
     return t('savedToInbox')
   }
-  if (props.mode === 'cancelled' || props.errorCode === 'denied' || props.errorCode === 'cancelled') {
-    return t('peerCancelled')
+  if (props.mode === 'denied') return refusalMessage.value
+  if (props.mode === 'cancelled') {
+    return t(props.errorCode === 'cancelledHere' ? 'cancelledHere' : 'peerCancelled')
   }
+  if (props.errorCode === 'offline') return t('transferOffline')
   if (props.errorCode && te('error.' + props.errorCode)) {
     return t('error.' + props.errorCode)
   }
@@ -308,7 +320,7 @@ function handleConfirmStop() {
             'is-idle': mode === 'idle',
             'is-active': isActive,
             'is-done': mode === 'done',
-            'is-danger': mode === 'failed' || mode === 'cancelled',
+            'is-danger': isProblem,
             'is-drag': dragActive && mode === 'idle',
           }"
         >
@@ -342,7 +354,7 @@ function handleConfirmStop() {
               :stroke-dashoffset="progressOffset"
             />
             <circle
-              v-else-if="mode === 'failed' || mode === 'cancelled'"
+              v-else-if="isProblem"
               class="ring-arc is-danger"
               cx="100"
               cy="100"
@@ -358,7 +370,7 @@ function handleConfirmStop() {
               :class="{
                 'is-active': isActive,
                 'is-done': mode === 'done',
-                'is-danger': mode === 'failed' || mode === 'cancelled',
+                'is-danger': isProblem,
               }"
             >
               <!-- Phone silhouette -->
@@ -472,7 +484,7 @@ function handleConfirmStop() {
                 <Check />
               </span>
               <span
-                v-else-if="mode === 'failed' || mode === 'cancelled'"
+                v-else-if="isProblem"
                 class="stage-badge-icon is-danger"
               >
                 <AlertCircle />
@@ -595,7 +607,7 @@ function handleConfirmStop() {
             </button>
 
             <button
-              v-if="(mode === 'failed' || mode === 'cancelled') && canRetry"
+              v-if="isProblem && canRetry"
               type="button"
               class="btn btn-primary"
               @click="emit('retry')"
@@ -609,7 +621,7 @@ function handleConfirmStop() {
               :class="mode === 'done' || !canRetry ? 'btn-primary' : 'btn-secondary'"
               @click="emit('reset')"
             >
-              {{ t('sendMore') }}
+              {{ t(mode === 'denied' ? 'chooseOtherFiles' : 'sendMore') }}
             </button>
           </div>
         </template>

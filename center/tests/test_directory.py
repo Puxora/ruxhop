@@ -1,4 +1,6 @@
 import json
+import tomllib
+from pathlib import Path
 from secrets import token_hex
 from types import SimpleNamespace
 
@@ -24,6 +26,12 @@ def hub(tmp_path, monkeypatch):
             provision(user, "example-test-password")
         yield client
     engine.dispose()
+
+
+def test_health_matches_release(hub):
+    manifest = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    version = tomllib.loads(manifest.read_text(encoding="utf-8"))["project"]["version"]
+    assert hub.get("/health").json()["data"]["version"] == version
 
 
 class Client:

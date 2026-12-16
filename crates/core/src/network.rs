@@ -239,7 +239,7 @@ impl Engine {
                     s.online(&m.id);
                 }
             }
-            Reply::Denied => {
+            Reply::Denied { .. } => {
                 // Only the authenticated group owner may withdraw this device's own membership.
                 let mut s = self.lock();
                 if s.disk.center.is_none() && s.disk.group.as_ref().is_some_and(|g| g.owner == m.id)
@@ -304,11 +304,19 @@ impl Engine {
             self.cache_conn(peer, c);
         }
         let reply = match req {
+            Request::Clipboard { .. }
+            | Request::ClipboardOffer { .. }
+            | Request::ClipboardFetch { .. }
+            | Request::ClipboardPull { .. }
+                if self.options.disable_clipboard =>
+            {
+                Reply::DENIED
+            }
             Request::Join { nonce, member } => {
                 let r = self
                     .accept_join(peer, c, member, &nonce, lan)
                     .await
-                    .unwrap_or(Reply::Denied);
+                    .unwrap_or(Reply::DENIED);
                 if self.lock().trusted(&self.id(), peer) {
                     self.cache_conn(peer, c);
                 }
@@ -317,14 +325,14 @@ impl Engine {
             Request::Sync { group } => {
                 let trusted = self.lock().trusted(&self.id(), peer);
                 if !trusted {
-                    Reply::Denied
+                    Reply::DENIED
                 } else {
                     if let Some(g) = group {
                         self.apply_group(g)?
                     }
                     let mut s = self.lock();
                     if !s.trusted(&self.id(), peer) {
-                        Reply::Denied
+                        Reply::DENIED
                     } else {
                         s.online(peer);
                         if s.disk.center.is_some() || s.guests.contains_key(peer) {
@@ -342,18 +350,18 @@ impl Engine {
                     self.lock().online(peer);
                     self.receive_clipboard(peer, item, rx)
                         .await
-                        .unwrap_or(Reply::Denied)
+                        .unwrap_or(Reply::DENIED)
                 } else {
-                    Reply::Denied
+                    Reply::DENIED
                 }
             }
             Request::ClipboardOffer { item } => {
                 if self.lock().trusted(&self.id(), peer) {
                     self.lock().online(peer);
                     self.receive_clipboard_offer(peer, item)
-                        .unwrap_or(Reply::Denied)
+                        .unwrap_or(Reply::DENIED)
                 } else {
-                    Reply::Denied
+                    Reply::DENIED
                 }
             }
             Request::ClipboardFetch { id } => {
@@ -362,7 +370,7 @@ impl Engine {
                     let _ = self.serve_clipboard_fetch(peer, &id, tx).await;
                     return Ok(());
                 } else {
-                    Reply::Denied
+                    Reply::DENIED
                 }
             }
             Request::ClipboardPull {
@@ -380,29 +388,34 @@ impl Engine {
                         .await;
                     return Ok(());
                 } else {
-                    Reply::Denied
+                    Reply::DENIED
                 }
             }
             Request::Offer {
                 file,
                 progress,
                 preferred_name,
+                listing,
             } => {
                 if self.lock().trusted(&self.id(), peer) {
                     self.lock().online(peer);
                     let _transfer_link = self.track_connection(peer, c);
-                    match self
-                        .receive(peer, file.incoming(preferred_name), progress, tx, rx)
-                        .await
-                    {
+                    let file = file.incoming(preferred_name);
+                    match self.receive(peer, &file, progress, listing, tx, rx).await {
+                        Ok(Reply::Denied { reason }) => {
+                            if !matches!(self.options.acceptance, crate::Acceptance::Stored) {
+                                self.record_refusal(peer, &file, reason);
+                            }
+                            Reply::Denied { reason }
+                        }
                         Ok(r) => r,
                         Err(e) if e.to_string() == "cancelled" => {
                             return Ok(());
                         }
-                        Err(_) => Reply::Denied,
+                        Err(_) => Reply::DENIED,
                     }
                 } else {
-                    Reply::Denied
+                    Reply::DENIED
                 }
             }
         };

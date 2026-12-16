@@ -15,8 +15,8 @@ settings:
     CODE_SIGN_ENTITLEMENTS: RuxHop.entitlements
     LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(PROJECT_DIR)/build/$(PLATFORM_NAME)"]
     OTHER_LDFLAGS: ["$(inherited)", "-lruxhop_core", "-lresolv", "-lz", "-liconv", "-framework", Security, "-framework", SystemConfiguration, "-framework", Network, "-framework", CoreFoundation]
-    CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: 4
+    MARKETING_VERSION: "0.3.2"
     GENERATE_INFOPLIST_FILE: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
