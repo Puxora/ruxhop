@@ -13,6 +13,7 @@ struct DevicesScreen: View {
     @State private var pickingMedia = false
     @State private var editing: Device?
     @State private var isRefreshing = false
+    @State private var showingLogin = false
 
     private var sortedDevices: [Device] { state.devices.sortedForDisplay() }
     private var onlineDevices: [Device] { sortedDevices.filter(\.online) }
@@ -24,6 +25,35 @@ struct DevicesScreen: View {
     var body: some View {
         NavigationStack {
             List {
+                if state.center == nil {
+                    Section {
+                        Button {
+                            showingLogin = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color.accentColor.opacity(0.14))
+                                    .frame(width: 38, height: 38)
+                                    .overlay {
+                                        Image(systemName: "globe")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                Text(t("signIn"))
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
                 // Local device identity card
                 Section {
                     if let name = state.me {
@@ -42,18 +72,22 @@ struct DevicesScreen: View {
 
                 if state.devices.isEmpty {
                     Section {
-                        EmptyStateCard(icon: "laptopcomputer.and.iphone", title: t("empty"))
-                        if state.id == state.owner {
-                            Button {
-                                model.run("invite")
-                            } label: {
-                                Label(t("invite"), systemImage: "plus.circle.fill")
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                    }
-                    if state.center == nil {
-                        AccountEntry(model: model)
+                        EmptyStateCard(
+                            icon: "laptopcomputer.and.iphone",
+                            title: t("empty"),
+                            actionTitle: state.id == state.owner || state.center?.blocked == false ? t("invite") : nil,
+                            actionIcon: "plus",
+                            action: (state.id == state.owner || state.center?.blocked == false) ? {
+                                if state.center?.blocked == false {
+                                    Task {
+                                        do { grant = try await model.client.grant() }
+                                        catch { model.show(error) }
+                                    }
+                                } else {
+                                    model.run("invite")
+                                }
+                            } : nil
+                        )
                     }
                 } else {
                     // Online devices section (expanded by default)
@@ -164,6 +198,7 @@ struct DevicesScreen: View {
             }
             .sheet(item: $grant) { InviteCard(invite: $0, account: true) }
             .sheet(item: $editing) { DeviceDetails(device: $0, model: model) }
+            .sheet(isPresented: $showingLogin) { CenterLogin(model: model) }
             .sheet(isPresented: $pickingMedia) {
                 MediaPicker { urls, folder in
                     pickingMedia = false

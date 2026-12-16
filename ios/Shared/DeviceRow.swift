@@ -82,11 +82,14 @@ struct EmptyStateCard: View {
     let icon: String
     let title: String
     var subtitle: String? = nil
+    var actionTitle: String? = nil
+    var actionIcon: String? = nil
+    var action: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 32, weight: .light))
+                .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.secondary)
                 .padding(.bottom, 2)
             Text(title)
@@ -98,9 +101,26 @@ struct EmptyStateCard: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
+            if let actionTitle, let action {
+                Button(action: action) {
+                    HStack(spacing: 6) {
+                        if let actionIcon {
+                            Image(systemName: actionIcon)
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Text(actionTitle)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 9)
+                }
+                .buttonStyle(.borderedProminent)
+                .clipShape(Capsule())
+                .padding(.top, 4)
+            }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 36)
+        .padding(.vertical, 32)
         .padding(.horizontal, 16)
     }
 }

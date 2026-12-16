@@ -6,9 +6,15 @@ func t(_ key: String) -> String {
     NSLocalizedString(key, comment: "")
 }
 
+struct PoolState: Decodable {
+    let community: Bool
+    let region: String
+}
+
 struct CenterState: Decodable {
     let account, url: String
     let relay: String?
+    let pool: PoolState?
     let providers: [String: Bool]?
     let identities: [String: String]?
     let blocked, disconnected: Bool

@@ -13,8 +13,18 @@ struct CenterLogin: View {
     @State private var byCode = false
     @State private var scan = false
     @State private var pending = false
+    @State private var oauthLoadingProvider: OAuthProvider?
+    @State private var probedProviders: [OAuthProvider]?
     @State private var error: String?
     @State private var internet = true
+
+    private var displayedProviders: [OAuthProvider] {
+        if let probed = probedProviders {
+            return probed
+        }
+        return OAuthProvider.allCases
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -48,25 +58,62 @@ struct CenterLogin: View {
                             .textContentType(.password)
                     }
                 }
-                Section {
-                    TextField(t("name"), text: $name)
-                    Toggle(t("online"), isOn: $internet)
-                }
-                Section {
-                    if let error {
+
+                if let error {
+                    Section {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                }
+
+                Section {
                     Button(action: login) {
                         HStack {
                             Spacer()
-                            if pending { ProgressView() } else { Text(t("signIn")).fontWeight(.semibold) }
+                            if pending && oauthLoadingProvider == nil {
+                                ProgressView()
+                            } else {
+                                Text(t("signIn")).fontWeight(.semibold)
+                            }
                             Spacer()
                         }
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                               (byCode ? code.isEmpty : (site.isEmpty || user.isEmpty || password.isEmpty)))
+                }
+
+                if !byCode && !displayedProviders.isEmpty {
+                    Section(t("oauthSection")) {
+                        ForEach(displayedProviders) { provider in
+                            Button {
+                                loginWithProvider(provider)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: provider.systemIcon)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(Color.accentColor)
+                                        .frame(width: 24)
+                                    Text(t(provider.buttonKey))
+                                        .foregroundStyle(.primary)
+                                    Spacer(minLength: 8)
+                                    if oauthLoadingProvider == provider {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: "arrow.up.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                            }
+                            .disabled(pending || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || site.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                }
+
+                Section {
+                    TextField(t("name"), text: $name)
+                    Toggle(t("online"), isOn: $internet)
                 }
             }
             .disabled(pending)
@@ -78,6 +125,23 @@ struct CenterLogin: View {
             .onAppear {
                 if site.isEmpty { site = model.state?.center?.url ?? lastURL }
                 if name == t("device") { name = model.state?.me ?? name }
+            }
+            .task(id: site) {
+                let raw = site.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !raw.isEmpty else {
+                    probedProviders = nil
+                    return
+                }
+                guard let origin = OAuthSession.normalizeOrigin(raw) else { return }
+                if origin.lowercased().hasPrefix("http://") {
+                    probedProviders = []
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard !Task.isCancelled else { return }
+                let options = await OAuthSession.fetchOptions(origin: origin)
+                guard !Task.isCancelled else { return }
+                probedProviders = options
             }
             .sheet(isPresented: $scan) {
                 ScannerScreen(account: true) { result in
@@ -100,6 +164,48 @@ struct CenterLogin: View {
         else { return nil }
         return parts
     }
+    private func loginWithProvider(_ provider: OAuthProvider) {
+        guard !pending else { return }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { error = t("nameError"); return }
+        guard let origin = OAuthSession.normalizeOrigin(site) else { error = t("address"); return }
+        guard origin.lowercased().hasPrefix("https://") else { error = t("oauthHttpsOnly"); return }
+
+        site = origin
+        pending = true
+        oauthLoadingProvider = provider
+        error = nil
+        Task {
+            defer {
+                pending = false
+                oauthLoadingProvider = nil
+            }
+            do {
+                let enabled = await OAuthSession.fetchOptions(origin: origin)
+                probedProviders = enabled
+                guard enabled.contains(provider) else {
+                    error = t("oauthNotEnabled")
+                    return
+                }
+                let grantToken = try await OAuthSession.authorize(origin: origin, provider: provider)
+                let current = try await model.client.account([
+                    "op": "redeem",
+                    "url": origin,
+                    "token": grantToken,
+                    "name": trimmedName,
+                ])
+                model.state = current
+                lastURL = current.center?.url ?? origin
+                if internet != current.internet {
+                    model.state = try await model.client.start(share: false, network: internet)
+                }
+                dismiss()
+            } catch is CancellationError {
+            } catch let failure {
+                error = (failure as? ClientFailure)?.localizedDescription ?? t("failed")
+            }
+        }
+    }
     private func login() {
         guard !pending else { return }
         var request: [String: Any] = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines)]
@@ -109,8 +215,10 @@ struct CenterLogin: View {
             request["url"] = parts[0]
             request["token"] = parts[1]
         } else {
+            guard let origin = OAuthSession.normalizeOrigin(site) else { error = t("address"); return }
+            site = origin
             request["op"] = "login"
-            request["url"] = site.trimmingCharacters(in: .whitespacesAndNewlines)
+            request["url"] = origin
             request["username"] = user.trimmingCharacters(in: .whitespacesAndNewlines)
             request["password"] = password
         }
@@ -141,10 +249,13 @@ struct AccountEntry: View {
     var deviceName: String? = nil
     var deviceID: String? = nil
     var onGrant: (() -> Void)? = nil
+    var onRename: ((String) -> Void)? = nil
 
     @State private var login = false
     @State private var signOut = false
     @State private var copiedID = false
+    @State private var renaming = false
+    @State private var draftName = ""
 
     var body: some View {
         Section(t("sectionAccount")) {
@@ -242,18 +353,48 @@ struct AccountEntry: View {
             }
         }
         .sheet(isPresented: $login) { CenterLogin(model: model) }
+        .alert(t("renameDevice"), isPresented: $renaming) {
+            TextField(t("name"), text: $draftName)
+            Button(t("cancel"), role: .cancel) {}
+            Button(t("save")) {
+                let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty, trimmed != deviceName {
+                    onRename?(trimmed)
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var deviceInfoRows: some View {
         if let name = deviceName {
-            LabeledContent {
-                Text(name)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            } label: {
-                accountLabel(t("name"), icon: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+            if onRename != nil {
+                Button {
+                    draftName = name
+                    renaming = true
+                } label: {
+                    HStack(spacing: 10) {
+                        accountLabel(t("name"), icon: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+                        Spacer(minLength: 8)
+                        Text(name)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Image(systemName: "pencil")
+                            .font(.footnote)
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                .foregroundStyle(.primary)
+            } else {
+                LabeledContent {
+                    Text(name)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } label: {
+                    accountLabel(t("name"), icon: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+                }
             }
         }
 

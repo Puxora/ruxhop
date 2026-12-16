@@ -24,6 +24,9 @@ struct SettingsScreen: View {
                                 do { grant = try await model.client.grant() }
                                 catch { model.show(error) }
                             }
+                        } : nil,
+                        onRename: s.center?.blocked == false ? { newName in
+                            model.center(["op": "rename", "target": s.id, "name": newName])
                         } : nil
                     )
 
@@ -40,6 +43,15 @@ struct SettingsScreen: View {
                             set: model.changeNetwork
                         )) {
                             settingsLabel(t("online"), icon: "globe")
+                        }
+
+                        if let pool = s.center?.pool, s.center?.blocked == false {
+                            Toggle(isOn: Binding(
+                                get: { pool.community },
+                                set: { model.center(["op": "pool", "community": $0, "region": pool.region]) }
+                            )) {
+                                settingsLabel(t("communityRelay"), icon: "network")
+                            }
                         }
                     } header: {
                         Text(t("sectionTransfer"))

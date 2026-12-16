@@ -40,6 +40,8 @@ targets:
         RuxHopKeychain: $(AppIdentifierPrefix)$(ROOT_BUNDLE_ID)
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationLandscapeLeft]
     dependencies:

@@ -192,3 +192,10 @@
 "providerGithub" = "GitHub";
 "providerAccount" = "%@ account";
 "signOutConfirm" = "Sign out and remove this device?";
+"oauthSection" = "Sign in with";
+"loginWithLinuxdo" = "Sign in with Linux DO";
+"loginWithGithub" = "Sign in with GitHub";
+"oauthNotEnabled" = "This sign-in provider is not enabled on the center.";
+"oauthHttpsOnly" = "Third-party sign-in requires an HTTPS device center URL.";
+"renameDevice" = "Rename this device";
+"communityRelay" = "Allow community relays";

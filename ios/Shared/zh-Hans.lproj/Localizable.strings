@@ -192,3 +192,10 @@
 "providerGithub" = "GitHub";
 "providerAccount" = "%@ 账号";
 "signOutConfirm" = "退出并移除这台设备？";
+"oauthSection" = "第三方登录";
+"loginWithLinuxdo" = "使用 Linux DO 登录";
+"loginWithGithub" = "使用 GitHub 登录";
+"oauthNotEnabled" = "当前设备中心未启用该登录方式。";
+"oauthHttpsOnly" = "第三方登录需要 HTTPS 设备中心地址。";
+"renameDevice" = "修改本机名称";
+"communityRelay" = "允许社区中继";
