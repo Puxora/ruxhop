@@ -18,6 +18,8 @@ pub struct Directory {
     #[serde(default)]
     pub providers: std::collections::BTreeMap<String, bool>,
     #[serde(default)]
+    pub identities: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
     pub url: String,
     #[serde(default)]
     pub relay: Option<String>,

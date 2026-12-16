@@ -89,7 +89,9 @@ onMounted(() => perform('status'))
         type="button" class="group-row" role="switch" :aria-checked="state.policy.enabled"
         :disabled="pending" :title="t('automationInfo')" @click="toggle('enabled')"
       >
-        <ShieldCheck />
+        <span class="settings-icon-tile" aria-hidden="true">
+          <ShieldCheck />
+        </span>
         <span class="info"><span class="info-title">{{ t('automationControl') }}</span></span>
         <span class="toggle-track" :class="{ 'is-on': state.policy.enabled }" />
       </button>
@@ -108,13 +110,17 @@ onMounted(() => perform('status'))
           type="button" class="group-row cli-warning" :aria-description="state.path"
           :disabled="pending || state.cliIssue === 'unavailable'" @click="perform('retry')"
         >
-          <SquareTerminal />
+          <span class="settings-icon-tile is-danger" aria-hidden="true">
+            <SquareTerminal />
+          </span>
           <span class="info failure" role="status">{{ t(cliIssues[state.cliIssue]) }}</span>
           <span v-if="state.cliIssue !== 'unavailable'" class="action">{{ t('retry') }}</span>
         </button>
       </AppTooltip>
       <button type="button" class="group-row" :aria-expanded="expanded" @click="expanded = !expanded">
-        <Bot />
+        <span class="settings-icon-tile" aria-hidden="true">
+          <Bot />
+        </span>
         <span class="info"><span class="info-title">{{ t('automationSkills') }}</span></span>
         <ChevronRight class="chevron" />
       </button>
@@ -144,20 +150,19 @@ onMounted(() => perform('status'))
 </template>
 
 <style scoped>
-.automation svg {
-  flex-shrink: 0;
-  width: 17px;
-  height: 17px;
-  color: var(--brand-text);
-}
 .nested {
   min-height: 40px;
-  padding: 7px 14px 7px 43px;
+  padding: 7px 14px 7px 54px;
   font-size: 13px;
   color: var(--ink-secondary);
 }
-.automation :deep(.tooltip-trigger),
-.automation :deep(.tooltip-trigger + .group-row) {
+.nested .lucide {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.automation > :deep(.tooltip-trigger),
+.automation > :deep(.tooltip-trigger + .group-row) {
   border-top: 1px solid var(--line);
 }
 .cli-warning .info {

@@ -3,13 +3,14 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ChevronLeft, Minus, Settings2, X } from 'lucide-vue-next'
+import { ChevronLeft, Minus, Plus, RefreshCw, Settings2, X } from 'lucide-vue-next'
 import AppTooltip from './AppTooltip.vue'
-import { startWindowDrag, type SubpageChrome } from '../chrome'
+import { startWindowDrag, type SubpageChrome, type TitlebarAction } from '../chrome'
 
 const props = defineProps<{
   settingsOpen?: boolean
   subpage?: SubpageChrome | null
+  actions?: TitlebarAction[]
   hasUpdate?: boolean
 }>()
 
@@ -23,6 +24,10 @@ const desktop = isTauri()
 const nativeControls = document.documentElement.classList.contains('mac-window')
 
 const showSettingsBtn = computed(() => !props.subpage?.hideSettings)
+const actionIcons = {
+  refresh: RefreshCw,
+  add: Plus,
+} as const
 
 // A hidden WebView can retain :hover without a corresponding pointerleave.
 const pointerOnControls = ref(false)
@@ -79,6 +84,23 @@ async function handleWindowAction(event: MouseEvent, action: 'minimize' | 'close
     <div class="drag-spacer" />
 
     <div class="titlebar-actions">
+      <AppTooltip
+        v-for="action in actions || []"
+        :key="action.key"
+        :content="action.label"
+        placement="bottom"
+      >
+        <button
+          type="button"
+          class="icon-btn"
+          :class="{ 'is-soft': action.soft }"
+          :aria-label="action.label"
+          @click="action.onClick"
+        >
+          <component :is="actionIcons[action.icon]" />
+        </button>
+      </AppTooltip>
+
       <AppTooltip v-if="showSettingsBtn" :content="t('settings')" placement="bottom">
         <button
           type="button"
@@ -101,7 +123,7 @@ async function handleWindowAction(event: MouseEvent, action: 'minimize' | 'close
         @pointerleave="resetControlHover"
         @pointercancel="resetControlHover"
       >
-        <span v-if="showSettingsBtn" class="win-gap" aria-hidden="true" />
+        <span v-if="showSettingsBtn || (actions && actions.length)" class="win-gap" aria-hidden="true" />
         <AppTooltip :content="t('minimize')" placement="bottom">
           <button
             type="button"

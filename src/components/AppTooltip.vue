@@ -1,3 +1,13 @@
+<script lang="ts">
+interface TooltipController {
+  el: () => HTMLElement | undefined
+  cancel: () => void
+}
+
+let activeController: TooltipController | null = null
+let pendingController: TooltipController | null = null
+</script>
+
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch, useId } from 'vue'
 
@@ -80,14 +90,45 @@ function updatePosition() {
   coords.value = { top, left }
 }
 
+const controller: TooltipController = {
+  el: () => triggerRef.value,
+  cancel: () => close(true),
+}
+
 function open() {
   if (props.disabled || !props.content) return
   if (props.onlyWhenTruncated && !isContentTruncated()) return
+
+  const currentRoot = triggerRef.value
+  // If a descendant tooltip is already pending or visible, keep the inner one.
+  const activeEl = activeController?.el()
+  if (activeController && activeController !== controller && currentRoot && activeEl && currentRoot.contains(activeEl)) {
+    return
+  }
+  const pendingEl = pendingController?.el()
+  if (pendingController && pendingController !== controller && currentRoot && pendingEl && currentRoot.contains(pendingEl)) {
+    return
+  }
+
+  // Dismiss any other tooltip (e.g. parent row tooltip when entering an inner button).
+  if (pendingController && pendingController !== controller) {
+    pendingController.cancel()
+  }
+  if (activeController && activeController !== controller) {
+    activeController.cancel()
+  }
+
   window.clearTimeout(hideTimer)
   window.clearTimeout(showTimer)
+  pendingController = controller
   showTimer = window.setTimeout(async () => {
+    if (pendingController === controller) pendingController = null
     if (props.disabled || !props.content) return
     if (document.hidden || !document.hasFocus() || props.disabled || !props.content) return
+    if (activeController && activeController !== controller) {
+      activeController.cancel()
+    }
+    activeController = controller
     visible.value = true
     await nextTick()
     updatePosition()
@@ -97,11 +138,14 @@ function open() {
 function close(immediate = false) {
   window.clearTimeout(showTimer)
   window.clearTimeout(hideTimer)
+  if (pendingController === controller) pendingController = null
   if (immediate) {
+    if (activeController === controller) activeController = null
     visible.value = false
     return
   }
   hideTimer = window.setTimeout(() => {
+    if (activeController === controller) activeController = null
     visible.value = false
   }, 60)
 }

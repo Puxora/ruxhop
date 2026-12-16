@@ -1,6 +1,14 @@
-from sqlalchemy import delete, insert, literal, select
+from sqlalchemy import delete, insert, inspect, literal, select
 
 from model.identity import ExternalIdentity, LinkedIdentity, OAuthFlow
+
+
+def ensure_identity_columns(connection):
+    inspector = inspect(connection)
+    for table in ("linked_identities", "oauth_flows"):
+        columns = {col["name"] for col in inspector.get_columns(table)}
+        if "handle" not in columns:
+            connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN handle VARCHAR(64)")
 
 
 def import_legacy_identities(connection):
@@ -27,6 +35,14 @@ class IdentityStore:
                 select(LinkedIdentity.provider).where(LinkedIdentity.username == username)
             )
         )
+
+    def identities(self, username):
+        rows = self.db.execute(
+            select(LinkedIdentity.provider, LinkedIdentity.handle).where(
+                LinkedIdentity.username == username
+            )
+        ).all()
+        return {provider: handle for provider, handle in rows if handle}
 
     def take_flow(self, digest, at):
         flow = self.db.scalar(

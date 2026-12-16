@@ -18,29 +18,108 @@ const message = computed(() => {
 
 <template>
   <div class="browser-wait">
-    <div role="status" aria-live="polite" class="wait-status" :class="{ 'has-error': failed && state.copy !== 'copied' }">
-      <Check v-if="state.copy === 'copied'" />
-      <CircleAlert v-else-if="failed" />
-      <LoaderCircle v-else class="spinner" />
-      <span>{{ t(message) }}</span>
+    <div
+      role="status"
+      aria-live="polite"
+      class="wait-status"
+      :class="{
+        'has-error': failed && state.copy !== 'copied',
+        'is-copied': state.copy === 'copied',
+      }"
+    >
+      <span class="wait-badge" aria-hidden="true">
+        <Check v-if="state.copy === 'copied'" />
+        <CircleAlert v-else-if="failed" />
+        <LoaderCircle v-else class="spinner" />
+      </span>
+      <span class="wait-copy">{{ t(message) }}</span>
     </div>
-    <button type="button" class="btn btn-primary btn-block" :disabled="!state.ready || state.opening"
-      @click="login.open">
+
+    <button
+      type="button"
+      class="btn btn-primary btn-block"
+      :disabled="!state.ready || state.opening"
+      @click="login.open"
+    >
       <ArrowUpRight />{{ t(state.opening ? 'auth.opening' : 'auth.reopen') }}
     </button>
-    <button type="button" class="btn btn-secondary btn-block" :disabled="!state.ready || state.copy === 'busy'"
-      @click="login.copy">
-      <Check v-if="state.copy === 'copied'" /><Copy v-else />
-      {{ t(state.copy === 'copied' ? 'copied' : 'auth.copy') }}
-    </button>
-    <button type="button" class="btn btn-ghost btn-block" @click="login.cancel">{{ t('cancel') }}</button>
+
+    <div class="btn-row">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        :disabled="!state.ready || state.copy === 'busy'"
+        @click="login.copy"
+      >
+        <Check v-if="state.copy === 'copied'" /><Copy v-else />
+        {{ t(state.copy === 'copied' ? 'copied' : 'auth.copy') }}
+      </button>
+      <button type="button" class="btn btn-secondary" @click="login.cancel">
+        {{ t('cancel') }}
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.browser-wait { display: grid; gap: 10px; min-width: 0; }
-.wait-status { display: flex; gap: 10px; align-items: center; min-height: 40px; color: var(--ink-secondary); }
-.wait-status svg { width: 18px; height: 18px; flex: none; color: var(--brand-text); }
-.wait-status.has-error { color: var(--danger); }
-.spinner { animation: spin 1s linear infinite; }
+.browser-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wait-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px 14px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+.wait-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-xs);
+  color: var(--brand-text);
+}
+
+.wait-badge svg {
+  width: 18px;
+  height: 18px;
+}
+
+.wait-copy {
+  font-size: 13px;
+  font-weight: 520;
+  line-height: 1.45;
+}
+
+.wait-status.has-error {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.wait-status.has-error .wait-badge {
+  color: var(--danger);
+}
+
+.wait-status.is-copied .wait-badge {
+  color: var(--success);
+}
+
+.spinner {
+  animation: spin 1s linear infinite;
+}
 </style>

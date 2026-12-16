@@ -32,6 +32,12 @@
   --danger: #dc3842;
   --danger-hover: #c22933;
   --danger-soft: rgba(220, 56, 66, 0.095);
+  --danger-soft-hover: rgba(220, 56, 66, 0.16);
+
+  --icon-tile-bg: #f1f3f7;
+  --icon-tile-ink: #475467;
+  --scrollbar-thumb: rgba(17, 24, 39, 0.16);
+  --scrollbar-thumb-hover: rgba(17, 24, 39, 0.3);
 
   --overlay: rgba(15, 23, 42, 0.28);
   --titlebar-bg: #f6f7f9;
@@ -130,6 +136,12 @@
   --danger: #ff6166;
   --danger-hover: #ff7a7e;
   --danger-soft: rgba(255, 97, 102, 0.14);
+  --danger-soft-hover: rgba(255, 97, 102, 0.22);
+
+  --icon-tile-bg: rgba(255, 255, 255, 0.065);
+  --icon-tile-ink: #b8c0ce;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
 
   --overlay: rgba(0, 0, 0, 0.6);
   --titlebar-bg: #111318;

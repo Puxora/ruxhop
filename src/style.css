@@ -217,7 +217,10 @@ html.desktop-window #app {
 }
 
 .win-gap {
-  width: 4px;
+  width: 1px;
+  height: 14px;
+  margin: 0 5px 0 6px;
+  background: var(--line-strong);
   flex-shrink: 0;
 }
 
@@ -350,11 +353,11 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 40px;
-  padding: 0 16px;
+  min-height: 38px;
+  padding: 0 15px;
   font-size: 13.5px;
   font-weight: 560;
-  border-radius: 11px;
+  border-radius: 10px;
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -375,12 +378,13 @@ button:disabled {
 }
 
 .btn-secondary {
-  background: var(--surface-subtle);
+  background: var(--surface-elevated);
   color: var(--ink);
+  box-shadow: var(--shadow-xs), inset 0 0 0 1px var(--line-strong);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: var(--surface-active);
+  background: var(--surface-subtle);
 }
 
 .btn-soft {
@@ -399,6 +403,15 @@ button:disabled {
 
 .btn-danger:hover:not(:disabled) {
   background: var(--danger-hover);
+}
+
+.btn-danger-soft {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.btn-danger-soft:hover:not(:disabled) {
+  background: var(--danger-soft-hover);
 }
 
 .btn-ghost {
@@ -439,7 +452,7 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px var(--pad) 4px;
+  padding: 8px var(--pad) 2px;
   background: var(--surface);
 }
 
@@ -499,26 +512,12 @@ button:disabled {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 8px var(--pad) 24px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
-html:not(.mac-window) .scroll-area::-webkit-scrollbar,
-html:not(.mac-window) .modal-body::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-
-html:not(.mac-window) .scroll-area::-webkit-scrollbar-thumb,
-html:not(.mac-window) .modal-body::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 999px;
+  padding: 10px var(--pad) 24px;
 }
 
 .content-wrap {
   width: 100%;
-  max-width: 540px;
+  max-width: 560px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -887,11 +886,18 @@ button.group-row:active {
 
 .centered-card {
   width: 100%;
-  max-width: 352px;
+  max-width: 380px;
   margin: auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.centered-card.surface-card {
+  padding: 22px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
 }
 
 .centered-card.is-text-center {
@@ -1138,8 +1144,8 @@ button.group-row:active {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px var(--pad) 10px;
+  gap: 4px;
+  padding: 6px var(--pad) 8px;
   background: var(--surface);
   border-top: 1px solid var(--line);
 }

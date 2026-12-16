@@ -92,10 +92,12 @@ impl Engine {
         if let Some(info) = &batch {
             info.check()?;
         }
-        let member = {
+        let (member, peer_name) = {
             let s = self.lock();
             ensure!(s.trusted(&self.id(), peer), "unknown");
-            s.member(peer).context("unknown")?.clone()
+            let m = s.member(peer).context("unknown")?;
+            let display = s.display(m).clone();
+            (m.clone(), Some(display))
         };
         let name = ruxhop_wire::filename::portable_name(name);
         let metadata = fs::symlink_metadata(source).await?;
@@ -111,6 +113,7 @@ impl Engine {
                 id: id.clone(),
                 incoming: false,
                 peer: peer.into(),
+                peer_name,
                 name: name.clone(),
                 size,
                 done: 0,
@@ -373,12 +376,14 @@ impl Engine {
                 s.receiving.len() < 6 && s.receiving.insert(key.clone()),
                 "busy"
             );
+            let peer_name = s.member(peer).map(|m| s.display(m).clone());
             s.jobs.insert(
                 id.clone(),
                 Job {
                     id: id.clone(),
                     incoming: true,
                     peer: peer.into(),
+                    peer_name,
                     name: file.name.clone(),
                     size: file.size,
                     done: 0,

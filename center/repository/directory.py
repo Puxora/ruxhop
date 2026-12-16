@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from config.settings import settings
 from core import shared
 from model.tables import Account, Base, Device, Grant, UsedNonce
-from repository.identity import IdentityStore, import_legacy_identities
+from repository.identity import IdentityStore, ensure_identity_columns, import_legacy_identities
 from repository.pool import PoolStore
 
 url = make_url(settings.database_url)
@@ -33,6 +33,7 @@ def initialize():
         elif engine.dialect.name == "postgresql":
             connection.exec_driver_sql("SELECT pg_advisory_xact_lock(168522123)")
         Base.metadata.create_all(connection)
+        ensure_identity_columns(connection)
         import_legacy_identities(connection)
 
 

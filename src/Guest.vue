@@ -1390,6 +1390,7 @@ onUnmounted(() => {
       :me="me.name"
       :device-id="me.id"
       initial-grant
+      in-modal
       :issue="grant"
       :busy="busy"
       :rename="rename"

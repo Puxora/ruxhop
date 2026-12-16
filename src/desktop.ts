@@ -25,6 +25,7 @@ export interface Job {
   incoming: boolean
   time: number
   peer: string
+  peerName?: string
   path?: string
   batch?: BatchInfo
 }

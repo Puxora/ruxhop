@@ -61,3 +61,134 @@ html.mac-window {
     animation: none;
   }
 }
+
+/* Modern arrowless scrollbars on Windows & non-macOS shells */
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-area,
+  .modal-body,
+  .centered-view {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+html:not(.mac-window) .scroll-area::-webkit-scrollbar,
+html:not(.mac-window) .modal-body::-webkit-scrollbar,
+html:not(.mac-window) .centered-view::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html:not(.mac-window) .scroll-area::-webkit-scrollbar-button,
+html:not(.mac-window) .modal-body::-webkit-scrollbar-button,
+html:not(.mac-window) .centered-view::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+html:not(.mac-window) .scroll-area::-webkit-scrollbar-track,
+html:not(.mac-window) .modal-body::-webkit-scrollbar-track,
+html:not(.mac-window) .centered-view::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html:not(.mac-window) .scroll-area::-webkit-scrollbar-thumb,
+html:not(.mac-window) .modal-body::-webkit-scrollbar-thumb,
+html:not(.mac-window) .centered-view::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+
+html:not(.mac-window) .scroll-area::-webkit-scrollbar-thumb:hover,
+html:not(.mac-window) .modal-body::-webkit-scrollbar-thumb:hover,
+html:not(.mac-window) .centered-view::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+
+/* Devices home empty-state balance & understated center entry card */
+.content-wrap.is-empty-home {
+  min-height: 100%;
+}
+
+.content-wrap.is-empty-home .empty-state {
+  flex: 1 1 auto;
+  padding: 24px 16px 32px;
+}
+
+.center-entry-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px 11px 13px;
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+  transition: background 0.16s ease, box-shadow 0.18s ease;
+}
+
+.center-entry-card:hover {
+  background: var(--surface-hover);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.center-entry-card:active {
+  transform: none;
+}
+
+.center-entry-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: var(--icon-tile-bg);
+  color: var(--brand-text);
+  flex-shrink: 0;
+}
+
+.center-entry-icon .lucide {
+  width: 18px;
+  height: 18px;
+}
+
+.center-entry-chevron {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+/* Unified refined icon tiles across Settings rows */
+.settings-icon-tile {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--icon-tile-bg);
+  color: var(--icon-tile-ink);
+  flex-shrink: 0;
+}
+
+.settings-icon-tile .lucide,
+.settings-icon-tile svg {
+  width: 15px;
+  height: 15px;
+}
+
+.settings-icon-tile.is-brand {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+.settings-icon-tile.is-danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}

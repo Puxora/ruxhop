@@ -78,4 +78,4 @@ def exchange(provider: Provider, code: str, binding: str):
         raise Problem(502, "第三方登录失败，请重试") from None
     if not profile.active:
         raise Problem(403, "第三方账号不可用")
-    return f"{provider}:{profile.id}"
+    return f"{provider}:{profile.id}", profile.handle()

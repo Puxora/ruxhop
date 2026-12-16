@@ -86,6 +86,8 @@ impl Disk {
 pub struct Job {
     pub id: String,
     pub peer: String,
+    #[serde(default, rename = "peerName", skip_serializing_if = "Option::is_none")]
+    pub peer_name: Option<String>,
     pub name: String,
     pub size: u64,
     pub done: u64,
@@ -205,7 +207,7 @@ impl Engine {
         let mut jobs: Vec<_> = s.jobs.values().collect();
         jobs.sort_by_key(|j| std::cmp::Reverse(j.time));
         json!({"id":me,"me":s.member(&me).map(|m|&m.name),"owner":group.map(|g|&g.owner),"revoked":revoked,
-            "center":center.map(|c|json!({"url":c.url,"account":c.account,"relay":c.relay,"pool":c.pool,"providers":c.providers,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
+            "center":center.map(|c|json!({"url":c.url,"account":c.account,"relay":c.relay,"pool":c.pool,"providers":c.providers,"identities":c.identities,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
             "internet":self.internet,"autoAll":s.disk.auto_all,"devices":devices,"invite":invite,"joining":s.joining,
             "requests":s.pending.values().map(|p|&p.details).collect::<Vec<_>>(),
             "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox,
@@ -469,12 +471,14 @@ impl Engine {
         if !state.trusted(&self.id(), peer) || state.guests.contains_key(peer) {
             return;
         }
+        let peer_name = state.member(peer).map(|m| state.display(m).clone());
         self.remember(
             &mut state,
             Job {
                 id: token(),
                 incoming: true,
                 peer: peer.to_owned(),
+                peer_name,
                 name: file.name.clone(),
                 size: file.size,
                 done: 0,

@@ -8,6 +8,8 @@ import { formatMiddleEllipsis } from '../utils/format'
 const props = defineProps<{
   id: string
   localName?: string
+  statusText?: string
+  online?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -45,7 +47,14 @@ onBeforeUnmount(() => {
 <template>
   <div :class="local ? 'device-row local-device' : 'id-row'">
     <div :class="local ? 'device-main' : 'id-contents'">
-      <span v-if="local" class="device-avatar" aria-hidden="true"><slot /></span>
+      <span
+        v-if="local"
+        class="device-avatar"
+        :class="{ 'is-online': online }"
+        aria-hidden="true"
+      >
+        <slot />
+      </span>
       <div :class="local ? 'info' : 'id-row-meta'">
         <span v-if="local" class="local-heading">
           <AppTooltip :content="localName" only-when-truncated>
@@ -54,7 +63,9 @@ onBeforeUnmount(() => {
           <span class="pill is-active">{{ t('thisDevice') }}</span>
         </span>
         <span v-else class="id-row-label">{{ t('deviceId') }}</span>
-        <AppTooltip :content="id" break-all>
+
+        <span v-if="local && statusText" class="info-sub">{{ statusText }}</span>
+        <AppTooltip v-else :content="id" break-all>
           <span class="id-row-value" dir="ltr" tabindex="0">
             <span class="sr-only">{{ id }}</span>
             <span aria-hidden="true">{{ shortId }}</span>
@@ -63,7 +74,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <AppTooltip :content="t(copied ? 'copied' : 'copyId')">
+    <AppTooltip v-if="!(local && statusText)" :content="t(copied ? 'copied' : 'copyId')">
       <button
         type="button"
         class="icon-btn"

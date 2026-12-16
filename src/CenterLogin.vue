@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowLeft, ArrowRight, LockKeyhole, QrCode, Server, Wifi } from 'lucide-vue-next'
+import { ArrowLeft, LockKeyhole, QrCode, Wifi } from 'lucide-vue-next'
 import AppTooltip from './components/AppTooltip.vue'
+import ProviderIcon from './components/ProviderIcon.vue'
 import { decodeGrant, type Credentials, type Provider, type Grant } from './account'
 import { getBrowserDeviceName } from './deviceName'
+import { preferences } from './preferences'
 import Scanner from './Scanner.vue'
 import BrowserLoginWait from './pool/BrowserLoginWait.vue'
-import ProviderButtons from './pool/ProviderButtons.vue'
-import { finishLogin, loginOptions, startLogin, takeIntent, useBrowserLogin } from './pool/oauth'
+import { finishLogin, loginOptions, providers as ALL_PROVIDERS, startLogin, takeIntent, useBrowserLogin } from './pool/oauth'
 
 const props = defineProps<{
   desktop?: boolean
@@ -20,34 +21,47 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ back: []; local: [] }>()
 const { t, te } = useI18n()
-type Page = 'connect' | 'options' | 'password' | 'code'
+
+type Page = 'main' | 'code'
+
 const configured = (import.meta.env.VITE_RUXHOP_PUBLIC_URL || '').trim()
+const savedUrl =
+  typeof localStorage !== 'undefined' ? (localStorage.getItem(preferences.centerUrl) || '').trim() : ''
+
 const username = ref('')
 const password = ref('')
-const server = ref(props.desktop ? configured : location.origin)
+const server = ref(props.desktop ? savedUrl || configured : location.origin)
 const name = ref(props.initialName || (props.desktop ? t('defaultName') : getBrowserDeviceName()))
 const nameTouched = ref(false)
 const token = ref(props.initialCode || '')
-const page = ref<Page>(token.value ? 'code' : server.value ? 'options' : 'connect')
-const available = ref<Provider[]>([])
+const page = ref<Page>(token.value ? 'code' : 'main')
+const webAvailable = ref<Provider[]>([])
 const remember = ref(true)
 const pending = ref(false)
 const problem = ref('')
 const scan = ref(false)
 const browser = useBrowserLogin()
+
 const title = computed(() => t(page.value === 'code' ? 'fromCode' : 'signIn'))
-const host = computed(() => {
-  try { return new URL(server.value).host } catch { return '' }
-})
 const parsed = computed(() => {
-  try { return decodeGrant(token.value.trim()) } catch { return undefined }
+  try {
+    return decodeGrant(token.value.trim())
+  } catch {
+    return undefined
+  }
 })
-watch(() => props.initialName, next => {
-  if (next && !nameTouched.value) name.value = next
-})
+const displayedProviders = computed<Provider[]>(() =>
+  props.desktop ? [...ALL_PROVIDERS] : webAvailable.value,
+)
+
+watch(
+  () => props.initialName,
+  (next) => {
+    if (next && !nameTouched.value) name.value = next
+  },
+)
 
 function show(next: Page) {
-  if (next === 'connect') available.value = []
   password.value = ''
   scan.value = false
   problem.value = ''
@@ -58,36 +72,55 @@ function report(e: unknown) {
   problem.value = t(te('error.' + e) ? 'error.' + e : 'pool.loginFailed')
 }
 
-async function discover() {
-  available.value = []
-  if (props.desktop) {
-    let url: URL
-    try { url = new URL(server.value.trim()) } catch { throw 'address' }
-    const loopback = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-    if ((!loopback && url.protocol !== 'https:') || url.pathname !== '/' || url.search || url.hash ||
-        url.username || url.password || url.port === '0') throw 'address'
-    server.value = url.origin
-    // Local development centers can still use passwords. OAuth requires HTTPS.
-    if (loopback) return show('password')
-  }
+function normalizeServerUrl(raw: string): string {
+  let url: URL
   try {
-    available.value = await loginOptions(!!props.desktop, server.value)
-  } catch (e) {
-    if (props.desktop) throw e
+    url = new URL(raw.trim())
+  } catch {
+    throw 'address'
   }
-  show(available.value.length ? 'options' : 'password')
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash ||
+    url.username ||
+    url.password ||
+    url.port === '0'
+  ) {
+    throw 'address'
+  }
+  return url.origin
 }
 
-async function redeem(url: string, token: string) {
+function rememberServer(origin: string) {
+  if (!props.desktop || typeof localStorage === 'undefined') return
+  localStorage.setItem(preferences.centerUrl, origin)
+}
+
+function resolvedDeviceName(): string {
+  const value = name.value.trim() || props.initialName?.trim() || t('defaultName')
+  if (!value) throw 'name'
+  return value
+}
+
+async function redeem(url: string, grantToken: string) {
   if (!props.desktop && url !== location.origin) throw 'wrongServer'
-  await props.submit({ op: 'redeem', url, token, name: name.value.trim(), remember: remember.value })
+  await props.submit({
+    op: 'redeem',
+    url,
+    token: grantToken,
+    name: resolvedDeviceName(),
+    remember: remember.value,
+  })
+  rememberServer(url)
 }
 
 onMounted(async () => {
-  if (page.value !== 'options') return
+  if (props.desktop) return
   pending.value = true
   try {
-    if (!props.desktop && new URLSearchParams(location.search).get('login') === 'web') {
+    if (new URLSearchParams(location.search).get('login') === 'web') {
       try {
         const intent = takeIntent()
         if (!intent.name || intent.link || intent.challenge) throw 'invalid'
@@ -99,15 +132,10 @@ onMounted(async () => {
         return
       } catch (e) {
         history.replaceState(null, '', '/')
-        await discover()
         report(e)
-        return
       }
     }
-    await discover()
-  } catch (e) {
-    show('connect')
-    report(e)
+    webAvailable.value = await loginOptions(false, location.origin).catch(() => [])
   } finally {
     pending.value = false
   }
@@ -115,16 +143,24 @@ onMounted(async () => {
 
 async function loginWith(provider: Provider) {
   if (pending.value) return
-  if (!name.value.trim()) return report('name')
   pending.value = true
   problem.value = ''
   try {
+    const deviceName = resolvedDeviceName()
     if (!props.desktop) {
-      await startLogin({ provider, name: name.value.trim(), remember: remember.value })
+      await startLogin({ provider, name: deviceName, remember: remember.value })
       return
     }
-    const result = await browser.authorize<Grant>(server.value, provider)
-    await redeem(server.value, result.token)
+    const origin = normalizeServerUrl(server.value)
+    server.value = origin
+    rememberServer(origin)
+    const enabled = await loginOptions(true, origin)
+    if (!enabled.includes(provider)) {
+      problem.value = t('auth.notEnabled')
+      return
+    }
+    const result = await browser.authorize<Grant>(origin, provider)
+    await redeem(origin, result.token)
   } catch (e) {
     if (e !== 'cancelled') report(e)
   } finally {
@@ -133,17 +169,27 @@ async function loginWith(provider: Provider) {
 }
 
 async function go() {
-  if (pending.value || page.value === 'options') return
+  if (pending.value) return
   pending.value = true
   problem.value = ''
   try {
-    if (page.value === 'connect') return await discover()
     if (page.value === 'code') {
       if (!parsed.value) throw 'invite'
       await redeem(parsed.value.url, parsed.value.token)
     } else {
-      await props.submit({ op: 'login', url: server.value, name: name.value.trim(),
-        remember: remember.value, username: username.value.trim(), password: password.value })
+      const origin = props.desktop ? normalizeServerUrl(server.value) : location.origin
+      if (props.desktop) {
+        server.value = origin
+        rememberServer(origin)
+      }
+      await props.submit({
+        op: 'login',
+        url: origin,
+        name: resolvedDeviceName(),
+        remember: remember.value,
+        username: username.value.trim(),
+        password: password.value,
+      })
     }
     password.value = token.value = ''
   } catch (e) {
@@ -152,155 +198,310 @@ async function go() {
     pending.value = false
   }
 }
-
-function previous() {
-  if (available.value.length) show('options')
-  else if (props.desktop) show('connect')
-  else if (page.value === 'code') {
-    show('options')
-    void discover().catch(report)
-  } else show('password')
-}
 </script>
 
 <template>
-  <section class="centered-view">
-    <form class="centered-card" @submit.prevent="go">
-      <header class="login-head">
-        <AppTooltip v-if="!hideBack" :content="t('back')">
-          <button type="button" class="icon-btn" :aria-label="t('back')" @click="emit('back')">
-            <ArrowLeft />
-          </button>
-        </AppTooltip>
-        <img v-else src="/ruxhop.png" width="38" height="38" alt="" />
-        <h1 class="page-title">{{ title }}</h1>
-      </header>
+  <section class="centered-view login-view">
+    <div class="login-shell">
+      <form class="login-card" @submit.prevent="go">
+        <header class="login-head" :class="{ 'is-centered': hideBack }">
+          <AppTooltip v-if="!hideBack" :content="t('back')">
+            <button type="button" class="icon-btn" :aria-label="t('back')" @click="emit('back')">
+              <ArrowLeft />
+            </button>
+          </AppTooltip>
+          <img v-else src="/ruxhop.png" width="38" height="38" alt="" class="login-logo" />
+          <h1 class="login-title">{{ title }}</h1>
+        </header>
 
-      <BrowserLoginWait v-if="browser.state.waiting" :login="browser" />
-      <template v-else>
-        <label v-if="page === 'connect'" class="field-label">
-          {{ t('server') }}
-          <input v-model="server" class="text-input" type="url" :placeholder="t('serverExample')"
-            autocomplete="url" required :disabled="pending" />
-        </label>
-        <button v-else-if="desktop && page !== 'code'" type="button" class="center-host"
-          :disabled="pending" @click="show('connect')">
-          <Server :size="16" /><span>{{ host }}</span>{{ t('auth.change') }}
-        </button>
-        <label v-if="page !== 'connect'" class="field-label">
-          {{ t('myName') }}
-          <input v-model="name" class="text-input" maxlength="30" required
-            :disabled="pending" @input="nameTouched = true" />
-        </label>
-        <template v-if="page === 'code'">
-          <Scanner
-            v-if="scan"
-            @result="
-              ($event) => {
-                token = $event
-                scan = false
-              }
-            "
-            @error="
-              () => {
-                problem = t('error.camera')
-                scan = false
-              }
-            "
-          />
-          <div class="input-with-btn">
-            <input
-              v-model="token"
-              class="text-input"
-              :placeholder="t('grantPaste')"
-              required
-              maxlength="2048"
-              autocomplete="off"
+        <BrowserLoginWait v-if="browser.state.waiting" :login="browser" />
+        <template v-else>
+          <template v-if="page === 'code'">
+            <label v-if="!desktop" class="field-label">
+              {{ t('myName') }}
+              <input
+                v-model="name"
+                class="text-input"
+                maxlength="30"
+                required
+                :disabled="pending"
+                @input="nameTouched = true"
+              />
+            </label>
+            <Scanner
+              v-if="scan"
+              @result="
+                ($event) => {
+                  token = $event
+                  scan = false
+                }
+              "
+              @error="
+                () => {
+                  problem = t('error.camera')
+                  scan = false
+                }
+              "
             />
-            <AppTooltip v-if="!desktop" :content="t('scan')">
+            <div class="input-with-btn">
+              <input
+                v-model="token"
+                class="text-input"
+                :placeholder="t('grantPaste')"
+                required
+                maxlength="2048"
+                autocomplete="off"
+              />
+              <AppTooltip v-if="!desktop" :content="t('scan')">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  :aria-label="t('scan')"
+                  @click="scan = !scan"
+                >
+                  <QrCode />
+                </button>
+              </AppTooltip>
+            </div>
+            <div v-if="parsed" class="banner is-brand break">{{ parsed.url }}</div>
+          </template>
+
+          <template v-else>
+            <label v-if="desktop" class="field-label">
+              {{ t('server') }}
+              <input
+                v-model="server"
+                class="text-input"
+                type="url"
+                :placeholder="t('serverExample')"
+                autocomplete="url"
+                required
+                :disabled="pending"
+              />
+            </label>
+            <label v-else class="field-label">
+              {{ t('myName') }}
+              <input
+                v-model="name"
+                class="text-input"
+                maxlength="30"
+                required
+                :disabled="pending"
+                @input="nameTouched = true"
+              />
+            </label>
+            <label class="field-label">
+              {{ t('username') }}
+              <input
+                v-model="username"
+                class="text-input"
+                autocomplete="username"
+                maxlength="64"
+                autocapitalize="none"
+                required
+                :disabled="pending"
+              />
+            </label>
+            <label class="field-label">
+              {{ t('password') }}
+              <input
+                v-model="password"
+                class="text-input"
+                type="password"
+                required
+                autocomplete="current-password"
+                minlength="12"
+                maxlength="256"
+                :disabled="pending"
+              />
+            </label>
+          </template>
+
+          <button
+            v-if="!desktop"
+            type="button"
+            class="switch-row"
+            role="switch"
+            :aria-checked="remember"
+            @click="remember = !remember"
+          >
+            <span>{{ t('remember') }}</span>
+            <span class="toggle-track" :class="{ 'is-on': remember }" />
+          </button>
+
+          <div v-if="problem" role="alert" class="banner is-danger">{{ problem }}</div>
+
+          <button type="submit" class="btn btn-primary btn-block" :disabled="pending">
+            <LockKeyhole />
+            <span>{{ t(pending ? 'connecting' : 'signIn') }}</span>
+          </button>
+
+          <template v-if="page === 'main' && displayedProviders.length">
+            <div class="login-divider" aria-hidden="true">
+              <span>{{ t('auth.orThirdParty') }}</span>
+            </div>
+
+            <div class="btn-row">
               <button
+                v-for="id in displayedProviders"
+                :key="id"
                 type="button"
-                class="icon-btn"
-                :aria-label="t('scan')"
-                @click="scan = !scan"
+                class="btn btn-secondary oauth-btn"
+                :disabled="pending"
+                @click="loginWith(id)"
               >
-                <QrCode />
+                <ProviderIcon :provider="id" :size="17" />
+                <span>{{ t('auth.' + id) }}</span>
               </button>
-            </AppTooltip>
+            </div>
+          </template>
+
+          <div v-if="page === 'code'" class="login-code-back">
+            <button
+              type="button"
+              class="btn btn-secondary btn-block"
+              :disabled="pending"
+              @click="show('main')"
+            >
+              {{ t('auth.other') }}
+            </button>
           </div>
-          <div v-if="parsed" class="banner is-brand break">{{ parsed.url }}</div>
         </template>
-        <template v-else-if="page === 'password'">
-          <label class="field-label">
-            {{ t('username') }}
-            <input
-              v-model="username"
-              class="text-input"
-              autocomplete="username"
-              maxlength="64"
-              autocapitalize="none"
-              required
-            />
-          </label>
-          <label class="field-label">
-            {{ t('password') }}
-            <input
-              v-model="password"
-              class="text-input"
-              type="password"
-              required
-              autocomplete="current-password"
-              minlength="12"
-              maxlength="256"
-            />
-          </label>
-        </template>
+      </form>
+
+      <div v-if="!browser.state.waiting" class="login-foot-links">
+        <button
+          v-if="page !== 'code'"
+          type="button"
+          class="login-foot-btn"
+          :disabled="pending"
+          @click="show('code')"
+        >
+          <QrCode :size="14" />
+          <span>{{ t('fromCode') }}</span>
+        </button>
 
         <button
-          v-if="!desktop"
+          v-if="desktop && allowLocal"
           type="button"
-          class="switch-row"
-          role="switch"
-          :aria-checked="remember"
-          @click="remember = !remember"
+          class="login-foot-btn"
+          :disabled="pending"
+          @click="emit('local')"
         >
-          <span>{{ t('remember') }}</span>
-          <span class="toggle-track" :class="{ 'is-on': remember }" />
+          <Wifi :size="14" />
+          <span>{{ t('auth.lan') }}</span>
         </button>
-
-        <div v-if="problem" role="alert" class="banner is-danger">{{ problem }}</div>
-        <ProviderButtons v-if="page === 'options' && available.length" :available="available"
-          :disabled="pending" @select="loginWith" />
-        <p v-else-if="page === 'options'" role="status">{{ t('connecting') }}</p>
-        <button v-else type="submit" class="btn btn-primary btn-block" :disabled="pending">
-          <component :is="page === 'connect' ? ArrowRight : LockKeyhole" />
-          {{ t(pending ? 'connecting' : page === 'connect' ? 'auth.continue' : 'signIn') }}
-        </button>
-        <div class="login-other">
-          <button v-if="page === 'options' && available.length" type="button"
-            class="btn btn-ghost" :disabled="pending" @click="show('password')">
-            {{ t('passwordLogin') }}
-          </button>
-          <button v-if="page !== 'code'" type="button" class="btn btn-ghost"
-            :disabled="pending" @click="show('code')"><QrCode />{{ t('fromCode') }}</button>
-          <button v-if="page === 'code' || (page === 'password' && available.length)"
-            type="button" class="btn btn-ghost" :disabled="pending" @click="previous">
-            {{ t('auth.other') }}
-          </button>
-          <button v-if="desktop && allowLocal && ['connect','options'].includes(page)"
-            type="button" class="btn btn-ghost" :disabled="pending" @click="emit('local')">
-            <Wifi />{{ t('auth.lan') }}
-          </button>
-        </div>
-      </template>
-    </form>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.login-head, .center-host { display: flex; align-items: center; gap: 10px; }
-.login-head { margin-bottom: 6px; }
-.center-host { color: var(--brand-text); font-size: 13px; text-align: start; }
-.center-host span { flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: var(--ink-secondary); }
-.login-other { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.login-view {
+  padding-top: 10px;
+  padding-bottom: 20px;
+}
+
+.login-shell {
+  width: 100%;
+  max-width: 396px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-card {
+  width: 100%;
+  padding: 20px 20px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
+.login-head.is-centered {
+  flex-direction: column;
+  text-align: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.login-logo {
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.login-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: '';
+  flex: 1 1 0;
+  height: 1px;
+  background: var(--line);
+}
+
+.oauth-btn {
+  min-height: 38px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.login-code-back {
+  padding-top: 4px;
+}
+
+.login-foot-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.login-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 520;
+  color: var(--muted);
+}
+
+.login-foot-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink-secondary);
+}
 </style>

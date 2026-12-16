@@ -38,6 +38,7 @@ const emit = defineEmits<{
   inviteGuest: []
   copyInvite: []
   commit: [action: string]
+  confirmLogout: []
   openUpdateDownload: []
   notify: [msg: string]
 }>()
@@ -95,6 +96,7 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
     <AccountPanel
       v-else-if="panel === 'grant' && view?.center && view.me"
       initial-grant
+      in-modal
       :center="view.center"
       :me="view.me"
       :device-id="view.id"
@@ -102,6 +104,7 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
       :busy="sending"
       :rename="rename"
       :logout="logout"
+      @close="emit('close')"
     />
 
     <template v-else-if="panel === 'invite' && view?.invite">
@@ -117,9 +120,15 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
       </div>
     </template>
 
-    <template v-else-if="panel === 'clear' || panel === 'revoke'">
+    <template v-else-if="panel === 'clear' || panel === 'revoke' || panel === 'logout'">
       <p class="modal-copy break">
-        {{ panel === 'clear' ? t('sureClear') : t('sure', { name: selected?.name }) }}
+        {{
+          panel === 'logout'
+            ? t('signOutConfirm')
+            : panel === 'clear'
+              ? t('sureClear')
+              : t('sure', { name: selected?.name })
+        }}
       </p>
     </template>
 
@@ -179,6 +188,7 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         (panel === 'invite' && view?.invite) ||
         panel === 'clear' ||
         panel === 'revoke' ||
+        panel === 'logout' ||
         (panel === 'update' && updateInfo) ||
         (selected && panel === 'edit')
       "
@@ -201,14 +211,14 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         </button>
       </div>
 
-      <template v-else-if="panel === 'internet'">
-        <button type="button" class="btn btn-primary btn-block" @click="emit('enableNetwork')">
-          {{ t('enableNetwork') }}
-        </button>
-        <button type="button" class="btn btn-ghost btn-block" @click="emit('close')">
+      <div v-else-if="panel === 'internet'" class="btn-row">
+        <button type="button" class="btn btn-secondary" @click="emit('close')">
           {{ t('local') }}
         </button>
-      </template>
+        <button type="button" class="btn btn-primary" @click="emit('enableNetwork')">
+          {{ t('enableNetwork') }}
+        </button>
+      </div>
 
       <button
         v-else-if="panel === 'invite' && view?.invite"
@@ -219,6 +229,15 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         <Copy />{{ t('copy') }}
       </button>
 
+      <div v-else-if="panel === 'logout'" class="btn-row">
+        <button type="button" class="btn btn-secondary" :disabled="sending" @click="emit('close')">
+          {{ t('cancel') }}
+        </button>
+        <button type="button" class="btn btn-danger" :disabled="sending" @click="emit('confirmLogout')">
+          {{ t('signOut') }}
+        </button>
+      </div>
+
       <div v-else-if="panel === 'clear' || panel === 'revoke'" class="btn-row">
         <button type="button" class="btn btn-secondary" @click="emit('close')">
           {{ t('cancel') }}
@@ -228,33 +247,33 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         </button>
       </div>
 
-      <template v-else-if="panel === 'update' && updateInfo">
-        <button type="button" class="btn btn-primary btn-block" @click="emit('openUpdateDownload')">
-          {{ t(updateInfo.downloadUrl ? 'downloadUpdate' : 'viewReleasePage') }}
-        </button>
-        <button type="button" class="btn btn-ghost btn-block" @click="emit('close')">
+      <div v-else-if="panel === 'update' && updateInfo" class="btn-row">
+        <button type="button" class="btn btn-secondary" @click="emit('close')">
           {{ t('remindLater') }}
         </button>
-      </template>
-
-      <template v-else-if="selected && panel === 'edit'">
-        <button
-          v-if="selected.kind !== 'web' || (view?.center && !selected.guest)"
-          type="button"
-          class="btn btn-primary btn-block"
-          @click="emit('commit', 'preference')"
-        >
-          {{ t('save') }}
+        <button type="button" class="btn btn-primary" @click="emit('openUpdateDownload')">
+          {{ t(updateInfo.downloadUrl ? 'downloadUpdate' : 'viewReleasePage') }}
         </button>
+      </div>
+
+      <div v-else-if="selected && panel === 'edit'" class="btn-row">
         <button
           v-if="host"
           type="button"
-          class="btn btn-ghost is-danger btn-block"
+          class="btn btn-danger-soft"
           @click="emit('update:panel', 'revoke')"
         >
           {{ t('remove') }}
         </button>
-      </template>
+        <button
+          v-if="selected.kind !== 'web' || (view?.center && !selected.guest)"
+          type="button"
+          class="btn btn-primary"
+          @click="emit('commit', 'preference')"
+        >
+          {{ t('save') }}
+        </button>
+      </div>
     </template>
   </ModalSheet>
 </template>

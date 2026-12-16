@@ -6,14 +6,17 @@ export interface PoolInfo {
 }
 export type Provider = 'linuxdo' | 'github'
 export type ProviderStatus = Partial<Record<Provider, boolean>>
+export type ProviderIdentities = Partial<Record<Provider, string>>
 export interface LinkProof {
   proof: string
   provider: Provider
   identity: string
+  handle?: string
   expires: number
 }
 export interface Center {
   providers?: ProviderStatus
+  identities?: ProviderIdentities
   pool?: PoolInfo | null
   relay?: string | null
   url: string

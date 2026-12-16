@@ -7,6 +7,7 @@ const assets = [
   'app-512.png',
   'manifest.webmanifest',
   'ruxhop.png',
+  'linuxdo.png',
   ...readdirSync('dist/assets').map((f) => 'assets/' + f),
 ]
 const digest = createHash('sha256')

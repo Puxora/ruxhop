@@ -63,6 +63,7 @@ onBeforeUnmount(() => {
       v-if="!macDesktop"
       :settings-open="settingsOpen"
       :subpage="chrome.subpage.value"
+      :actions="chrome.actions.value"
       :has-update="chrome.hasUpdate.value"
       @back="handleBack"
       @toggle-settings="settingsOpen = !settingsOpen"

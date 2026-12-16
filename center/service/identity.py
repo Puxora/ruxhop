@@ -41,11 +41,22 @@ def begin(cmd):
     return url, binding
 
 
-def account_for(subject):
+def account_for(subject, handle=None):
     with transaction(write=False) as store:
         existing = store.identity(subject)
         if existing:
-            return existing.username
+            existing_username = existing.username
+            needs_handle = bool(handle) and existing.handle != handle
+        else:
+            existing_username = None
+            needs_handle = False
+    if existing_username:
+        if needs_handle:
+            with transaction() as store:
+                record = store.identity(subject)
+                if record:
+                    record.handle = handle
+        return existing_username
     # Keep the private password namespace separate, even on a matching display name.
     name = "user-" + token_hex(10)
     password_hash = hasher.hash(token_hex(32))
@@ -53,7 +64,12 @@ def account_for(subject):
         with transaction() as store:
             store.save(Account(username=name, password_hash=password_hash))
             store.save(
-                LinkedIdentity(subject=subject, username=name, provider=subject.split(":")[0])
+                LinkedIdentity(
+                    subject=subject,
+                    username=name,
+                    provider=subject.split(":")[0],
+                    handle=handle,
+                )
             )
         return name
     except IntegrityError:
@@ -78,6 +94,7 @@ def issue(store, flow, stage, until):
             digest=digest(f"{stage}:{token}"),
             provider=flow.provider,
             subject=flow.subject,
+            handle=flow.handle,
             link_device=flow.link_device,
             username=flow.username,
             web=flow.web,
@@ -99,9 +116,13 @@ def callback(provider, state, binding, code):
     if not code:
         return f"/?login={destination}&error=cancelled", None
     try:
-        flow.subject = providers.exchange(provider, code, binding)
+        exchanged = providers.exchange(provider, code, binding)
+        if isinstance(exchanged, tuple):
+            flow.subject, flow.handle = exchanged
+        else:
+            flow.subject, flow.handle = exchanged, None
         if not flow.link_device:
-            flow.username = account_for(flow.subject)
+            flow.username = account_for(flow.subject, flow.handle)
     except Problem:
         return f"/?login={destination}&error=failed", None
     with transaction() as store:
@@ -115,12 +136,15 @@ def complete(store, flow):
     expiry = flow.until
     if flow.link_device:
         proof = issue(store, flow, "link", expiry)
-        return {
+        payload = {
             "proof": proof,
             "provider": flow.provider,
             "identity": flow.subject,
             "expires": expiry,
         }
+        if flow.handle:
+            payload["handle"] = flow.handle
+        return payload
     if not flow.username or not store.get_account(flow.username, lock=True):
         raise Problem(401, "账号不可用")
     token = token_hex(32)
@@ -167,5 +191,10 @@ def confirm_link(store, device, cmd):
     if store.identity(flow.subject) or flow.provider in store.providers(device.username):
         raise Problem(409, "此登录方式已绑定，无法合并设备组")
     store.save(
-        LinkedIdentity(subject=flow.subject, username=device.username, provider=flow.provider)
+        LinkedIdentity(
+            subject=flow.subject,
+            username=device.username,
+            provider=flow.provider,
+            handle=flow.handle,
+        )
     )

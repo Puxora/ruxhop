@@ -6,9 +6,7 @@ use std::time::Duration;
 fn origin(value: &str) -> Result<String> {
     let url = Url::parse(value).context("address")?;
     ensure!(
-        (url.scheme() == "https"
-            || (url.scheme() == "http"
-                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+        matches!(url.scheme(), "http" | "https")
             && url.host().is_some()
             && url.username().is_empty()
             && url.password().is_none()
@@ -203,7 +201,6 @@ impl Engine {
 #[test]
 fn transport_boundary() {
     for url in [
-        "http://example.org",
         "ftp://127.0.0.1",
         "https://user@host.com",
         "https://host.com/x",
@@ -211,6 +208,10 @@ fn transport_boundary() {
     ] {
         assert!(origin(url).is_err());
     }
+    assert_eq!(
+        origin("http://192.168.1.10:8000/").unwrap(),
+        "http://192.168.1.10:8000"
+    );
     assert_eq!(
         origin("https://example.org:8443/").unwrap(),
         "https://example.org:8443"

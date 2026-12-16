@@ -20,6 +20,14 @@ export function startWindowDrag(event: MouseEvent) {
   void getCurrentWindow().startDragging().catch((error) => console.warn('startDragging', error))
 }
 
+export interface TitlebarAction {
+  key: string
+  label: string
+  icon: 'refresh' | 'add'
+  soft?: boolean
+  onClick: () => void
+}
+
 export interface SubpageChrome {
   title?: string
   backLabel?: string
@@ -30,8 +38,10 @@ export interface SubpageChrome {
 
 export interface ChromeContext {
   subpage: Ref<SubpageChrome | null>
+  actions: Ref<TitlebarAction[]>
   hasUpdate: Ref<boolean>
   setSubpage: (next: SubpageChrome | null) => void
+  setActions: (next: TitlebarAction[]) => void
   setHasUpdate: (next: boolean) => void
 }
 
@@ -39,12 +49,17 @@ const ChromeKey: InjectionKey<ChromeContext> = Symbol('ruxhop-chrome')
 
 export function provideChrome(): ChromeContext {
   const subpage = ref<SubpageChrome | null>(null)
+  const actions = ref<TitlebarAction[]>([])
   const hasUpdate = ref(false)
   const ctx: ChromeContext = {
     subpage,
+    actions,
     hasUpdate,
     setSubpage(next) {
       subpage.value = next
+    },
+    setActions(next) {
+      actions.value = next
     },
     setHasUpdate(next) {
       hasUpdate.value = next
@@ -58,8 +73,10 @@ export function useChrome(): ChromeContext {
   return (
     inject(ChromeKey) ?? {
       subpage: ref<SubpageChrome | null>(null),
+      actions: ref<TitlebarAction[]>([]),
       hasUpdate: ref(false),
       setSubpage: () => {},
+      setActions: () => {},
       setHasUpdate: () => {},
     }
   )

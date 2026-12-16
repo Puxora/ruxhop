@@ -225,21 +225,23 @@ onBeforeUnmount(() => {
 .shortcut-control {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .shortcut-cap {
   min-width: 96px;
   height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
+  padding: 0 11px;
+  border-radius: 7px;
   background: var(--surface-subtle);
   border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 0 var(--line-strong);
   color: var(--ink);
   font-size: 12px;
-  font-weight: 560;
+  font-weight: 580;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -258,6 +260,7 @@ onBeforeUnmount(() => {
 .shortcut-cap.is-empty {
   color: var(--muted);
   font-weight: 500;
+  box-shadow: none;
 }
 
 .shortcut-cap.is-recording {
@@ -271,11 +274,13 @@ onBeforeUnmount(() => {
   background: var(--warning-soft);
   border-color: var(--warning);
   color: var(--warning);
+  box-shadow: none;
 }
 
 .shortcut-action {
   width: 26px;
   height: 26px;
+  color: var(--muted);
 }
 
 .shortcut-action .lucide {

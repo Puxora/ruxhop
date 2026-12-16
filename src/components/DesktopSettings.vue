@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ChevronRight,
@@ -11,6 +11,7 @@ import {
   Info,
   Keyboard,
   Languages,
+  LogOut,
   Monitor,
   MousePointerClick,
   Palette,
@@ -20,6 +21,7 @@ import {
 import AutomationSettings from './AutomationSettings.vue'
 import AccountPanel from '../AccountPanel.vue'
 import AppTooltip from './AppTooltip.vue'
+import ProviderIcon from './ProviderIcon.vue'
 import ShortcutRecorder from './ShortcutRecorder.vue'
 import SmoothSwitch, { type SwitchOption } from './SmoothSwitch.vue'
 import PoolPreference from '../pool/PoolPreference.vue'
@@ -56,8 +58,10 @@ const props = defineProps<{
   logout?: () => Promise<void>
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   login: []
+  authorize: []
+  requestLogout: []
   toggleNetwork: []
   toggleAutoAll: []
   toggleClipboardSync: []
@@ -72,14 +76,28 @@ defineEmits<{
   openInbox: []
 }>()
 
-const { t, locale } = useI18n()
+const { t, te, locale } = useI18n()
 const { mode, setTheme } = useTheme()
+const confirmingLogout = ref(false)
+const loggingOut = ref(false)
+const logoutError = ref('')
 
 const shortLocalId = computed(() => (props.id ? formatMiddleEllipsis(props.id, 6, 6) : ''))
 const displayVersion = computed(() => {
   const raw = props.version || __APP_VERSION__
   return raw.startsWith('v') ? raw : `v${raw}`
 })
+const hasProviders = computed(
+  () =>
+    Boolean(
+      props.center &&
+        props.id &&
+        props.linkIdentity &&
+        !props.center.temporary &&
+        !props.center.blocked &&
+        Object.values(props.center.providers || {}).some(Boolean),
+    ),
+)
 
 const themeOptions = computed<SwitchOption<ThemeMode>[]>(() => [
   { value: 'system', label: t('themeSystem') },
@@ -103,10 +121,32 @@ function onLocaleChange(value: string) {
     locale.value = value
   }
 }
+
+function handleLogoutClick() {
+  if (props.desktop) {
+    emit('requestLogout')
+    return
+  }
+  confirmingLogout.value = true
+}
+
+async function performLogout() {
+  if (!props.logout || loggingOut.value) return
+  loggingOut.value = true
+  logoutError.value = ''
+  try {
+    await props.logout()
+    confirmingLogout.value = false
+  } catch (e) {
+    logoutError.value = t(te('error.' + e) ? 'error.' + e : 'error.failed')
+  } finally {
+    loggingOut.value = false
+  }
+}
 </script>
 
 <template>
-  <div class="content-wrap">
+  <div class="content-wrap settings-wrap">
     <template v-if="center && me && issue && rename && logout">
       <div class="section-bar">
         <span class="section-label">{{ t('accountSection') }}</span>
@@ -119,12 +159,22 @@ function onLocaleChange(value: string) {
         :busy="busy"
         :rename="rename"
         :logout="logout"
-      />
-      <IdentityLinks
-        v-if="id && linkIdentity && !center.temporary && !center.blocked && Object.keys(center.providers || {}).length"
-        :key="id + center.account + center.url"
-        :center="center" :device="id" :desktop="desktop" :busy="busy" :confirm="linkIdentity"
-      />
+        :use-modal-authorize="desktop"
+        hide-logout
+        @authorize="$emit('authorize')"
+      >
+        <template v-if="hasProviders && id && linkIdentity" #extra-rows>
+          <IdentityLinks
+            :key="id + center.account + center.url"
+            embedded
+            :center="center"
+            :device="id"
+            :desktop="desktop"
+            :busy="busy"
+            :confirm="linkIdentity"
+          />
+        </template>
+      </AccountPanel>
     </template>
 
     <template v-else-if="desktop && me && id">
@@ -167,7 +217,9 @@ function onLocaleChange(value: string) {
         :aria-checked="autoAll"
         @click="$emit('toggleAutoAll')"
       >
-        <Download class="settings-icon" />
+        <span class="settings-icon-tile" aria-hidden="true">
+          <Download />
+        </span>
         <div class="info">
           <span class="info-title">{{ t('autoReceiveAll') }}</span>
         </div>
@@ -182,7 +234,9 @@ function onLocaleChange(value: string) {
           :aria-checked="clipboardSync"
           @click="$emit('toggleClipboardSync')"
         >
-          <Clipboard class="settings-icon" />
+          <span class="settings-icon-tile" aria-hidden="true">
+            <Clipboard />
+          </span>
           <div class="info">
             <span class="info-title">{{ t('clipboardSync') }}</span>
           </div>
@@ -198,7 +252,9 @@ function onLocaleChange(value: string) {
           :aria-checked="internet"
           @click="$emit('toggleNetwork')"
         >
-          <Globe2 class="settings-icon" />
+          <span class="settings-icon-tile" aria-hidden="true">
+            <Globe2 />
+          </span>
           <div class="info">
             <span class="info-title">{{ t('network') }}</span>
           </div>
@@ -207,7 +263,9 @@ function onLocaleChange(value: string) {
       </AppTooltip>
 
       <div class="group-row">
-        <Palette class="settings-icon" />
+        <span class="settings-icon-tile" aria-hidden="true">
+          <Palette />
+        </span>
         <div class="info">
           <span class="info-title">{{ t('theme') }}</span>
         </div>
@@ -220,7 +278,9 @@ function onLocaleChange(value: string) {
       </div>
 
       <div class="group-row">
-        <Languages class="settings-icon" />
+        <span class="settings-icon-tile" aria-hidden="true">
+          <Languages />
+        </span>
         <div class="info">
           <span class="info-title">{{ t('language') }}</span>
         </div>
@@ -247,7 +307,9 @@ function onLocaleChange(value: string) {
             :aria-checked="autostart"
             @click="$emit('toggleAutostart')"
           >
-            <Power class="settings-icon" />
+            <span class="settings-icon-tile" aria-hidden="true">
+              <Power />
+            </span>
             <div class="info">
               <span class="info-title">{{ t('autostart') }}</span>
             </div>
@@ -263,7 +325,9 @@ function onLocaleChange(value: string) {
             :aria-checked="Boolean(contextMenu)"
             @click="$emit('toggleContextMenu')"
           >
-            <MousePointerClick class="settings-icon" />
+            <span class="settings-icon-tile" aria-hidden="true">
+              <MousePointerClick />
+            </span>
             <div class="info">
               <span class="info-title">{{ t('contextMenu') }}</span>
             </div>
@@ -271,20 +335,22 @@ function onLocaleChange(value: string) {
           </button>
         </AppTooltip>
 
-        <AppTooltip v-if="wakeShortcut !== undefined" :content="t('wakeShortcutInfo')" block>
-          <div class="group-row">
-            <Keyboard class="settings-icon" />
-            <div class="info">
+        <div v-if="wakeShortcut !== undefined" class="group-row">
+          <span class="settings-icon-tile" aria-hidden="true">
+            <Keyboard />
+          </span>
+          <div class="info">
+            <AppTooltip :content="t('wakeShortcutInfo')">
               <span class="info-title">{{ t('wakeShortcut') }}</span>
-            </div>
-            <ShortcutRecorder
-              :model-value="wakeShortcut"
-              :active="wakeShortcutActive"
-              @change="$emit('updateShortcut', $event)"
-              @recording-change="$emit('pauseShortcut', $event)"
-            />
+            </AppTooltip>
           </div>
-        </AppTooltip>
+          <ShortcutRecorder
+            :model-value="wakeShortcut"
+            :active="wakeShortcutActive"
+            @change="$emit('updateShortcut', $event)"
+            @recording-change="$emit('pauseShortcut', $event)"
+          />
+        </div>
       </div>
     </template>
 
@@ -298,7 +364,9 @@ function onLocaleChange(value: string) {
       <div class="group-card">
         <AppTooltip :content="inbox" only-when-truncated block>
           <button type="button" class="group-row" @click="$emit('openInbox')">
-            <FolderOpen class="settings-icon" />
+            <span class="settings-icon-tile" aria-hidden="true">
+              <FolderOpen />
+            </span>
             <div class="info">
               <span class="info-title">{{ t('inbox') }}</span>
               <span class="info-sub">{{ inbox }}</span>
@@ -315,7 +383,9 @@ function onLocaleChange(value: string) {
 
     <div class="group-card">
       <div class="group-row">
-        <Info class="settings-icon" />
+        <span class="settings-icon-tile" aria-hidden="true">
+          <Info />
+        </span>
         <div class="info">
           <div class="version-line">
             <span class="info-title">{{ t('versionLabel') }}</span>
@@ -358,7 +428,9 @@ function onLocaleChange(value: string) {
           :aria-checked="autoUpdate"
           @click="$emit('toggleAutoUpdate')"
         >
-          <RefreshCw class="settings-icon" />
+          <span class="settings-icon-tile" aria-hidden="true">
+            <RefreshCw />
+          </span>
           <div class="info">
             <span class="info-title">{{ t('autoUpdate') }}</span>
           </div>
@@ -368,16 +440,9 @@ function onLocaleChange(value: string) {
 
       <AppTooltip :content="t('openGithub')" block>
         <button type="button" class="group-row" @click="$emit('openRepo')">
-          <svg
-            class="github-mark"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            aria-hidden="true"
-          >
-            <path
-              d="M12 1.5C6.2 1.5 1.5 6.2 1.5 12c0 4.64 3.01 8.58 7.18 9.97.53.1.72-.23.72-.51 0-.25-.01-1.08-.01-1.96-2.92.63-3.54-1.24-3.54-1.24-.48-1.22-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.07 1.61 1.09 1.61 1.09.94 1.61 2.46 1.14 3.06.87.09-.68.37-1.14.67-1.41-2.33-.26-4.78-1.17-4.78-5.19 0-1.15.41-2.08 1.08-2.82-.11-.26-.47-1.33.1-2.78 0 0 .88-.28 2.89 1.08a10.05 10.05 0 0 1 5.26 0c2-1.36 2.89-1.08 2.89-1.08.57 1.45.21 2.52.1 2.78.67.74 1.08 1.67 1.08 2.82 0 4.03-2.46 4.92-4.8 5.18.38.33.71.97.71 1.96 0 1.42-.01 2.56-.01 2.91 0 .28.19.62.73.51A10.51 10.51 0 0 0 22.5 12c0-5.8-4.7-10.5-10.5-10.5Z"
-            />
-          </svg>
+          <span class="settings-icon-tile" aria-hidden="true">
+            <ProviderIcon provider="github" :size="15" />
+          </span>
           <div class="info">
             <span class="info-title">{{ t('githubRepo') }}</span>
           </div>
@@ -385,22 +450,58 @@ function onLocaleChange(value: string) {
         </button>
       </AppTooltip>
     </div>
+
+    <div v-if="center && me && logout" class="group-card logout-card">
+      <div v-if="confirmingLogout" class="logout-confirm">
+        <span class="logout-confirm-text">{{ t('signOutConfirm') }}</span>
+        <div class="btn-row">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            :disabled="loggingOut"
+            @click="confirmingLogout = false"
+          >
+            {{ t('cancel') }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-danger"
+            :disabled="loggingOut || busy"
+            @click="performLogout"
+          >
+            {{ t('signOut') }}
+          </button>
+        </div>
+        <p v-if="logoutError" class="banner is-danger" role="alert">{{ logoutError }}</p>
+      </div>
+
+      <button
+        v-else
+        type="button"
+        class="group-row logout-row"
+        :disabled="busy"
+        @click="handleLogoutClick"
+      >
+        <span class="settings-icon-tile is-danger" aria-hidden="true">
+          <LogOut />
+        </span>
+        <span class="info">
+          <span class="info-title danger-text">{{ t('signOut') }}</span>
+        </span>
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.settings-icon {
-  color: var(--brand-text);
+.settings-wrap {
+  gap: 8px;
 }
 
 .settings-chevron {
+  width: 15px;
+  height: 15px;
   color: var(--muted);
-}
-
-.github-mark {
-  width: 17px;
-  height: 17px;
-  color: var(--ink);
   flex-shrink: 0;
 }
 
@@ -462,6 +563,32 @@ function onLocaleChange(value: string) {
   background: var(--brand-soft-hover);
 }
 
+.logout-card {
+  margin-top: 6px;
+}
+
+.logout-row:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.logout-confirm {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.logout-confirm-text {
+  font-size: 13.5px;
+  font-weight: 560;
+  color: var(--ink);
+  text-align: center;
+}
+
+.logout-confirm .banner {
+  margin: 0;
+}
+
 .is-spinning {
   animation: spin 0.9s linear infinite;
 }
@@ -472,9 +599,9 @@ function onLocaleChange(value: string) {
   }
 }
 
-.group-card :deep(.tooltip-trigger + .group-row),
-.group-card :deep(.group-row + .tooltip-trigger),
-.group-card :deep(.tooltip-trigger + .tooltip-trigger) {
+.group-card > :deep(.tooltip-trigger + .group-row),
+.group-card > :deep(.group-row + .tooltip-trigger),
+.group-card > :deep(.tooltip-trigger + .tooltip-trigger) {
   border-top: 1px solid var(--line);
 }
 </style>

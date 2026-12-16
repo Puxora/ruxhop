@@ -102,6 +102,17 @@ def provider_status(store, me):
     return {key: key in linked for key in enabled}
 
 
+def identity_handles(store, me):
+    enabled = {key for key, active in providers.enabled().items() if active}
+    if not enabled:
+        return {}
+    return {
+        key: handle
+        for key, handle in store.identities(me.username).items()
+        if key in enabled and handle
+    }
+
+
 def roster(store, me, at, transferring=False):
     expiry = at + settings.lease_seconds
     if me.until:
@@ -112,6 +123,7 @@ def roster(store, me, at, transferring=False):
         "expires": expiry,
         "temporary": bool(me.until),
         "providers": provider_status(store, me),
+        "identities": identity_handles(store, me),
         **pool.route(store, me.username, at, transferring),
         "members": [
             {

@@ -18,6 +18,7 @@ class LinkedIdentity(Base):
     subject: Mapped[str] = mapped_column(String(96), primary_key=True)
     username: Mapped[str] = mapped_column(ForeignKey("accounts.username"))
     provider: Mapped[str] = mapped_column(String(16))
+    handle: Mapped[str | None] = mapped_column(String(64), default=None)
 
 
 class OAuthFlow(Base):
@@ -31,4 +32,5 @@ class OAuthFlow(Base):
     challenge: Mapped[str | None] = mapped_column(String(64))
     link_device: Mapped[str | None] = mapped_column(String(64))
     subject: Mapped[str | None] = mapped_column(String(96))
+    handle: Mapped[str | None] = mapped_column(String(64), default=None)
     username: Mapped[str | None] = mapped_column(ForeignKey("accounts.username"))

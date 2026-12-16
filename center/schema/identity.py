@@ -41,3 +41,15 @@ class AccessToken(BaseModel):
 class Profile(BaseModel):
     id: int = Field(gt=0, strict=True)
     active: bool
+    username: str | None = None
+    login: str | None = None
+    name: str | None = None
+
+    def handle(self) -> str | None:
+        for raw in (self.username, self.login, self.name):
+            if not raw:
+                continue
+            cleaned = "".join(ch for ch in raw.strip() if ord(ch) >= 32 and ord(ch) != 127)[:64]
+            if cleaned:
+                return cleaned
+        return None

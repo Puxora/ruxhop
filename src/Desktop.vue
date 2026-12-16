@@ -35,15 +35,15 @@ import MacToolbar from './components/MacToolbar.vue'
 import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
-import DesktopSetup from './components/DesktopSetup.vue'
-import { isMacDesktop, startWindowDrag, useChrome } from './chrome'
+import { isMacDesktop, startWindowDrag, useChrome, type TitlebarAction } from './chrome'
+import { useAutoRefresh } from './composables/useAutoRefresh'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
 import { useMacShortcuts } from './composables/useMacShortcuts'
 import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
 import { linkLabel } from './utils/links'
 import { size } from './i18n'
-import { formatHistoryTime, groupByDate, type DateGroupKey } from './utils/format'
+import { formatHistoryTime, formatMiddleEllipsis, groupByDate, type DateGroupKey } from './utils/format'
 
 const props = defineProps<{ settingsOpen?: boolean }>()
 const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
@@ -73,7 +73,7 @@ const {
 } = useDesktop((job) => receipts.accept(job))
 
 const { t, locale, te } = useI18n()
-const { setSubpage, setHasUpdate } = useChrome()
+const { setSubpage, setActions, setHasUpdate } = useChrome()
 const mac = isMacDesktop()
 
 const login = ref(false)
@@ -174,6 +174,19 @@ const devices = computed(() => {
   return list.sort((a, b) => Number(b.online) - Number(a.online))
 })
 const onlineCount = computed(() => devices.value.filter((d) => d.online).length)
+const deviceNameById = computed<Record<string, string>>(() => {
+  const map: Record<string, string> = {}
+  for (const d of devices.value) map[d.id] = d.name
+  return map
+})
+
+function jobPeerName(job: Job): string {
+  return (
+    deviceNameById.value[job.peer] ||
+    job.peerName ||
+    (job.peer ? formatMiddleEllipsis(job.peer, 4, 4) : '')
+  )
+}
 
 const droppedSizeLabel = computed(() => {
   const text = size(droppedSize.value)
@@ -323,6 +336,28 @@ const showMacSplit = computed(
     v.value?.joining == null,
 )
 
+watchEffect(() => {
+  if (
+    showMacSplit.value ||
+    !v.value?.me ||
+    v.value.revoked ||
+    v.value.center?.blocked ||
+    v.value.joining != null ||
+    login.value ||
+    props.settingsOpen ||
+    (stagePeerId.value && stageDevice.value) ||
+    page.value !== 'home'
+  ) {
+    setActions([])
+    return
+  }
+  const list: TitlebarAction[] = []
+  if (host.value && devices.value.length) {
+    list.push({ key: 'add', label: t('invite'), icon: 'add', onClick: () => void add() })
+  }
+  setActions(list)
+})
+
 const sidebarItems = computed<SidebarNavItem[]>(() => [
   {
     key: 'home',
@@ -410,9 +445,25 @@ useMacShortcuts(mac, {
   onCloseSettings: closeSettings,
 })
 
+useAutoRefresh(
+  () =>
+    Boolean(v.value?.me) &&
+    !v.value?.revoked &&
+    !v.value?.center?.blocked &&
+    page.value === 'home' &&
+    !props.settingsOpen &&
+    !login.value,
+  () => {
+    if (v.value?.center) void center({ op: 'list' }).catch(() => {})
+    void act('refresh')
+  },
+  page,
+)
+
 onBeforeUnmount(() => {
   resetIncomingBatch()
   setSubpage(null)
+  setActions([])
   setHasUpdate(false)
 })
 
@@ -458,7 +509,11 @@ const center = async <T = unknown,>(request: object) => {
 }
 
 async function useLan() {
-  if (v.value?.internet && !await act('network', { value: false })) return
+  if (v.value?.internet && !(await act('network', { value: false }))) return
+  if (!v.value?.me) {
+    const localName = preferredLoginName.value || t('defaultName')
+    if (!(await act('create', { name: localName, kind: 'desktop' }))) return
+  }
   login.value = false
   closeSettings()
   page.value = 'home'
@@ -484,6 +539,14 @@ async function logout() {
   page.value = 'home'
   closeSettings()
   close()
+}
+
+async function confirmLogout() {
+  try {
+    await logout()
+  } catch (e) {
+    problem(e)
+  }
 }
 
 function problem(e: unknown) {
@@ -729,10 +792,6 @@ async function commit(action: string) {
     close()
 }
 
-function submitSetup(payload: { mode: 'create' | 'join'; name: string; ticket: string }) {
-  void act(payload.mode, { name: payload.name, ticket: payload.ticket, kind: 'desktop' })
-}
-
 const modalTitle = computed(() => {
   if (req.value) {
     if (req.value.type === 'verify') return t('verify')
@@ -745,6 +804,7 @@ const modalTitle = computed(() => {
   if (panel.value === 'invite') return t('qr')
   if (panel.value === 'clear') return t('clear')
   if (panel.value === 'revoke') return t('remove')
+  if (panel.value === 'logout') return t('signOut')
   if (panel.value === 'edit') return t('manage')
   if (panel.value === 'update') return t('updateAvailableTitle')
   return ''
@@ -966,9 +1026,9 @@ watch(
       </div>
 
       <CenterLogin
-        v-else-if="login"
+        v-else-if="login || (!v.me && !v.revoked && !v.center?.blocked && v.joining == null && !settingsOpen)"
         desktop
-        :hide-back="!mac || showMacSplit"
+        :hide-back="!mac || showMacSplit || !v.me"
         :initial-name="preferredLoginName"
         :submit="signIn"
         :allow-local="!v.center && !v.revoked"
@@ -1020,30 +1080,36 @@ watch(
       @open-update="panel = 'update'"
       @open-repo="openRepo"
       @open-inbox="act('inbox')"
+      @authorize="panel = 'grant'"
+      @request-logout="panel = 'logout'"
     />
   </section>
 
   <section v-else-if="v.center?.blocked" class="centered-view">
-    <div class="centered-card is-text-center">
+    <div class="centered-card is-text-center surface-card">
       <h1 class="page-title">{{ t('revoked') }}</h1>
-      <button type="button" class="btn btn-primary btn-block" @click="login = true">
-        {{ t('signIn') }}
-      </button>
-      <button type="button" class="btn btn-ghost btn-block" @click="logout().catch(problem)">
-        {{ t('localMode') }}
-      </button>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" @click="logout().catch(problem)">
+          {{ t('localMode') }}
+        </button>
+        <button type="button" class="btn btn-primary" @click="login = true">
+          {{ t('signIn') }}
+        </button>
+      </div>
     </div>
   </section>
 
   <section v-else-if="v.revoked" class="centered-view">
-    <div class="centered-card is-text-center">
+    <div class="centered-card is-text-center surface-card">
       <h1 class="page-title">{{ t('revoked') }}</h1>
-      <button type="button" class="btn btn-primary btn-block" @click="login = true">
-        {{ t('signIn') }}
-      </button>
-      <button type="button" class="btn btn-ghost btn-block" @click="act('reset')">
-        {{ t('reset') }}
-      </button>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary" @click="act('reset')">
+          {{ t('reset') }}
+        </button>
+        <button type="button" class="btn btn-primary" @click="login = true">
+          {{ t('signIn') }}
+        </button>
+      </div>
     </div>
   </section>
 
@@ -1055,15 +1121,6 @@ watch(
       <p class="info-sub">{{ t('wait') }}</p>
     </div>
   </section>
-
-  <DesktopSetup
-    v-else-if="!v.me"
-    :hostname="v.hostname"
-    :internet="v.internet"
-    @submit="submitSetup"
-    @toggle-network="network"
-    @login="login = true"
-  />
 
   <!-- Immersive Single-Device Transfer Stage -->
   <TransferStage
@@ -1123,33 +1180,7 @@ watch(
       @update:model-value="switchPage"
     />
 
-    <div v-if="!showMacSplit && page === 'home'" class="page-toolbar">
-      <span class="page-toolbar-title">
-        <template v-if="devices.length">
-          {{ t('deviceCount', { n: devices.length }) }}
-          <template v-if="onlineCount"> · {{ t('onlineCount', { n: onlineCount }) }}</template>
-        </template>
-      </span>
-      <div class="page-toolbar-actions">
-        <AppTooltip :content="t('refresh')">
-          <button type="button" class="icon-btn" :aria-label="t('refresh')" @click="refresh">
-            <RefreshCw />
-          </button>
-        </AppTooltip>
-        <AppTooltip v-if="host && devices.length" :content="t('invite')">
-          <button
-            type="button"
-            class="icon-btn is-soft"
-            :aria-label="t('invite')"
-            @click="add"
-          >
-            <Plus />
-          </button>
-        </AppTooltip>
-      </div>
-    </div>
-
-    <div v-else-if="!showMacSplit && page === 'clipboard' && clipboardItems.length" class="page-toolbar">
+    <div v-if="!showMacSplit && page === 'clipboard' && clipboardItems.length" class="page-toolbar">
       <span class="page-toolbar-title">
         {{ t('clipboardCount', { n: clipboardItems.length }) }}
       </span>
@@ -1178,13 +1209,15 @@ watch(
     </div>
 
     <section :key="page" class="scroll-area">
-      <div v-if="page === 'home'" class="content-wrap">
-        <button v-if="!v.center" type="button" class="banner is-brand" @click="login = true">
-          <Globe2 />
+      <div v-if="page === 'home'" class="content-wrap" :class="{ 'is-empty-home': !devices.length }">
+        <button v-if="!v.center" type="button" class="center-entry-card" @click="login = true">
+          <span class="center-entry-icon" aria-hidden="true">
+            <Globe2 />
+          </span>
           <span class="info">
             <span class="info-title">{{ t('signIn') }}</span>
           </span>
-          <ChevronRight />
+          <ChevronRight class="center-entry-chevron" />
         </button>
 
         <button
@@ -1220,11 +1253,20 @@ watch(
           </AppTooltip>
         </div>
 
+        <div v-if="!showMacSplit && devices.length" class="section-bar">
+          <span class="section-label">
+            {{ t('deviceCount', { n: devices.length }) }}
+            <template v-if="onlineCount"> · {{ t('onlineCount', { n: onlineCount }) }}</template>
+          </span>
+        </div>
+
         <div class="device-list">
           <DeviceIdChip
             :key="v.id"
             :id="v.id"
             :local-name="v.me"
+            :status-text="`${t('online')} · ${t(v.internet ? 'wan' : 'local')}`"
+            online
             @copied="notify(t('copied'))"
             @failed="notify(t('copyFailed'))"
           >
@@ -1264,7 +1306,6 @@ watch(
         <div v-if="!devices.length" class="empty-state">
           <Artwork />
           <h2>{{ t('empty') }}</h2>
-          <p v-if="!v.center">{{ t('emptyHint') }}</p>
           <button v-if="host" type="button" class="btn btn-primary" @click="add">
             <Plus />{{ t('invite') }}
           </button>
@@ -1303,6 +1344,7 @@ watch(
                 v-for="job in activeJobs"
                 :key="job.id"
                 :name="job.name"
+                :peer-name="jobPeerName(job)"
                 :bytes="job.size"
                 :status="job.status"
                 :incoming="job.incoming"
@@ -1322,6 +1364,7 @@ watch(
                 v-for="job in group.items"
                 :key="job.id"
                 :name="job.name"
+                :peer-name="jobPeerName(job)"
                 :bytes="job.size"
                 :time-label="formatHistoryTime(job.time, group.key, locale)"
                 :status="job.status"
@@ -1388,6 +1431,7 @@ watch(
     @invite-guest="inviteGuest"
     @copy-invite="copy"
     @commit="commit"
+    @confirm-logout="confirmLogout"
     @open-update-download="openUpdateDownload"
     @notify="notify"
   />

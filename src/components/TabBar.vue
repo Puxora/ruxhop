@@ -55,8 +55,9 @@ const activeIndex = computed(() => {
 <style scoped>
 .tab-bar {
   flex-shrink: 0;
-  padding: 2px var(--pad) 6px;
+  padding: 2px var(--pad) 10px;
   background: var(--titlebar-bg);
+  border-bottom: 1px solid var(--line);
   user-select: none;
 }
 

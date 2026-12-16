@@ -35,7 +35,9 @@ async function toggle() {
 <template>
   <button type="button" class="group-row" role="switch"
     :disabled="busy || saving || confirming" :aria-checked="pool.community" @click="toggle">
-    <Network class="settings-icon" />
+    <span class="settings-icon-tile" aria-hidden="true">
+      <Network />
+    </span>
     <div class="info">
       <span class="info-title">{{ t('pool.allow') }}</span>
       <span class="info-sub" aria-live="polite">
@@ -48,12 +50,25 @@ async function toggle() {
   </button>
   <div v-if="confirming" class="pool-confirm">
     <p>{{ t('pool.disclosure') }}</p>
-    <button type="button" class="btn btn-ghost" @click="confirming = false">{{ t('cancel') }}</button>
-    <button type="button" class="btn btn-primary" :disabled="busy" @click="toggle">{{ t('pool.allow') }}</button>
+    <div class="btn-row">
+      <button type="button" class="btn btn-secondary" @click="confirming = false">{{ t('cancel') }}</button>
+      <button type="button" class="btn btn-primary" :disabled="busy" @click="toggle">{{ t('pool.allow') }}</button>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.pool-confirm { padding: 14px; background: var(--surface-subtle); text-align: right; }
-.pool-confirm p { text-align: start; color: var(--ink-secondary); font-size: 13px; margin-bottom: 12px; }
+.pool-confirm {
+  padding: 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+
+.pool-confirm p {
+  margin: 0 0 12px;
+  text-align: start;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
 </style>

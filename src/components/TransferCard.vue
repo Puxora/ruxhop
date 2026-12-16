@@ -7,6 +7,7 @@ import { size as formatSize } from '../i18n'
 
 const props = defineProps<{
   name: string
+  peerName?: string
   bytes: number
   timeLabel?: string
   status: string
@@ -77,6 +78,12 @@ const statusTone = computed(() => {
         </AppTooltip>
 
         <div class="transfer-meta">
+          <AppTooltip v-if="peerName" :content="peerName" only-when-truncated>
+            <span class="meta-peer">
+              {{ t(incoming ? 'fromPeer' : 'toPeer', { name: peerName }) }}
+            </span>
+          </AppTooltip>
+          <span v-if="peerName" class="meta-sep" aria-hidden="true">·</span>
           <span class="meta-num">{{ sizeSummary }}</span>
           <span v-if="!active && timeLabel" class="meta-sep" aria-hidden="true">·</span>
           <span v-if="!active && timeLabel" class="meta-num">{{ timeLabel }}</span>
@@ -217,9 +224,20 @@ const statusTone = computed(() => {
   min-width: 0;
 }
 
+.meta-peer {
+  display: block;
+  max-width: 150px;
+  color: var(--ink-secondary);
+  font-weight: 520;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .meta-num {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .meta-sep {

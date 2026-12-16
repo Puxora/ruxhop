@@ -14,7 +14,7 @@ use tokio::{
 fn origin(raw: &str) -> Result<String> {
     let url = Url::parse(raw.trim()).context("address")?;
     ensure!(
-        url.scheme() == "https"
+        matches!(url.scheme(), "http" | "https")
             && url.host().is_some()
             && url.username().is_empty()
             && url.password().is_none()
@@ -420,11 +420,15 @@ mod tests {
             "https://a:b@x",
             "https://x/other",
             "https://x/?x",
-            "http://x",
+            "ftp://x",
             "file:///",
         ] {
             assert!(origin(url).is_err());
         }
+        assert_eq!(
+            origin("http://192.168.1.10:8000/").unwrap(),
+            "http://192.168.1.10:8000"
+        );
         let flow = BrowserFlow::new("https://center.example:8443/")
             .await
             .unwrap();

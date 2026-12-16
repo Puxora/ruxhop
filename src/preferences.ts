@@ -4,4 +4,5 @@ export const preferences = {
   theme: 'ruxhop:theme',
   deviceName: 'ruxhop:webDeviceName',
   autoReceive: 'ruxhop:autoReceive',
+  centerUrl: 'ruxhop:centerUrl',
 } as const
