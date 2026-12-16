@@ -107,22 +107,6 @@ struct DevicesScreen: View {
             }
             .listStyle(.insetGrouped)
             .scrollIndicators(.hidden)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    Divider()
-                    HStack(spacing: 5) {
-                        Image(systemName: "lock")
-                            .font(.caption2)
-                        Text(String(format: t("e2eFooter"), t(state.internet ? "lanAndWan" : "lanOnly")))
-                            .font(.caption)
-                    }
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                }
-                .background(Color(.systemGroupedBackground))
-            }
             .navigationTitle(t("home"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
