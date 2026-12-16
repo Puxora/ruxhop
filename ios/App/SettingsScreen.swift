@@ -2,52 +2,30 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @ObservedObject var model: DeviceModel
-    @State private var copiedID = false
     @State private var confirmClear = false
+    @State private var confirmSignOut = false
+    @State private var grant: Invite?
 
     private var appVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.5.2"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.5.3"
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 if let s = model.state {
-                    AccountEntry(model: model)
-
-                    Section(t("sectionThisDevice")) {
-                        if let name = s.me {
-                            LabeledContent {
-                                Text(name)
-                                    .foregroundStyle(.secondary)
-                            } label: {
-                                settingsLabel(t("name"), icon: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+                    AccountEntry(
+                        model: model,
+                        showSignOut: false,
+                        deviceName: s.me,
+                        deviceID: s.id,
+                        onGrant: s.center?.blocked == false ? {
+                            Task {
+                                do { grant = try await model.client.grant() }
+                                catch { model.show(error) }
                             }
-                        }
-
-                        Button {
-                            UIPasteboard.general.string = s.id
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            copiedID = true
-                        } label: {
-                            HStack(spacing: 10) {
-                                settingsLabel(t("deviceID"), icon: "number")
-                                Spacer(minLength: 8)
-                                Text(shortID(s.id))
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                                Image(systemName: copiedID ? "checkmark" : "doc.on.doc")
-                                    .font(.footnote)
-                                    .foregroundStyle(copiedID ? Color.green : Color.accentColor)
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                        .task(id: copiedID) {
-                            guard copiedID else { return }
-                            try? await Task.sleep(nanoseconds: 1_800_000_000)
-                            if !Task.isCancelled { copiedID = false }
-                        }
-                    }
+                        } : nil
+                    )
 
                     Section {
                         Toggle(isOn: Binding(
@@ -86,11 +64,28 @@ struct SettingsScreen: View {
                             settingsLabel(t("version"), icon: "info.circle")
                         }
                     }
+
+                    if let center = s.center {
+                        Section {
+                            Button(role: .destructive) {
+                                confirmSignOut = true
+                            } label: {
+                                Label(t("signOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                            }
+                            .confirmationDialog(t("signOutConfirm"), isPresented: $confirmSignOut, titleVisibility: .visible) {
+                                Button(t("signOut"), role: .destructive) {
+                                    model.center(center.blocked ? ["op": "leave"] : ["op": "remove", "target": s.id])
+                                }
+                                Button(t("cancel"), role: .cancel) {}
+                            }
+                        }
+                    }
                 }
             }
             .scrollIndicators(.hidden)
             .navigationTitle(t("tabSettings"))
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $grant) { InviteCard(invite: $0, account: true) }
             .confirmationDialog(t("clearConfirm"), isPresented: $confirmClear, titleVisibility: .visible) {
                 Button(t("clear"), role: .destructive) {
                     model.run("clear")
@@ -107,11 +102,6 @@ struct SettingsScreen: View {
             Image(systemName: icon)
                 .foregroundStyle(Color.accentColor)
         }
-    }
-
-    private func shortID(_ id: String) -> String {
-        guard id.count > 17 else { return id }
-        return String(format: t("shortDeviceID"), String(id.prefix(8)), String(id.suffix(8)))
     }
 }
 

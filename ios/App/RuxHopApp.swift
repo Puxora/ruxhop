@@ -29,6 +29,7 @@ final class DeviceModel: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var backgroundCloseTask: Task<Void, Never>?
     private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var lastSilentRefreshAt: Date = .distantPast
 
     func show(_ error: Error) {
         message = (error as? ClientFailure)?.localizedDescription ?? t("failed")
@@ -93,6 +94,18 @@ final class DeviceModel: ObservableObject {
             apply(try await client.call("view"))
         } catch {
             show(error)
+        }
+    }
+
+    func silentRefresh() async {
+        let now = Date()
+        guard now.timeIntervalSince(lastSilentRefreshAt) >= 3 else { return }
+        lastSilentRefreshAt = now
+        if state?.center != nil, let updated = try? await client.account(["op": "list"]) {
+            apply(updated)
+        }
+        if let refreshed = try? await client.call("refresh") {
+            apply(refreshed)
         }
     }
 
@@ -287,7 +300,11 @@ struct DeviceHome: View {
             else if nextPhase == .background { model.handleBackground() }
         }
         .onChange(of: model.activeTab) { tab in
-            if tab == .clipboard { model.clipboardUnread = 0 }
+            if tab == .clipboard {
+                model.clipboardUnread = 0
+            } else if tab == .devices {
+                Task { await model.silentRefresh() }
+            }
         }
         .sheet(isPresented: $scanner) {
             ScannerScreen { value in

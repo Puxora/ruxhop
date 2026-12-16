@@ -19,17 +19,17 @@ import {
 } from 'lucide-vue-next'
 import Artwork from './Artwork.vue'
 import Scanner from './Scanner.vue'
-import AccountPanel from './AccountPanel.vue'
 import CenterLogin from './CenterLogin.vue'
 import AppTooltip from './components/AppTooltip.vue'
 import ClipboardPanel from './components/ClipboardPanel.vue'
 import DeviceIdChip from './components/DeviceIdChip.vue'
-import ModalSheet from './components/ModalSheet.vue'
+import GuestModals from './components/GuestModals.vue'
 import TabBar, { type TabItem } from './components/TabBar.vue'
 import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
-import { useChrome } from './chrome'
+import { useChrome, type TitlebarAction } from './chrome'
+import { useAutoRefresh } from './composables/useAutoRefresh'
 import { sendOutcome } from './utils/sendOutcome'
 import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDirectory, type Member } from './web/directory'
@@ -46,10 +46,8 @@ import {
 } from './web/storage'
 import { getBrowserDeviceName } from './deviceName'
 import { preferences } from './preferences'
-import ConnectionDetails from './components/ConnectionDetails.vue'
 import { useWebLinks } from './composables/useWebLinks'
 import { linkLabel } from './utils/links'
-import { size } from './i18n'
 import { formatHistoryTime, type DateGroupKey } from './utils/format'
 import type { Guest } from './wasm/ruxhop_web'
 
@@ -88,7 +86,7 @@ const props = defineProps<{ settingsOpen?: boolean }>()
 const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
 
 const { t, locale, te } = useI18n()
-const { setSubpage } = useChrome()
+const { setSubpage, setActions } = useChrome()
 
 const opfsReady = supportsOpfs()
 const autoReceive = ref(localStorage.getItem(preferences.autoReceive) !== 'false')
@@ -170,8 +168,15 @@ async function saveReceived(url?: string, all = false) {
 }
 
 function recordBatchItem(item: BatchRecord) {
+  const peerId = batch.value?.peer
+  const peerName =
+    (peerId ? peers.value.find((p) => p.id === peerId)?.name : undefined) ||
+    stagePeerName.value ||
+    owner.value ||
+    undefined
   pushRecord({
     name: item.name,
+    peerName,
     size: item.size,
     status: item.status,
     incoming: false,
@@ -404,6 +409,47 @@ watchEffect(() => {
   setSubpage(null)
 })
 
+watchEffect(() => {
+  if (
+    !localDevice.value ||
+    !directory.value ||
+    !me.value ||
+    directory.value.temporary ||
+    !sortedPeers.value.length ||
+    page.value !== 'home' ||
+    props.settingsOpen ||
+    stageOpen.value ||
+    signing.value
+  ) {
+    setActions([])
+    return
+  }
+  const list: TitlebarAction[] = [
+    {
+      key: 'add',
+      label: t('authorize'),
+      icon: 'add',
+      onClick: () => {
+        panel.value = 'grant'
+      },
+    },
+  ]
+  setActions(list)
+})
+
+useAutoRefresh(
+  () =>
+    Boolean(directory.value && me.value) &&
+    page.value === 'home' &&
+    !props.settingsOpen &&
+    !stageOpen.value &&
+    !signing.value,
+  () => {
+    void sync()
+  },
+  page,
+)
+
 function switchPage(key: string) {
   if (key === 'home' || key === 'clipboard' || key === 'history') {
     page.value = key
@@ -605,6 +651,7 @@ async function acceptIntoSink(incoming: IncomingOffer): Promise<ReceiveSink | fa
     const sink = await openReceiveSink(incoming.key, incoming.size, (completed) => {
       pushRecord({
         name: incoming.name,
+        peerName: incoming.sender || matched?.name || owner.value || undefined,
         size: incoming.size,
         status: 'done',
         incoming: true,
@@ -758,6 +805,7 @@ function handle(raw: string, bytes?: Uint8Array) {
         const status = e.status === 'cancelled' ? 'cancelled' : 'failed'
         pushRecord({
           name: receiving.value.name,
+          peerName: receiving.value.peerName || owner.value || undefined,
           size: receiving.value.size,
           status,
           incoming: true,
@@ -870,12 +918,23 @@ async function retry() {
   if (ep && batch.value) await runSend(ep, batch.value.peer)
 }
 
+async function confirmLogout() {
+  try {
+    await logout()
+    panel.value = ''
+    closeSettings()
+  } catch (e) {
+    error(e)
+  }
+}
+
 const modalTitle = computed(() => {
   if (offer.value) return `${offer.value.sender} · ${t('incoming')}`
   if (panel.value === 'grant') return t('authorize')
   if (panel.value === 'edit') return t('manage')
   if (panel.value === 'remove') return t('remove')
   if (panel.value === 'clear') return t('clear')
+  if (panel.value === 'logout') return t('signOut')
   return ''
 })
 
@@ -886,6 +945,7 @@ onMounted(() => {
 onUnmounted(() => {
   clearIncomingBatch()
   setSubpage(null)
+  setActions([])
   clearTimeout(notice)
   disconnect()
 })
@@ -916,6 +976,7 @@ onUnmounted(() => {
 
   <section v-else-if="settingsOpen" class="scroll-area">
     <DesktopSettings
+      modal-actions
       :center="directory"
       :update-pool="updatePool"
       :link-identity="linkIdentity"
@@ -926,6 +987,8 @@ onUnmounted(() => {
       :issue="grant"
       :rename="rename"
       :logout="logout"
+      @authorize="panel = 'grant'"
+      @request-logout="panel = 'logout'"
       @toggle-auto-all="toggleAutoReceive"
       @open-repo="openRepo"
     />
@@ -981,30 +1044,7 @@ onUnmounted(() => {
       @update:model-value="switchPage"
     />
 
-    <div v-if="page === 'home' && directory && me" class="page-toolbar">
-      <span class="page-toolbar-title">
-        <template v-if="sortedPeers.length">{{ t('deviceCount', { n: sortedPeers.length }) }}</template>
-      </span>
-      <div class="page-toolbar-actions">
-        <AppTooltip :content="t('refresh')">
-          <button type="button" class="icon-btn" :aria-label="t('refresh')" @click="sync">
-            <RefreshCw />
-          </button>
-        </AppTooltip>
-        <AppTooltip v-if="!directory.temporary && sortedPeers.length" :content="t('authorize')">
-          <button
-            type="button"
-            class="icon-btn is-soft"
-            :aria-label="t('authorize')"
-            @click="panel = 'grant'"
-          >
-            <Plus />
-          </button>
-        </AppTooltip>
-      </div>
-    </div>
-
-    <div v-else-if="page === 'clipboard'" class="page-toolbar">
+    <div v-if="page === 'clipboard'" class="page-toolbar">
       <span class="page-toolbar-title">
         <template v-if="clipboardItems.length">
           {{ t('clipboardCount', { n: clipboardItems.length }) }}
@@ -1047,7 +1087,7 @@ onUnmounted(() => {
     </div>
 
     <section :key="page" class="scroll-area">
-      <div v-if="page === 'home'" class="content-wrap">
+      <div v-if="page === 'home'" class="content-wrap" :class="{ 'is-empty-home': directory && me && !sortedPeers.length }">
         <template v-if="directory && me">
           <div v-if="directory.temporary" class="banner is-warn">
             <span>{{ t('temporaryMode') }}</span>
@@ -1068,11 +1108,17 @@ onUnmounted(() => {
           </button>
         </template>
 
+        <div v-if="directory && me && sortedPeers.length" class="section-bar">
+          <span class="section-label">{{ t('deviceCount', { n: sortedPeers.length }) }}</span>
+        </div>
+
         <div class="device-list">
           <DeviceIdChip
             :key="localDevice.id"
             :id="localDevice.id"
             :local-name="localDevice.name"
+            :status-text="directory ? `${t('online')} · ${t('wan')}` : `${t('online')} · ${t('guestTitle')}`"
+            online
             @copied="showMessage(t('copied'))"
             @failed="showMessage(t('copyFailed'))"
           >
@@ -1174,6 +1220,7 @@ onUnmounted(() => {
               v-for="rec in receivedDownloads"
               :key="rec.id"
               :name="rec.name"
+              :peer-name="rec.peerName"
               :bytes="rec.size"
               :time-label="fmt(rec.time)"
               :status="rec.status"
@@ -1217,6 +1264,7 @@ onUnmounted(() => {
             <div class="group-card">
               <TransferCard
                 :name="receiving.name"
+                :peer-name="receiving.peerName"
                 :bytes="receiving.size"
                 :done-bytes="receiving.done"
                 :status="receiving.phase"
@@ -1236,6 +1284,7 @@ onUnmounted(() => {
                 v-for="rec in group.items"
                 :key="rec.id"
                 :name="rec.name"
+                :peer-name="rec.peerName"
                 :bytes="rec.size"
                 :time-label="formatHistoryTime(rec.time, group.key, locale)"
                 :status="rec.status"
@@ -1269,14 +1318,14 @@ onUnmounted(() => {
 
   <template v-else-if="joinStep">
     <section class="centered-view">
-      <div class="centered-card is-text-center">
+      <div class="centered-card is-text-center surface-card">
         <Artwork />
         <h1 class="page-title" aria-live="polite">
           {{ t(code ? 'verify' : 'joinStep.' + joinStep) }}
         </h1>
         <strong v-if="code" class="verify-code">{{ code }}</strong>
         <p v-if="code" class="info-sub">{{ t('wait') }}</p>
-        <button type="button" class="btn btn-ghost" @click="reload">{{ t('cancel') }}</button>
+        <button type="button" class="btn btn-secondary btn-block" @click="reload">{{ t('cancel') }}</button>
       </div>
     </section>
     <div class="bottom-dock">
@@ -1289,62 +1338,64 @@ onUnmounted(() => {
 
   <template v-else>
     <section class="centered-view">
-      <form class="centered-card" @submit.prevent="join">
-        <Scanner
-          v-if="scanning"
-          @result="scanned"
-          @error="
-            () => {
-              scanning = false
-              error('camera')
-            }
-          "
-        />
-        <Artwork v-else-if="!joinError" />
-        <h1 class="page-title guest-heading">{{ t('guestTitle') }}</h1>
-
-        <div v-if="joinError" class="banner is-danger" role="alert">{{ t(joinError) }}</div>
-
-        <label class="field-label">
-          {{ t('myName') }}
-          <input v-model="name" class="text-input" required maxlength="30" />
-        </label>
-
-        <div class="input-with-btn">
-          <input
-            v-model="invitation"
-            class="text-input"
-            :placeholder="t('guestPlaceholder')"
-            maxlength="2048"
-            required
+      <div class="guest-entry-shell">
+        <form class="centered-card surface-card" @submit.prevent="join">
+          <Scanner
+            v-if="scanning"
+            @result="scanned"
+            @error="
+              () => {
+                scanning = false
+                error('camera')
+              }
+            "
           />
-          <AppTooltip :content="t('scan')">
-            <button
-              class="icon-btn"
-              type="button"
-              :aria-label="t('scan')"
-              @click="
-                () => {
-                  scanning = !scanning
-                  joinError = message = ''
-                }
-              "
-            >
-              <component :is="scanning ? X : QrCode" />
-            </button>
-          </AppTooltip>
-        </div>
+          <Artwork v-else-if="!joinError" />
+          <h1 class="page-title guest-heading">{{ t('guestTitle') }}</h1>
+
+          <div v-if="joinError" class="banner is-danger" role="alert">{{ t(joinError) }}</div>
+
+          <label class="field-label">
+            {{ t('myName') }}
+            <input v-model="name" class="text-input" required maxlength="30" />
+          </label>
+
+          <div class="input-with-btn">
+            <input
+              v-model="invitation"
+              class="text-input"
+              :placeholder="t('guestPlaceholder')"
+              maxlength="2048"
+              required
+            />
+            <AppTooltip :content="t('scan')">
+              <button
+                class="icon-btn"
+                type="button"
+                :aria-label="t('scan')"
+                @click="
+                  () => {
+                    scanning = !scanning
+                    joinError = message = ''
+                  }
+                "
+              >
+                <component :is="scanning ? X : QrCode" />
+              </button>
+            </AppTooltip>
+          </div>
+
+          <button
+            type="submit"
+            class="btn btn-primary btn-block"
+            :disabled="!invitation.trim() || !name.trim()"
+          >
+            <LockKeyhole />{{ t(joinError ? 'retry' : 'guestJoin') }}
+          </button>
+        </form>
 
         <button
-          type="submit"
-          class="btn btn-primary btn-block"
-          :disabled="!invitation.trim() || !name.trim()"
-        >
-          <LockKeyhole />{{ t(joinError ? 'retry' : 'guestJoin') }}
-        </button>
-
-        <button
-          class="btn btn-ghost btn-block"
+          class="guest-login-link"
           type="button"
           @click="
             () => {
@@ -1353,9 +1404,10 @@ onUnmounted(() => {
             }
           "
         >
-          {{ t('signIn') }}
+          <Globe2 :size="14" />
+          <span>{{ t('signIn') }}</span>
         </button>
-      </form>
+      </div>
     </section>
 
     <div class="bottom-dock">
@@ -1366,102 +1418,26 @@ onUnmounted(() => {
     </div>
   </template>
 
-  <ModalSheet
-    v-if="panel || offer"
-    :title="modalTitle"
-    :dismissible="!offer"
+  <GuestModals
+    v-model:panel="panel"
+    v-model:alias="alias"
+    :modal-title="modalTitle"
+    :offer="offer"
+    :directory="directory"
+    :me="me"
+    :selected="selected"
+    :links="links"
+    :busy="busy"
+    :grant="grant"
+    :rename="rename"
+    :logout="logout"
     @close="panel = ''"
-  >
-    <template v-if="offer">
-      <div class="modal-center">
-        <strong class="break">{{ offer.name }}</strong>
-        <span class="info-sub">
-          {{ size(offer.size) }}
-          <template v-if="offer.batch && offer.batch.count > 1">
-            · {{ t('batchItemTag', { i: offer.batch.index, n: offer.batch.count }) }}
-          </template>
-        </span>
-      </div>
-    </template>
-
-    <AccountPanel
-      v-else-if="directory && me && panel === 'grant'"
-      :center="directory"
-      :me="me.name"
-      :device-id="me.id"
-      initial-grant
-      in-modal
-      :issue="grant"
-      :busy="busy"
-      :rename="rename"
-      :logout="logout"
-    />
-
-    <template v-else-if="selected && panel === 'edit'">
-      <div class="stack">
-        <DeviceIdChip :id="selected.id" @copied="showMessage(t('copied'))" @failed="showMessage(t('copyFailed'))" />
-        <ConnectionDetails :link="links[selected.id]" :idle="t('noLink')" />
-        <label class="field-label">
-          {{ t('rename') }}
-          <input v-model="alias" class="text-input" maxlength="30" />
-        </label>
-      </div>
-    </template>
-
-    <template v-else-if="panel === 'remove'">
-      <p class="modal-copy break">{{ t('sure', { name: selected?.name }) }}</p>
-    </template>
-
-    <template v-else-if="panel === 'clear'">
-      <p class="modal-copy">{{ t('sureClear') }}</p>
-    </template>
-
-    <template
-      v-if="offer || (selected && panel === 'edit') || panel === 'remove' || panel === 'clear'"
-      #footer
-    >
-      <div v-if="offer" class="btn-row">
-        <button type="button" class="btn btn-secondary" @click="answer(false)">
-          {{ t('deny') }}
-        </button>
-        <button type="button" class="btn btn-primary" @click="answer(true)">
-          {{ t('accept') }}
-        </button>
-      </div>
-
-      <template v-else-if="selected && panel === 'edit'">
-        <button
-          type="button"
-          class="btn btn-primary btn-block"
-          :disabled="!alias.trim()"
-          @click="edit(false)"
-        >
-          {{ t('save') }}
-        </button>
-        <button type="button" class="btn btn-ghost is-danger btn-block" @click="panel = 'remove'">
-          {{ t('remove') }}
-        </button>
-      </template>
-
-      <div v-else-if="panel === 'remove'" class="btn-row">
-        <button type="button" class="btn btn-secondary" @click="panel = ''">
-          {{ t('cancel') }}
-        </button>
-        <button type="button" class="btn btn-danger" @click="edit(true)">
-          {{ t('remove') }}
-        </button>
-      </div>
-
-      <div v-else-if="panel === 'clear'" class="btn-row">
-        <button type="button" class="btn btn-secondary" @click="panel = ''">
-          {{ t('cancel') }}
-        </button>
-        <button type="button" class="btn btn-danger" @click="clearRecords">
-          {{ t('clear') }}
-        </button>
-      </div>
-    </template>
-  </ModalSheet>
+    @answer="answer"
+    @edit="edit"
+    @clear-records="clearRecords"
+    @confirm-logout="confirmLogout"
+    @notify="showMessage"
+  />
 
   <button v-if="message" type="button" role="status" class="toast" @click="message = ''">
     {{ message }}
@@ -1476,22 +1452,35 @@ onUnmounted(() => {
   flex-direction: column;
 }
 
+.guest-entry-shell {
+  width: 100%;
+  max-width: 396px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
 .guest-heading {
   text-align: center;
 }
 
-.modal-center {
-  display: flex;
-  flex-direction: column;
+.guest-login-link {
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  text-align: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 520;
+  color: var(--muted);
 }
 
-.modal-copy {
-  margin: 0;
-  font-size: 13.5px;
+.guest-login-link:hover {
+  background: var(--surface-hover);
   color: var(--ink-secondary);
-  text-align: center;
 }
 </style>

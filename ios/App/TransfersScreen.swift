@@ -230,6 +230,22 @@ struct TransfersScreen: View {
         }
     }
 
+    private func peerLabel(for job: Transfer) -> String? {
+        let resolved: String? = {
+            if let peer = job.peer,
+               let live = state.devices.first(where: { $0.id == peer })?.name,
+               !live.isEmpty {
+                return live
+            }
+            if let saved = job.peerName, !saved.isEmpty {
+                return saved
+            }
+            return nil
+        }()
+        guard let name = resolved else { return nil }
+        return String(format: t(job.incoming ? "fromPeer" : "toPeer"), name)
+    }
+
     private func activeJobRow(_ job: Transfer) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 11) {
@@ -239,10 +255,20 @@ struct TransfersScreen: View {
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
+                        if let peer = peerLabel(for: job) {
+                            Text(peer)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Text("·")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
                         Text(statusText(job.status))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.accentColor)
+                            .layoutPriority(1)
                         if job.size > 0 {
                             Text("·")
                                 .font(.caption)
@@ -250,6 +276,7 @@ struct TransfersScreen: View {
                             Text("\(ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                                .layoutPriority(1)
                         }
                     }
                 }
@@ -287,9 +314,19 @@ struct TransfersScreen: View {
                     .truncationMode(.middle)
 
                 HStack(spacing: 5) {
+                    if let peer = peerLabel(for: job) {
+                        Text(peer)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Text("·")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
                     Text(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .layoutPriority(1)
                     if let ts = job.time, ts > 0 {
                         Text("·")
                             .font(.caption)
@@ -298,6 +335,7 @@ struct TransfersScreen: View {
                         Text((bucket == .earlier ? Self.dateTimeFormatter : Self.timeFormatter).string(from: date))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .layoutPriority(1)
                     }
                 }
             }

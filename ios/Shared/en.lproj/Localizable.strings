@@ -64,7 +64,7 @@
 "fileAccess" = "Allow access to the selected files";
 "saved" = "Saved";
 "account" = "Account";
-"server" = "Device center URL (HTTPS)";
+"server" = "Device center URL";
 "serverShort" = "Server";
 "password" = "Password";
 "signIn" = "Sign in to device center";
@@ -77,7 +77,7 @@
 "grantTitle" = "Authorize a device";
 "grantHint" = "For your devices only. Valid once until it expires.";
 "centerNetwork" = "Use the relay configured by your device center.";
-"address" = "Enter a valid HTTPS device center URL.";
+"address" = "Enter a valid HTTP or HTTPS device center URL.";
 "removed" = "Authorization expired. Sign in again.";
 "centerOffline" = "Device center unavailable.";
 "credentials" = "Invalid account, password or code.";
@@ -184,3 +184,11 @@
 "shareFilesReady" = "%d selected";
 "shareSelectDevice" = "Choose recipient";
 "noOnlineDevices" = "No online devices";
+"onlineNow" = "Online";
+"toPeer" = "To %@";
+"fromPeer" = "From %@";
+"linked" = "Linked";
+"providerLinuxdo" = "Linux DO";
+"providerGithub" = "GitHub";
+"providerAccount" = "%@ account";
+"signOutConfirm" = "Sign out and remove this device?";

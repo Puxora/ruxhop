@@ -53,6 +53,7 @@ const props = defineProps<{
   inbox?: string
   busy?: boolean
   desktop?: boolean
+  modalActions?: boolean
   issue?: () => Promise<Grant>
   rename?: (v: string) => Promise<void>
   logout?: () => Promise<void>
@@ -123,7 +124,7 @@ function onLocaleChange(value: string) {
 }
 
 function handleLogoutClick() {
-  if (props.desktop) {
+  if (props.desktop || props.modalActions) {
     emit('requestLogout')
     return
   }
@@ -159,7 +160,7 @@ async function performLogout() {
         :busy="busy"
         :rename="rename"
         :logout="logout"
-        :use-modal-authorize="desktop"
+        :use-modal-authorize="desktop || modalActions"
         hide-logout
         @authorize="$emit('authorize')"
       >

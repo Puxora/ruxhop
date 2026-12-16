@@ -982,15 +982,10 @@ watch(
             </AppTooltip>
           </template>
           <template v-else-if="!settingsOpen && !login && page === 'home'">
-            <AppTooltip :content="t('refresh')" placement="bottom">
-              <button type="button" class="icon-btn" :aria-label="t('refresh')" @click="refresh">
-                <RefreshCw />
-              </button>
-            </AppTooltip>
             <AppTooltip v-if="host && devices.length" :content="t('invite')" placement="bottom">
               <button
                 type="button"
-                class="icon-btn is-soft"
+                class="icon-btn"
                 :aria-label="t('invite')"
                 @click="add"
               >

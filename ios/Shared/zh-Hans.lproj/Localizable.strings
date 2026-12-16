@@ -64,7 +64,7 @@
 "fileAccess" = "需要访问你选择的文件";
 "saved" = "已保存";
 "account" = "账号";
-"server" = "设备中心地址（HTTPS）";
+"server" = "设备中心地址";
 "serverShort" = "设备中心";
 "password" = "密码";
 "signIn" = "登录设备中心";
@@ -77,7 +77,7 @@
 "grantTitle" = "授权新设备";
 "grantHint" = "仅供自己的设备登录，有效期内可使用一次。";
 "centerNetwork" = "跨网连接使用设备中心配置的中继。";
-"address" = "请输入有效的 HTTPS 设备中心地址。";
+"address" = "请输入有效的 HTTP 或 HTTPS 设备中心地址。";
 "removed" = "此设备的授权已失效，请重新登录。";
 "centerOffline" = "设备中心暂时无法连接。";
 "credentials" = "账号、密码或授权码无效。";
@@ -170,7 +170,7 @@
 "share" = "分享";
 "stopTransfer" = "取消传输";
 "otherInboxFiles" = "本地文件";
-"sectionAccount" = "账号与设备中心";
+"sectionAccount" = "账号信息";
 "sectionThisDevice" = "本机信息";
 "sectionTransfer" = "传输与网络";
 "sectionData" = "数据管理";
@@ -184,3 +184,11 @@
 "shareFilesReady" = "已选 %d 个项目";
 "shareSelectDevice" = "选择接收设备";
 "noOnlineDevices" = "暂无在线设备";
+"onlineNow" = "在线";
+"toPeer" = "发给 %@";
+"fromPeer" = "来自 %@";
+"linked" = "已绑定";
+"providerLinuxdo" = "Linux DO";
+"providerGithub" = "GitHub";
+"providerAccount" = "%@ 账号";
+"signOutConfirm" = "退出并移除这台设备？";

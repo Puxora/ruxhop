@@ -5,6 +5,7 @@ import { groupByDate } from '../utils/format'
 export interface SessionRecord {
   id: string
   name: string
+  peerName?: string
   size: number
   status: string
   incoming: boolean

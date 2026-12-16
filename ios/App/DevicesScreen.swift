@@ -27,7 +27,11 @@ struct DevicesScreen: View {
                 // Local device identity card
                 Section {
                     if let name = state.me {
-                        LocalDeviceRow(name: name, deviceID: state.id).id(state.id)
+                        LocalDeviceRow(
+                            name: name,
+                            statusText: "\(t("onlineNow")) · \(t(state.internet ? "lanAndWan" : "lanOnly"))"
+                        )
+                        .id(state.id)
                     }
                     if state.center?.disconnected == true {
                         Label(t("centerOffline"), systemImage: "icloud.slash")
@@ -38,7 +42,7 @@ struct DevicesScreen: View {
 
                 if state.devices.isEmpty {
                     Section {
-                        EmptyStateCard(icon: "laptopcomputer.and.iphone", title: t("empty"), subtitle: t("sub"))
+                        EmptyStateCard(icon: "laptopcomputer.and.iphone", title: t("empty"))
                         if state.id == state.owner {
                             Button {
                                 model.run("invite")
@@ -110,19 +114,6 @@ struct DevicesScreen: View {
             .navigationTitle(t("home"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        Task { await triggerRefresh() }
-                    } label: {
-                        if isRefreshing || model.reconnecting {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }
-                    .disabled(isRefreshing || model.reconnecting)
-                    .accessibilityLabel(t("refresh"))
-                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if canAddDevice {
                         Button {

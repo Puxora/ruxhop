@@ -9,8 +9,46 @@ func t(_ key: String) -> String {
 struct CenterState: Decodable {
     let account, url: String
     let relay: String?
+    let providers: [String: Bool]?
+    let identities: [String: String]?
     let blocked, disconnected: Bool
     let expires: UInt64
+
+    var displayHost: String {
+        if let comps = URLComponents(string: url), let host = comps.host {
+            if let port = comps.port { return "\(host):\(port)" }
+            return host
+        }
+        return url
+    }
+
+    var linkedProviders: [String] {
+        ["linuxdo", "github"].filter { providers?[$0] == true }
+    }
+
+    var displayAccount: String {
+        for key in ["linuxdo", "github"] {
+            if let handle = identities?[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !handle.isEmpty {
+                return handle
+            }
+        }
+        if isGeneratedAccount {
+            if providers?["linuxdo"] == true {
+                return String(format: t("providerAccount"), t("providerLinuxdo"))
+            }
+            if providers?["github"] == true {
+                return String(format: t("providerAccount"), t("providerGithub"))
+            }
+        }
+        return account
+    }
+
+    private var isGeneratedAccount: Bool {
+        guard account.hasPrefix("user-") else { return false }
+        let suffix = account.dropFirst(5)
+        return suffix.count == 20 && suffix.allSatisfy(\.isHexDigit)
+    }
 }
 
 struct LinkInfo: Decodable {
@@ -89,6 +127,7 @@ struct Invite: Decodable, Identifiable {
 struct Transfer: Decodable, Identifiable {
     let id, name, status: String
     let peer: String?
+    let peerName: String?
     let size, done: Int64
     let incoming: Bool
     let time: UInt64?

@@ -28,6 +28,9 @@ html.mac-window {
 .mac-window .mac-main .device-main {
   padding: 11px 8px 11px 14px;
 }
+.mac-window .mac-main .center-entry-card {
+  padding: 11px 14px;
+}
 .shell .modal-body > * {
   flex-shrink: 0;
 }
