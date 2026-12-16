@@ -22,6 +22,7 @@ final class DeviceModel: ObservableObject {
     @Published var reconnecting = false
     @Published var activeTab: MainTab = .devices
     @Published var clipboardUnread = 0
+    @Published var choseLocalMode = false
 
     private var lastClipboardSeq: UInt64?
     private var seenIncomingJobIDs: Set<String> = []
@@ -54,6 +55,9 @@ final class DeviceModel: ObservableObject {
             initializedJobs = true
         }
         seenIncomingJobIDs = incomingIDs
+        if state?.center != nil && next.center == nil {
+            choseLocalMode = false
+        }
         state = next
     }
 
@@ -83,6 +87,7 @@ final class DeviceModel: ObservableObject {
     }
 
     func startLocalOnly() {
+        choseLocalMode = true
         Task {
             do {
                 if state?.internet == true {
@@ -287,9 +292,11 @@ struct DeviceHome: View {
                         .navigationTitle(t("home"))
                         .navigationBarTitleDisplayMode(.inline)
                     }
-                } else if s.me == nil {
-                    CenterLogin(model: model, isRootPage: true) {
-                        model.startLocalOnly()
+                } else if shouldShowRootLogin(s) {
+                    NavigationStack {
+                        CenterLogin(model: model, isRootPage: true) {
+                            model.startLocalOnly()
+                        }
                     }
                 } else {
                     mainTabs(s)
@@ -343,6 +350,11 @@ struct DeviceHome: View {
         } message: {
             Text(model.message ?? "")
         }
+    }
+
+    private func shouldShowRootLogin(_ s: DeviceState) -> Bool {
+        if s.me == nil { return true }
+        return s.center == nil && s.devices.isEmpty && !model.choseLocalMode
     }
 
     private func mainTabs(_ s: DeviceState) -> some View {

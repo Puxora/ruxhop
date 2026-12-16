@@ -42,130 +42,121 @@ struct CenterLogin: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    Spacer(minLength: isRootPage ? 24 : 8)
+        ScrollView {
+            VStack(spacing: 20) {
+                Spacer(minLength: isRootPage ? 24 : 8)
 
-                    VStack(spacing: 18) {
-                        VStack(spacing: 10) {
-                            Image("BrandMark")
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 54, height: 54)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .shadow(color: Color.accentColor.opacity(0.24), radius: 10, y: 4)
+                VStack(spacing: 18) {
+                    VStack(spacing: 10) {
+                        Image("BrandMark")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 54, height: 54)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .shadow(color: Color.accentColor.opacity(0.24), radius: 10, y: 4)
 
-                            Text(t(byCode ? "codeLoginTitle" : "signIn"))
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(.primary)
+                        Text(t(byCode ? "codeLoginTitle" : "signIn"))
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.top, 4)
+
+                    if byCode {
+                        codeLoginContent
+                    } else {
+                        passwordLoginContent
+                    }
+
+                    if let error {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                            Text(error)
+                                .font(.footnote)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
                         }
-                        .padding(.top, 4)
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
 
-                        if byCode {
-                            codeLoginContent
-                        } else {
-                            passwordLoginContent
-                        }
-
-                        if let error {
-                            HStack(spacing: 8) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.footnote)
-                                Text(error)
-                                    .font(.footnote)
-                                    .multilineTextAlignment(.leading)
-                                Spacer(minLength: 0)
+                    Button(action: login) {
+                        HStack(spacing: 8) {
+                            if pending && oauthLoadingProvider == nil {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Image(systemName: byCode ? "qrcode" : "lock.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                Text(t("signIn"))
+                                    .font(.body.weight(.semibold))
                             }
-                            .foregroundStyle(.red)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         }
-
-                        Button(action: login) {
-                            HStack(spacing: 8) {
-                                if pending && oauthLoadingProvider == nil {
-                                    ProgressView()
-                                        .tint(.white)
-                                } else {
-                                    Image(systemName: byCode ? "qrcode" : "lock.fill")
-                                        .font(.subheadline.weight(.semibold))
-                                    Text(t("signIn"))
-                                        .font(.body.weight(.semibold))
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .foregroundStyle(.white)
-                            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canSubmitPrimary)
-                        .opacity(canSubmitPrimary ? 1 : 0.45)
-
-                        if !byCode && !displayedProviders.isEmpty {
-                            oauthDividerAndButtons
-                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .foregroundStyle(.white)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .padding(22)
-                    .background(
-                        Color(.secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSubmitPrimary)
+                    .opacity(canSubmitPrimary ? 1 : 0.45)
 
-                    footerLinks
-
-                    Spacer(minLength: 20)
-                }
-                .frame(maxWidth: 420)
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
-            .disabled(pending)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !isRootPage {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(t("cancel")) { dismiss() }
-                            .disabled(pending)
+                    if !byCode && !displayedProviders.isEmpty {
+                        oauthDividerAndButtons
                     }
                 }
-            }
-            .toolbar(isRootPage ? .hidden : .visible, for: .navigationBar)
-            .interactiveDismissDisabled(pending)
-            .onAppear {
-                if site.isEmpty { site = model.state?.center?.url ?? lastURL }
-            }
-            .task(id: site) {
-                let raw = site.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !raw.isEmpty else {
-                    probedProviders = nil
-                    return
+                .padding(22)
+                .background(
+                    Color(.secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                 }
-                guard let origin = OAuthSession.normalizeOrigin(raw) else { return }
-                if origin.lowercased().hasPrefix("http://") {
-                    probedProviders = []
-                    return
-                }
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                guard !Task.isCancelled else { return }
-                let options = await OAuthSession.fetchOptions(origin: origin)
-                guard !Task.isCancelled else { return }
-                probedProviders = options
+
+                footerLinks
+
+                Spacer(minLength: 20)
             }
-            .sheet(isPresented: $scan) {
-                ScannerScreen(account: true) { result in
-                    scan = false
-                    if let result { code = result } else { error = t("grantCamera") }
-                }
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .disabled(pending)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(isRootPage || pending)
+        .toolbar(isRootPage ? .hidden : .visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .onAppear {
+            if site.isEmpty { site = model.state?.center?.url ?? lastURL }
+        }
+        .task(id: site) {
+            let raw = site.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !raw.isEmpty else {
+                probedProviders = nil
+                return
+            }
+            guard let origin = OAuthSession.normalizeOrigin(raw) else { return }
+            if origin.lowercased().hasPrefix("http://") {
+                probedProviders = []
+                return
+            }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            let options = await OAuthSession.fetchOptions(origin: origin)
+            guard !Task.isCancelled else { return }
+            probedProviders = options
+        }
+        .sheet(isPresented: $scan) {
+            ScannerScreen(account: true) { result in
+                scan = false
+                if let result { code = result } else { error = t("grantCamera") }
             }
         }
     }
@@ -455,7 +446,6 @@ struct AccountEntry: View {
     var onGrant: (() -> Void)? = nil
     var onRename: ((String) -> Void)? = nil
 
-    @State private var login = false
     @State private var signOut = false
     @State private var copiedID = false
     @State private var renaming = false
@@ -553,12 +543,13 @@ struct AccountEntry: View {
             }
 
             if model.state?.center == nil || model.state?.center?.blocked == true {
-                Button { login = true } label: {
+                NavigationLink {
+                    CenterLogin(model: model)
+                } label: {
                     Label(t("signIn"), systemImage: "person.crop.circle.badge.plus")
                 }
             }
         }
-        .sheet(isPresented: $login) { CenterLogin(model: model) }
         .alert(t("renameDevice"), isPresented: $renaming) {
             TextField(t("name"), text: $draftName)
             Button(t("cancel"), role: .cancel) {}
