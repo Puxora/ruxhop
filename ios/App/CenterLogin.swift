@@ -2,15 +2,23 @@ import SwiftUI
 import UIKit
 
 struct CenterLogin: View {
+    private enum Field: Hashable {
+        case site, user, password, code
+    }
+
     @ObservedObject var model: DeviceModel
     var isRootPage: Bool = false
     var onLocalOnly: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("lastCenterURL") private var lastURL = ""
+    @FocusState private var focusedField: Field?
+
     @State private var site = ""
     @State private var user = ""
     @State private var password = ""
+    @State private var showPassword = false
     @State private var code = ""
     @State private var byCode = false
     @State private var scan = false
@@ -41,93 +49,70 @@ struct CenterLogin: View {
             && !password.isEmpty
     }
 
+    private var cardBorderColor: Color {
+        Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                Spacer(minLength: isRootPage ? 24 : 8)
+        ZStack(alignment: .top) {
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
 
-                VStack(spacing: 18) {
-                    VStack(spacing: 10) {
-                        Image("BrandMark")
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 54, height: 54)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .shadow(color: Color.accentColor.opacity(0.24), radius: 10, y: 4)
+            RadialGradient(
+                colors: [
+                    Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.11),
+                    Color.accentColor.opacity(colorScheme == .dark ? 0.06 : 0.025),
+                    Color.clear,
+                ],
+                center: .top,
+                startRadius: 8,
+                endRadius: 340
+            )
+            .frame(height: 360)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
 
-                        Text(t(byCode ? "codeLoginTitle" : "signIn"))
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(.primary)
-                    }
-                    .padding(.top, 4)
+            GeometryReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: isRootPage ? 38 : 12)
 
-                    if byCode {
-                        codeLoginContent
-                    } else {
-                        passwordLoginContent
-                    }
+                        brandHeader
+                            .padding(.bottom, 30)
 
-                    if let error {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.footnote)
-                            Text(error)
-                                .font(.footnote)
-                                .multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    }
-
-                    Button(action: login) {
-                        HStack(spacing: 8) {
-                            if pending && oauthLoadingProvider == nil {
-                                ProgressView()
-                                    .tint(.white)
+                        VStack(spacing: 16) {
+                            if byCode {
+                                codeLoginContent
                             } else {
-                                Image(systemName: byCode ? "qrcode" : "lock.fill")
-                                    .font(.subheadline.weight(.semibold))
-                                Text(t("signIn"))
-                                    .font(.body.weight(.semibold))
+                                passwordLoginContent
+                            }
+
+                            if let error {
+                                errorBanner(error)
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
+
+                            primaryActionButton
+
+                            if !byCode && !displayedProviders.isEmpty {
+                                oauthSection
+                                    .padding(.top, 4)
                             }
                         }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .foregroundStyle(.white)
-                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                        Spacer(minLength: 32)
+
+                        footerLinks
+                            .padding(.bottom, 12)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!canSubmitPrimary)
-                    .opacity(canSubmitPrimary ? 1 : 0.45)
-
-                    if !byCode && !displayedProviders.isEmpty {
-                        oauthDividerAndButtons
-                    }
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 22)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
                 }
-                .padding(22)
-                .background(
-                    Color(.secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                }
-
-                footerLinks
-
-                Spacer(minLength: 20)
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 20)
-            .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .disabled(pending)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isRootPage || pending)
@@ -162,68 +147,226 @@ struct CenterLogin: View {
     }
 
     @ViewBuilder
-    private var passwordLoginContent: some View {
-        VStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(t("server"))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                TextField("https://center.example.com", text: $site)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .modifier(LoginInputModifier())
-            }
+    private var brandHeader: some View {
+        VStack(spacing: 12) {
+            Image("BrandMark")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 68, height: 68)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color.white.opacity(colorScheme == .dark ? 0.16 : 0.35), lineWidth: 0.75)
+                }
+                .shadow(color: Color.accentColor.opacity(colorScheme == .dark ? 0.35 : 0.24), radius: 18, y: 8)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(t("account"))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                TextField("", text: $user)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textContentType(.username)
-                    .modifier(LoginInputModifier())
-            }
+            VStack(spacing: 5) {
+                Text(t(byCode ? "codeLoginTitle" : "signIn"))
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(t("password"))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                SecureField("", text: $password)
-                    .textContentType(.password)
-                    .modifier(LoginInputModifier())
+                if !byCode {
+                    Text(verbatim: "Files in a hop.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
 
     @ViewBuilder
+    private var passwordLoginContent: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "server.rack")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22)
+
+                TextField(
+                    text: $site,
+                    prompt: Text(verbatim: "https://center.example.com")
+                        .foregroundColor(Color(.tertiaryLabel))
+                ) {
+                    EmptyView()
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.next)
+                .focused($focusedField, equals: .site)
+                .onSubmit { focusedField = .user }
+
+                if !site.isEmpty {
+                    Button {
+                        site = ""
+                        error = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Color(.tertiaryLabel))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+
+            Divider()
+                .padding(.leading, 50)
+
+            HStack(spacing: 12) {
+                Image(systemName: "person")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22)
+
+                TextField(
+                    text: $user,
+                    prompt: Text(t("account"))
+                        .foregroundColor(Color(.tertiaryLabel))
+                ) {
+                    EmptyView()
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textContentType(.username)
+                .submitLabel(.next)
+                .focused($focusedField, equals: .user)
+                .onSubmit { focusedField = .password }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+
+            Divider()
+                .padding(.leading, 50)
+
+            HStack(spacing: 12) {
+                Image(systemName: "lock")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22)
+
+                Group {
+                    if showPassword {
+                        TextField(
+                            text: $password,
+                            prompt: Text(t("password"))
+                                .foregroundColor(Color(.tertiaryLabel))
+                        ) {
+                            EmptyView()
+                        }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    } else {
+                        SecureField(
+                            text: $password,
+                            prompt: Text(t("password"))
+                                .foregroundColor(Color(.tertiaryLabel))
+                        ) {
+                            EmptyView()
+                        }
+                    }
+                }
+                .textContentType(.password)
+                .submitLabel(.go)
+                .focused($focusedField, equals: .password)
+                .onSubmit {
+                    if canSubmitPrimary { login() }
+                }
+
+                Button {
+                    showPassword.toggle()
+                } label: {
+                    Image(systemName: showPassword ? "eye.slash" : "eye")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+        }
+        .background(
+            Color(.secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(cardBorderColor, lineWidth: 1)
+        }
+    }
+
+    @ViewBuilder
     private var codeLoginContent: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 scan = true
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     Image(systemName: "qrcode.viewfinder")
-                        .font(.body.weight(.semibold))
+                        .font(.system(size: 20, weight: .semibold))
                     Text(t("scanAccount"))
-                        .font(.subheadline.weight(.semibold))
+                        .font(.body.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 46)
+                .frame(height: 54)
                 .foregroundStyle(Color.accentColor)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(
+                    Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.10),
+                    in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .stroke(Color.accentColor.opacity(0.24), lineWidth: 1)
+                }
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(t("codeLogin"))
-                    .font(.caption.weight(.medium))
+            HStack(spacing: 12) {
+                Image(systemName: "key")
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.secondary)
-                TextField(t("pasteGrant"), text: $code)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .modifier(LoginInputModifier())
+                    .frame(width: 22)
+
+                TextField(
+                    text: $code,
+                    prompt: Text(t("pasteGrant"))
+                        .foregroundColor(Color(.tertiaryLabel))
+                ) {
+                    EmptyView()
+                }
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.go)
+                .focused($focusedField, equals: .code)
+                .onSubmit {
+                    if canSubmitPrimary { login() }
+                }
+
+                if !code.isEmpty {
+                    Button {
+                        code = ""
+                        error = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Color(.tertiaryLabel))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(cardBorderColor, lineWidth: 1)
             }
 
             if let grant = parseCode() {
@@ -239,30 +382,77 @@ struct CenterLogin: View {
                         .textSelection(.enabled)
                     Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 4)
             }
         }
     }
 
     @ViewBuilder
-    private var oauthDividerAndButtons: some View {
+    private var primaryActionButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            focusedField = nil
+            login()
+        } label: {
+            HStack(spacing: 8) {
+                if pending && oauthLoadingProvider == nil {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Text(t("signIn"))
+                        .font(.body.weight(.semibold))
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .foregroundStyle(.white.opacity(canSubmitPrimary ? 1 : 0.85))
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color.accentColor,
+                        Color.accentColor.opacity(0.88),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .stroke(Color.white.opacity(0.16), lineWidth: 0.75)
+            }
+            .shadow(
+                color: Color.accentColor.opacity(canSubmitPrimary ? 0.30 : 0.0),
+                radius: 14,
+                y: 6
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSubmitPrimary)
+        .opacity(canSubmitPrimary ? 1 : 0.52)
+        .animation(.easeOut(duration: 0.18), value: canSubmitPrimary)
+    }
+
+    @ViewBuilder
+    private var oauthSection: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(height: 1)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08))
+                    .frame(height: 0.5)
                 Text(t("orUseThirdParty"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize()
                 Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(height: 1)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08))
+                    .frame(height: 0.5)
             }
-            .padding(.top, 2)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 ForEach(displayedProviders) { provider in
                     Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         loginWithProvider(provider)
                     } label: {
                         HStack(spacing: 8) {
@@ -270,7 +460,7 @@ struct CenterLogin: View {
                                 ProgressView()
                                     .controlSize(.small)
                             } else {
-                                ProviderIconView(provider: provider.rawValue, size: 18)
+                                ProviderIconView(provider: provider.rawValue, size: 20)
                             }
                             Text(t(provider.labelKey))
                                 .font(.subheadline.weight(.semibold))
@@ -278,55 +468,79 @@ struct CenterLogin: View {
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
+                        .frame(height: 50)
                         .background(
-                            Color(.tertiarySystemFill).opacity(0.55),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                         )
                         .overlay {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(Color.primary.opacity(0.09), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(cardBorderColor, lineWidth: 1)
                         }
                     }
                     .buttonStyle(.plain)
-                    .disabled(pending || site.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(site.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+                    .disabled(pending)
                 }
             }
         }
     }
 
     @ViewBuilder
+    private func errorBanner(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.footnote)
+            Text(text)
+                .font(.footnote)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.red)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(Color.red.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    @ViewBuilder
     private var footerLinks: some View {
-        HStack(spacing: 22) {
+        HStack(spacing: 26) {
             Button {
-                error = nil
-                byCode.toggle()
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                focusedField = nil
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    error = nil
+                    byCode.toggle()
+                }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: byCode ? "lock" : "qrcode")
-                        .font(.footnote)
+                        .font(.footnote.weight(.medium))
                     Text(t(byCode ? "usePasswordLogin" : "useCodeLogin"))
                         .font(.footnote.weight(.medium))
                 }
                 .foregroundStyle(.secondary)
+                .padding(.vertical, 8)
             }
             .buttonStyle(.plain)
 
             if let onLocalOnly {
-                Button(action: onLocalOnly) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    focusedField = nil
+                    onLocalOnly()
+                } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "wifi")
-                            .font(.footnote)
+                            .font(.footnote.weight(.medium))
                         Text(t("lanOnlyMode"))
                             .font(.footnote.weight(.medium))
                     }
                     .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.top, 2)
     }
 
     private func parseCode() -> [String]? {
@@ -345,9 +559,21 @@ struct CenterLogin: View {
 
     private func loginWithProvider(_ provider: OAuthProvider) {
         guard !pending else { return }
-        guard let origin = OAuthSession.normalizeOrigin(site) else { error = t("address"); return }
-        guard origin.lowercased().hasPrefix("https://") else { error = t("oauthHttpsOnly"); return }
+        guard let origin = OAuthSession.normalizeOrigin(site) else {
+            withAnimation(.easeOut(duration: 0.18)) {
+                error = t("address")
+            }
+            focusedField = .site
+            return
+        }
+        guard origin.lowercased().hasPrefix("https://") else {
+            withAnimation(.easeOut(duration: 0.18)) {
+                error = t("oauthHttpsOnly")
+            }
+            return
+        }
 
+        focusedField = nil
         site = origin
         pending = true
         oauthLoadingProvider = provider
@@ -388,12 +614,19 @@ struct CenterLogin: View {
         guard !pending else { return }
         var request: [String: Any] = ["name": resolvedDeviceName]
         if byCode {
-            guard let parts = parseCode() else { error = t("invalidGrant"); return }
+            guard let parts = parseCode() else {
+                withAnimation(.easeOut(duration: 0.18)) { error = t("invalidGrant") }
+                return
+            }
             request["op"] = "redeem"
             request["url"] = parts[0]
             request["token"] = parts[1]
         } else {
-            guard let origin = OAuthSession.normalizeOrigin(site) else { error = t("address"); return }
+            guard let origin = OAuthSession.normalizeOrigin(site) else {
+                withAnimation(.easeOut(duration: 0.18)) { error = t("address") }
+                focusedField = .site
+                return
+            }
             site = origin
             request["op"] = "login"
             request["url"] = origin
@@ -418,23 +651,6 @@ struct CenterLogin: View {
                 error = (failure as? ClientFailure)?.localizedDescription ?? t("failed")
             }
         }
-    }
-}
-
-private struct LoginInputModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .font(.body)
-            .padding(.horizontal, 14)
-            .frame(height: 46)
-            .background(
-                Color(.tertiarySystemFill).opacity(0.6),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            }
     }
 }
 
