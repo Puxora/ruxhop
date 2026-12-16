@@ -19,6 +19,7 @@ use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
+#[cfg(unix)]
 use tokio::signal::unix::{SignalKind, signal};
 
 #[derive(Default)]
@@ -172,12 +173,21 @@ pub async fn run(paths: &Paths, l: Language, live_only: bool) -> Result<()> {
     // the receiver (or a one-shot sender) starting from another terminal.
     let initial = Client::open(paths).await?;
     let first = initial.call(Call::View).await;
+    #[cfg(not(target_os = "linux"))]
+    let mut connected = true;
+    #[cfg(target_os = "linux")]
     let mut connected = matches!(initial, Client::Remote(_));
     initial.close().await;
+    #[cfg(target_os = "linux")]
     drop(initial);
     let mut v = first?;
+    #[cfg(not(target_os = "linux"))]
+    let remote = Client;
+    #[cfg(target_os = "linux")]
     let remote = Client::Remote(paths.socket.clone());
+    #[cfg(unix)]
     let mut term = signal(SignalKind::terminate())?;
+    #[cfg(unix)]
     let mut hangup = signal(SignalKind::hangup())?;
     let mut session = Session::start()?;
     let mut cursor = Cursor::default();
@@ -249,6 +259,9 @@ pub async fn run(paths: &Paths, l: Language, live_only: bool) -> Result<()> {
             last_size = (t.width, t.height);
             redraw = false;
         }
+        #[cfg(windows)]
+        tokio::time::sleep(Duration::from_millis(35)).await;
+        #[cfg(unix)]
         tokio::select! {
             _=term.recv()=>break,
             _=hangup.recv()=>break,

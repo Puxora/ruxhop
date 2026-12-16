@@ -6,10 +6,20 @@ edition = "2024"
 [dependencies]
 ruxhop-core = { path = "../core" }
 anyhow.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "sync", "net", "macros", "rt", "time"] }
+serde.workspace = true
+zeroize = "1"
 serde_json.workspace = true
 tempfile = "3"
+sha2 = "0.10"
+hex = "0.4"
 walkdir = "2"
 zip = { version = "4", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

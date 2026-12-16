@@ -93,6 +93,14 @@ fn directory(t: Screen, l: Language, v: &Value) -> Vec<String> {
         }
     } else if v["revoked"] == true {
         out.push(t.paint(Bad, l.t("  ! 已移出设备组", "  ! Removed from group")));
+    } else if v["owner"].is_null() && v["role"] == "desktop" {
+        out.push(t.paint(
+            Warning,
+            l.t(
+                "  请在桌面端登录或加入设备组",
+                "  Sign in or join a group in the desktop app",
+            ),
+        ));
     } else if v["owner"].is_null() {
         out.push(t.paint(
             Warning,
@@ -156,7 +164,15 @@ fn policy(t: Screen, l: Language, v: &Value, allowed: usize, out: &mut Vec<Strin
     if let Some(w) = warning {
         out.push(t.paint(Warning, format!("  ! {w}")));
     }
-    if selected && allowed == 0 && v["me"].is_string() {
+    if selected && allowed == 0 && v["me"].is_string() && v["role"] == "desktop" {
+        out.push(t.paint(
+            Quiet,
+            l.t(
+                "  收件需在桌面端逐次确认",
+                "  Confirm each incoming transfer in the desktop app",
+            ),
+        ));
+    } else if selected && allowed == 0 && v["me"].is_string() {
         out.push(t.paint(
             Warning,
             l.t(
@@ -467,6 +483,17 @@ mod tests {
             "jobs":[{"id":"test","name":"report.pdf","incoming":true,"peer":"59a348ea","done":50,"size":100,
                 "status":"receiving","batch":{"index":2,"count":3,"offsetBytes":100,"totalBytes":300}}]
         })
+    }
+    #[test]
+    fn desktop_prompts_do_not_offer_linux_service_commands() {
+        let mut v = sample();
+        v["role"] = json!("desktop");
+        let s = render(screen(92, false), Language::Zh, &v, true);
+        assert!(s.contains("逐次确认") && !s.contains("后台将拒收"));
+        v["me"] = Value::Null;
+        v["center"] = Value::Null;
+        let s = render(screen(92, false), Language::Zh, &v, true);
+        assert!(s.contains("在桌面端登录") && !s.contains("ruxhop login"));
     }
     #[test]
     fn local_row_not_in_counts_or_candidates() {

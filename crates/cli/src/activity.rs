@@ -206,6 +206,32 @@ pub fn snapshot(t: Screen, l: Language, v: &Value) -> String {
     lines.join("\n")
 }
 
+pub fn task(l: Language, v: &Value) {
+    let t = Screen::out();
+    let title = match text(&v["status"]) {
+        "completed" => l.t("已完成", "Completed"),
+        "partial" => l.t("部分完成", "Partially completed"),
+        "failed" => l.t("失败", "Failed"),
+        "cancelled" => l.t("已取消", "Cancelled"),
+        "queued" => l.t("已排队", "Queued"),
+        _ => l.t("发送中", "Sending"),
+    };
+    let items = v["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+    println!("{}", t.section(title, text(&v["taskId"])));
+    println!(
+        "  {} / {}  ·  {}",
+        v["completedFiles"],
+        items.len(),
+        ui::size(v["sentBytes"].as_u64().unwrap_or(0))
+    );
+    for item in items {
+        println!(
+            "{}",
+            t.field(text(&item["status"]), ui::safe(text(&item["name"])))
+        );
+    }
+}
+
 pub async fn cancel(
     client: &Client,
     v: &Value,

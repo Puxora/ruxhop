@@ -12,30 +12,7 @@ use anyhow::{Result, ensure};
 use dialoguer::{MultiSelect, theme::ColorfulTheme};
 use serde_json::{Value, json};
 
-pub fn labels(l: Language, peers: &[&Value]) -> Vec<String> {
-    let t = Screen::err();
-    let columns = t.width.saturating_sub(28).clamp(7, 32);
-    let row = Screen {
-        width: t.width.saturating_sub(5).max(1),
-        ..t
-    };
-    peers
-        .iter()
-        .map(|d| {
-            let state = if d["online"] == true {
-                t.paint(Good, l.t("● 在线", "● Online"))
-            } else {
-                t.paint(Quiet, l.t("○ 离线", "○ Offline"))
-            };
-            row.line(format!(
-                "{}  {}  {state}",
-                t.paint(Id, short(text(&d["id"]))),
-                cell(text(&d["name"]), columns)
-            ))
-        })
-        .collect()
-}
-
+use crate::targets::labels;
 fn choose_senders(l: Language, v: &Value) -> Result<Option<Vec<String>>> {
     let t = Screen::err();
     let peers: Vec<_> = status::sorted(v)
@@ -154,7 +131,7 @@ async fn policy(client: &Client, l: Language, v: &Value) -> Result<bool> {
 
 pub async fn first_login(client: &Client, l: Language) -> Result<bool> {
     let v = client.call(Call::View).await?;
-    let n = commands::devices(&v)?.len();
+    let n = crate::targets::devices(&v)?.len();
     feedback(
         Good,
         &format!(

@@ -3,7 +3,6 @@ use crate::{
     host::{Call, Client},
     service,
     settings::{Language, Paths, boolean},
-    status,
     ui::{self, safe, text},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -126,21 +125,7 @@ pub async fn login(
     Ok(json!({"name":v["me"],"id":v["id"],"devices":v["devices"],"internet":v["internet"]}))
 }
 
-pub fn devices(v: &Value) -> Result<&[Value]> {
-    Ok(v["devices"].as_array().context("unknown")?)
-}
-
-fn id(v: &Value, target: &str) -> Result<String> {
-    Ok(text(&ui::resolve(devices(v)?, target)?["id"]).into())
-}
-
-pub fn pick(lang: Language, v: &Value) -> Result<String> {
-    let list = status::sorted(v);
-    let labels = crate::preferences::labels(lang, &list);
-    let index = ui::select(lang.t("选择设备", "Select device"), &labels)?;
-    Ok(text(&list[index]["id"]).into())
-}
-
+use crate::targets::{devices, id};
 pub async fn config(
     paths: &Paths,
     client: &Client,

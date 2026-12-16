@@ -138,7 +138,10 @@ async fn send_one(
 
 use serde_json::{Value, json};
 #[derive(Default)]
-pub struct Queue(Mutex<Batch>);
+pub struct Queue {
+    batch: Mutex<Batch>,
+    completed: Mutex<std::collections::VecDeque<Value>>,
+}
 #[derive(Default)]
 struct Batch {
     id: String,
@@ -148,6 +151,7 @@ struct Batch {
     done_bytes: u64,
     running: bool,
     stopped: bool,
+    detached: bool,
     items: Vec<Item>,
 }
 struct Item {
@@ -158,30 +162,128 @@ struct Item {
 }
 impl Queue {
     fn lock(&self) -> std::sync::MutexGuard<'_, Batch> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.batch.lock().unwrap_or_else(|e| e.into_inner())
     }
     pub fn running(&self) -> bool {
         self.lock().running
     }
+    fn snapshot(batch: &Batch) -> Value {
+        json!({
+            "id":batch.id,"peer":batch.peer,"kind":batch.kind,
+            "totalBytes":batch.total_bytes,"doneBytes":batch.done_bytes,"running":batch.running,
+            "items":batch.items.iter().map(|item|json!({
+                "name":item.path.file_name().unwrap_or_default().to_string_lossy(),
+                "size":item.size,"status":item.status,"error":item.problem
+            })).collect::<Vec<_>>()
+        })
+    }
     pub fn attach(&self, mut view: Value) -> Value {
         let batch = self.lock();
         if !batch.items.is_empty() {
-            view["batch"] = json!({
-                "id": batch.id,
-                "peer": batch.peer,
-                "kind": batch.kind,
-                "totalBytes": batch.total_bytes,
-                "doneBytes": batch.done_bytes,
-                "running": batch.running,
-                "items": batch.items.iter().map(|item| json!({
-                    "name": item.path.file_name().unwrap_or_default().to_string_lossy(),
-                    "size": item.size,
-                    "status": item.status,
-                    "error": item.problem
-                })).collect::<Vec<_>>()
-            });
+            view["batch"] = Self::snapshot(&batch);
         }
         view
+    }
+    fn report(batch: &Batch) -> Value {
+        let mut value = Self::snapshot(batch);
+        let done = batch.items.iter().filter(|i| i.status == "done").count();
+        let phase = if batch.running {
+            if batch.items.iter().all(|i| i.status == "queued") {
+                "queued"
+            } else {
+                "running"
+            }
+        } else if done == batch.items.len() {
+            "completed"
+        } else if done > 0 {
+            "partial"
+        } else if batch.items.iter().all(|i| i.status == "cancelled") {
+            "cancelled"
+        } else {
+            "failed"
+        };
+        value["taskId"] = json!(format!("task-{}", batch.id));
+        value["status"] = json!(phase);
+        value["completedFiles"] = json!(done);
+        value["sentBytes"] = json!(
+            batch
+                .items
+                .iter()
+                .filter(|i| i.status == "done")
+                .map(|i| i.size)
+                .sum::<u64>()
+        );
+        value
+    }
+    fn summary(report: &Value) -> Value {
+        json!({"taskId":report["taskId"],"peer":report["peer"],"status":report["status"],
+            "sentBytes":report["sentBytes"],"count":report["items"].as_array().map(Vec::len),
+            "totalBytes":report["totalBytes"],"completedFiles":report["completedFiles"]})
+    }
+
+    pub fn tasks(&self, active: bool) -> Value {
+        if active {
+            let batch = self.lock();
+            return if batch.running && batch.detached {
+                json!([Self::summary(&Self::report(&batch))])
+            } else {
+                json!([])
+            };
+        }
+        let completed = self.completed.lock().unwrap_or_else(|e| e.into_inner());
+        Value::Array(completed.iter().map(Self::summary).collect())
+    }
+
+    pub fn forget_tasks(&self) {
+        self.completed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
+    pub fn task(&self, app: &Engine, id: &str) -> Result<Value> {
+        let batch = self.lock();
+        if batch.detached && batch.running && id.strip_prefix("task-") == Some(batch.id.as_str()) {
+            let mut report = Self::report(&batch);
+            if let Some(job) = app.view()["jobs"].as_array().and_then(|jobs| {
+                jobs.iter().find(|j| {
+                    j["incoming"] == false
+                        && j["peer"] == batch.peer
+                        && j["batch"]["id"] == batch.id
+                })
+            }) {
+                report["current"] = job.clone();
+            }
+            return Ok(report);
+        }
+        self.completed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|v| v["taskId"] == id)
+            .cloned()
+            .context("taskMissing")
+    }
+    pub fn submit(
+        self: &Arc<Self>,
+        app: Arc<Engine>,
+        peer: String,
+        paths: Vec<PathBuf>,
+    ) -> Result<Value> {
+        let (id, count) = self.prepare(&app, &peer, Some(paths), true)?;
+        let queue = self.clone();
+        tokio::spawn(async move {
+            queue.execute(app, &peer, count).await;
+        });
+        Ok(json!({"taskId":format!("task-{id}"),"status":"queued","count":count}))
+    }
+    pub fn cancel(&self, app: &Arc<Engine>, id: &str, whole: bool) -> Result<()> {
+        if let Some(batch) = id.strip_prefix("task-") {
+            ensure!(whole, "invalid");
+            self.stop_if(app, Some(batch))
+        } else {
+            app.cancel_transfer(id, whole)
+        }
     }
     pub fn clear(&self) -> Result<()> {
         let mut batch = self.lock();
@@ -190,7 +292,13 @@ impl Queue {
         Ok(())
     }
     pub fn stop(&self, app: &Arc<Engine>) -> Result<()> {
+        self.stop_if(app, None)
+    }
+    pub(crate) fn stop_if(&self, app: &Arc<Engine>, expected: Option<&str>) -> Result<()> {
         let mut batch = self.lock();
+        if let Some(id) = expected {
+            ensure!(batch.running && batch.id == id, "finished");
+        }
         batch.stopped = true;
         for item in &mut batch.items {
             if matches!(item.status, "queued" | "sending") {
@@ -211,77 +319,89 @@ impl Queue {
         peer: &str,
         paths: Option<Vec<PathBuf>>,
     ) -> Result<()> {
-        let count = {
-            let mut batch = self.lock();
-            ensure!(!batch.running, "busy");
-            if let Some(paths) = paths {
-                ensure!(!paths.is_empty() && paths.len() <= 500, "limit");
-                let all_images = paths.iter().all(|p| is_image_path(p));
-                let items: Vec<Item> = paths
-                    .into_iter()
-                    .map(|path| {
-                        let size = measure_item_size(&path);
-                        Item {
-                            path,
-                            size,
-                            status: "queued",
-                            problem: None,
-                        }
-                    })
-                    .collect();
-                let total_bytes: u64 = items.iter().map(|it| it.size).sum();
-                *batch = Batch {
-                    id: next_batch_id(),
-                    peer: peer.into(),
-                    kind: all_images.then(|| "image".to_owned()),
-                    total_bytes,
-                    done_bytes: 0,
-                    items,
-                    ..Default::default()
-                };
-            } else {
-                ensure!(peer == batch.peer && !batch.items.is_empty(), "invalid");
-                let mut total_bytes = 0u64;
-                let mut done_bytes = 0u64;
-                for item in &mut batch.items {
-                    if !matches!(item.status, "done" | "denied") {
-                        item.size = measure_item_size(&item.path);
-                        item.status = "queued";
-                        item.problem = None;
-                    } else {
-                        done_bytes = done_bytes.saturating_add(item.size);
+        let (_, count) = self.prepare(&app, peer, paths, false)?;
+        self.execute(app, peer, count).await;
+        Ok(())
+    }
+    pub(crate) fn prepare(
+        &self,
+        app: &Engine,
+        peer: &str,
+        paths: Option<Vec<PathBuf>>,
+        detached: bool,
+    ) -> Result<(String, usize)> {
+        let mut batch = self.lock();
+        ensure!(!batch.running, "busy");
+        if let Some(paths) = paths {
+            ensure!(!paths.is_empty() && paths.len() <= 500, "limit");
+            let all_images = paths.iter().all(|p| is_image_path(p));
+            let items: Vec<Item> = paths
+                .into_iter()
+                .map(|path| {
+                    let size = measure_item_size(&path);
+                    Item {
+                        path,
+                        size,
+                        status: "queued",
+                        problem: None,
                     }
-                    total_bytes = total_bytes.saturating_add(item.size);
+                })
+                .collect();
+            let total_bytes: u64 = items.iter().map(|it| it.size).sum();
+            *batch = Batch {
+                id: next_batch_id(),
+                peer: peer.into(),
+                kind: all_images.then(|| "image".to_owned()),
+                total_bytes,
+                done_bytes: 0,
+                items,
+                ..Default::default()
+            };
+        } else {
+            ensure!(peer == batch.peer && !batch.items.is_empty(), "invalid");
+            let mut total_bytes = 0u64;
+            let mut done_bytes = 0u64;
+            for item in &mut batch.items {
+                if !matches!(item.status, "done" | "denied") {
+                    item.size = measure_item_size(&item.path);
+                    item.status = "queued";
+                    item.problem = None;
+                } else {
+                    done_bytes = done_bytes.saturating_add(item.size);
                 }
-                batch.total_bytes = total_bytes;
-                batch.done_bytes = done_bytes;
+                total_bytes = total_bytes.saturating_add(item.size);
             }
-            if batch.items.len() > 1 {
-                let files = batch
-                    .items
-                    .iter()
-                    .map(|item| {
-                        let mut name = item
-                            .path
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned();
-                        if item.path.is_dir() {
-                            name.push_str(".zip");
-                        }
-                        BatchFile {
-                            name,
-                            size: item.size,
-                        }
-                    })
-                    .collect();
-                app.stage_batch(peer, &batch.id, files);
-            }
-            batch.stopped = false;
-            batch.running = true;
-            batch.items.len()
-        };
+            batch.total_bytes = total_bytes;
+            batch.done_bytes = done_bytes;
+        }
+        if batch.items.len() > 1 {
+            let files = batch
+                .items
+                .iter()
+                .map(|item| {
+                    let mut name = item
+                        .path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    if item.path.is_dir() {
+                        name.push_str(".zip");
+                    }
+                    BatchFile {
+                        name,
+                        size: item.size,
+                    }
+                })
+                .collect();
+            app.stage_batch(peer, &batch.id, files);
+        }
+        batch.stopped = false;
+        batch.running = true;
+        batch.detached = detached;
+        Ok((batch.id.clone(), batch.items.len()))
+    }
+    pub(crate) async fn execute(&self, app: Arc<Engine>, peer: &str, count: usize) -> Value {
         for i in 0..count {
             let (path, batch_meta) = {
                 let mut batch = self.lock();
@@ -293,7 +413,7 @@ impl Queue {
                 }
                 batch.items[i].status = "sending";
                 let path = batch.items[i].path.clone();
-                let meta = if count > 1 {
+                let meta = if count > 1 || batch.detached {
                     Some(BatchInfo {
                         id: batch.id.clone(),
                         index: (i + 1) as u32,
@@ -351,8 +471,14 @@ impl Queue {
                 }
             }
         }
-        self.lock().running = false;
-        Ok(())
+        let mut batch = self.lock();
+        batch.running = false;
+        if batch.detached {
+            let mut completed = self.completed.lock().unwrap_or_else(|e| e.into_inner());
+            completed.push_front(Self::report(&batch));
+            completed.truncate(80);
+        }
+        Self::snapshot(&batch)
     }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]

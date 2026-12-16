@@ -24,7 +24,11 @@ jobs:
           path: target/packages/*
           if-no-files-found: error
   core-and-desktop:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,8 +37,22 @@ jobs:
       - run: npm ci
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - run: npm run package
+      - if: runner.os == 'Windows'
+        run: npm run package
+      - if: runner.os == 'macOS'
+        run: |
+          npm exec -- tauri build --bundles app
+          ditto -c -k --keepParent target/release/bundle/macos/RuxHop.app target/release/RuxHop-macOS.zip
       - run: cargo test --workspace --locked
+        env:
+          RUXHOP_TEST_BUNDLED_CLI: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruxhop-desktop-${{ matrix.os }}
+          path: |
+            target/release/ruxhop.exe
+            target/release/RuxHop-macOS.zip
+          if-no-files-found: error
   center:
     runs-on: ubuntu-latest
     defaults:

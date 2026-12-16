@@ -4693,7 +4693,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "ruxhop"
-version = "0.3.2"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4716,12 +4716,13 @@ dependencies = [
  "tokio",
  "walkdir",
  "windows-sys 0.61.2",
+ "winreg",
  "zeroize",
 ]
 
 [[package]]
 name = "ruxhop-cli"
-version = "0.3.2"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4729,6 +4730,7 @@ dependencies = [
  "clap",
  "console",
  "dialoguer",
+ "directories",
  "libc",
  "rustix",
  "ruxhop-client",
@@ -4738,27 +4740,34 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
 [[package]]
 name = "ruxhop-client"
-version = "0.3.2"
+version = "0.4.2"
 dependencies = [
  "anyhow",
+ "hex",
+ "libc",
  "reqwest",
  "rustls",
  "ruxhop-core",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "walkdir",
+ "windows-sys 0.61.2",
+ "zeroize",
  "zip",
 ]
 
 [[package]]
 name = "ruxhop-core"
-version = "0.3.2"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4781,7 +4790,7 @@ dependencies = [
 
 [[package]]
 name = "ruxhop-web"
-version = "0.3.2"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -4798,7 +4807,7 @@ dependencies = [
 
 [[package]]
 name = "ruxhop-wire"
-version = "0.3.2"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

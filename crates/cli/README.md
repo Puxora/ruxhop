@@ -7,9 +7,9 @@
 运行 `uname -m` 查看架构。下载对应的 `ruxhop-cli-版本-linux-架构.tar.gz` 和同名的 `.sha256` 校验文件。以下以 x86_64 为例，在下载目录执行。
 
 ```sh
-sha256sum -c ruxhop-cli-0.3.2-linux-x86_64.tar.gz.sha256
-tar -xzf ruxhop-cli-0.3.2-linux-x86_64.tar.gz
-cd ruxhop-cli-0.3.2-linux-x86_64
+sha256sum -c ruxhop-cli-0.4.2-linux-x86_64.tar.gz.sha256
+tar -xzf ruxhop-cli-0.4.2-linux-x86_64.tar.gz
+cd ruxhop-cli-0.4.2-linux-x86_64
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ruxhop -v
@@ -122,6 +122,33 @@ ruxhop config set max-size 10GiB
 3. 新设备运行 `ruxhop group join --name Server`，粘贴完整邀请或键入同一局域网的六位配对码。
 4. 对照双方显示的核对数字，完全一致时才批准。配对码只用于发现设备。用 `ruxhop group revoke 设备ID` 移除成员。
 5. 需要长期在线收件的设备运行 `ruxhop start`，再按需设置自动接收名单。
+
+## 安装 Agent Skill
+
+```sh
+ruxhop skill                 # 全局安装，Codex 可直接使用
+ruxhop skill status          # 查看每个入口的状态和实际路径
+ruxhop skill codex           # 仅给 Codex 安装
+ruxhop skill claude          # 仅给 Claude Code 安装
+ruxhop skill status --json   # 供脚本读取
+```
+
+命令内置 Skill，不要求登录、联网或启动后台。请使用运行 Agent 的系统用户执行，安装后打开新的 Agent 会话。全局安装写入 `~/.agents/skills/ruxhop/SKILL.md`。单独安装时使用 `~/.codex/skills/ruxhop/` 或 `~/.claude/skills/ruxhop/`。如果全局已可用，Codex 不会重复安装。再次执行原命令可更新受管理的旧版，手动改动的文件会保留。
+
+## 后台发送与 Agent
+
+运行 `ruxhop start` 后，可把同一设备的多个文件一次提交给后台。下列命令中请用实际设备 ID 和回执中的完整任务 ID 替换示例值。
+
+```sh
+ruxhop send ./report.pdf ./photos --to a83f21e4 --detach --json
+ruxhop task task-b12345678 --json
+ruxhop cancel task-b12345678 --yes --json
+```
+
+- `--detach` 返回 `taskId` 和 `queued` 后可以退出 SSH。直到发送结束，请保留文件和后台进程。发送队列同一时间只处理一批，忙时返回 `busy`。升级旧服务后执行 `ruxhop restart`。
+- `ruxhop task` 查询成功只说明找到了任务。根据 `status` 区分 `queued`、`running`、`completed`、`partial`、`failed`、`cancelled`，用 `items` 核对每个文件。对普通收件任务，可在 `watch --json` 的 `jobs` 中读取字节进度和文件 ID。
+- `status --json` 和 `watch --json` 的 `tasks` 是正在发送的后台任务。`history --json` 的 `tasks` 是当前进程最近 80 批后台任务摘要，重启后清空。独立的 `history` 数组保留最近 80 条文件记录。
+- 发布包内有 `skills/ruxhop/SKILL.md`。将 `ruxhop` 文件夹复制到 Agent 的技能目录即可使用，例如 Codex 等工具共用的 `~/.agents/skills/` 或 Claude Code 的 `~/.claude/skills/`。Agent 和收件后台须使用同一系统用户和相同的数据目录。
 
 ## 自动化
 

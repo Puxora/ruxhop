@@ -45,6 +45,45 @@ impl Drop for Device {
 }
 
 #[test]
+fn skill_uses_only_home_and_preserves_existing_files() {
+    let cli = Device::new();
+    let home = cli.0.path();
+    let global = home.join(".agents/skills/ruxhop/SKILL.md");
+    assert_eq!(
+        cli.call(&["skill", "status"], 0)["global"]["kind"],
+        "missing"
+    );
+    assert!(!home.join(".agents").exists());
+    let first = cli.call(&["skill"], 0);
+    assert_eq!(first["path"], serde_json::json!(global));
+    assert_eq!(first["changed"], true);
+    assert_eq!(
+        fs::read(&global).unwrap(),
+        include_bytes!("../../../skills/ruxhop/SKILL.md")
+    );
+    assert_eq!(cli.call(&["skill", "global"], 0)["changed"], false);
+    assert_eq!(cli.call(&["skill", "codex"], 0)["kind"], "viaGlobal");
+    assert!(!home.join(".codex").exists());
+    assert_eq!(cli.call(&["skill", "claude"], 0)["changed"], true);
+    assert!(home.join(".claude/skills/ruxhop/SKILL.md").is_file());
+    fs::write(&global, b"local edits").unwrap();
+    assert_eq!(cli.call(&["skill"], 1)["error"], "skillConflict");
+    assert_eq!(fs::read(global).unwrap(), b"local edits");
+    assert_eq!(cli.call(&["skill", "../bad"], 2)["error"], "invalid");
+    assert!(!home.join("state").exists());
+    let other = Device::new();
+    assert_eq!(other.call(&["skill", "codex"], 0)["changed"], true);
+    assert!(
+        other
+            .0
+            .path()
+            .join(".codex/skills/ruxhop/SKILL.md")
+            .is_file()
+    );
+    assert!(!other.0.path().join(".agents").exists());
+}
+
+#[test]
 fn redirected_status_is_plain_and_has_a_local_row() {
     let cli = Device::new();
     let output = Command::new(env!("CARGO_BIN_EXE_ruxhop-cli"))
@@ -205,6 +244,34 @@ async fn pair_with_native_peer_and_enforce_auto_receive() {
     assert_eq!(
         fs::read(owner.inbox().join("saved.bin")).unwrap(),
         b"Linux test"
+    );
+    let queued = cli.call(
+        &["send", "RuxHop/saved.bin", "--to", "Owner", "--detach"],
+        0,
+    );
+    assert_eq!(queued["status"], "queued");
+    let id = queued["taskId"].as_str().unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let task = cli.call(&["task", id], 0);
+            if task["running"] == false {
+                break task;
+            }
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(result["status"], "completed", "{result}");
+    assert_eq!(result["sentBytes"], 10);
+    assert_eq!(cli.call(&["history"], 0)["tasks"][0]["taskId"], id);
+    assert_eq!(
+        fs::read(owner.inbox().join("saved (1).bin")).unwrap(),
+        b"Linux test"
+    );
+    assert_eq!(
+        cli.call(&["task", "task-missing"], 4)["error"],
+        "taskMissing"
     );
     for (policy, expected) in [("off", "receiveOff"), ("manual", "manualOnly")] {
         cli.call(&["c", "set", "auto-receive", policy], 0);

@@ -1,16 +1,15 @@
 use crate::{
-    commands::{devices, pick},
     host::{Call, Client},
     progress,
     settings::{Language, Paths},
+    targets::{devices, pick},
     terminal::{Screen, Tone::*},
     ui::{self, safe, text},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
-    fs,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 use tokio::time::sleep;
@@ -49,24 +48,10 @@ fn inputs(
     Ok(text(&recipient["id"]).into())
 }
 
-fn check_source(item: &str, state: &Path) -> Result<PathBuf> {
-    let path = Path::new(item);
-    let meta = fs::symlink_metadata(path).context("file")?;
-    ensure!(meta.is_dir() || meta.is_file(), "protected");
-    let source = path.canonicalize().context("file")?;
-    ensure!(
-        !source.starts_with(state) && !state.starts_with(&source),
-        "protected"
-    );
-    ensure!(source.to_str().is_some(), "filename");
-    Ok(source)
-}
-
 pub async fn send(
     client: &Client,
     paths: &Paths,
-    mut items: Vec<String>,
-    to: Option<String>,
+    (mut items, to, detach): (Vec<String>, Option<String>, bool),
     v: &Value,
     machine: bool,
     lang: Language,
@@ -74,10 +59,10 @@ pub async fn send(
     ensure!(v["me"].is_string(), "login");
     let peer = inputs(&mut items, to, v, machine, lang)?;
     ensure!(!items.is_empty() && items.len() <= 500, "limit");
-    let state = paths.root.canonicalize()?;
+    let state = paths.root.canonicalize().context("privateDir")?;
     let sources = items
         .iter()
-        .map(|s| check_source(s, &state))
+        .map(|s| ruxhop_client::control::check_source(Path::new(s), &state))
         .collect::<Result<Vec<_>>>()?;
     let device = devices(v)?
         .iter()
@@ -85,6 +70,38 @@ pub async fn send(
         .context("unknown")?;
     let label = safe(text(&device["name"]));
     let t = Screen::out();
+    if detach {
+        ensure!(v["canDetach"] == true, "detachUnavailable");
+        let file = (sources.len() == 1).then(|| {
+            sources[0]
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        });
+        let mut receipt = client
+            .call(Call::Submit {
+                peer: peer.clone(),
+                paths: sources,
+            })
+            .await?;
+        receipt["success"] = json!(true);
+        receipt["device"] = device["name"].clone();
+        receipt["id"] = json!(peer);
+        if let Some(name) = file {
+            receipt["file"] = json!(name);
+        }
+        if !machine {
+            println!(
+                "{}  {}  {}",
+                t.paint(Good, lang.t("已排队", "Queued")),
+                label,
+                t.paint(Id, text(&receipt["taskId"]))
+            );
+            println!("  ruxhop task {}", text(&receipt["taskId"]));
+        }
+        return Ok((receipt, 0));
+    }
     if !machine {
         eprintln!(
             "{}",

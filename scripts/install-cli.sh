@@ -32,4 +32,4 @@ case ":$PATH:" in
   *":$bindir:"*) ;;
   *) printf 'Add to PATH  export PATH="%s:$PATH"\n' "$bindir" ;;
 esac
-printf '%s\n' 'ruxhop login  ·  ruxhop start  ·  ruxhop status'
+printf '%s\n' 'ruxhop login  ·  ruxhop start  ·  ruxhop status  ·  ruxhop skill'

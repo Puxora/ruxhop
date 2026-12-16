@@ -10,13 +10,23 @@ pub fn code(err: &anyhow::Error) -> String {
         key @ ("home" | "socketPath" | "privateDir" | "identity" | "config" | "notLoggedIn"
         | "inbox" | "ambiguous" | "collision" | "noTarget" | "terminal" | "login"
         | "service" | "foreground" | "noService" | "allow" | "sendFailed" | "protected"
-        | "updateRate" | "finished" | "noTransfers" | "oldService") => key.to_owned(),
+        | "updateRate" | "finished" | "noTransfers" | "desktopOffline"
+        | "controlDisabled" | "forbidden" | "taskMissing" | "detachUnavailable"
+        | "skillConflict" | "skillInstall" | "oldService") => key.to_owned(),
         _ => ruxhop_core::Engine::public_error(err),
     }
 }
 
 pub fn problem(lang: Language, key: &str) -> &str {
     let (cn, en) = match key {
+        "skillConflict" => (
+            "已有不同的 Skill，已保留原文件。使用 ruxhop skill status 查看路径",
+            "Different skill already present. File preserved. Run ruxhop skill status to see its path",
+        ),
+        "skillInstall" => (
+            "无法安装 Skill，请检查用户目录的写入权限",
+            "Could not install the skill. Check write access to your home directory",
+        ),
         "home" => (
             "请检查 HOME 和 RUXHOP_HOME 绝对路径",
             "Check HOME and RUXHOP_HOME absolute paths",
@@ -41,10 +51,34 @@ pub fn problem(lang: Language, key: &str) -> &str {
             "无法访问接收目录，请检查路径和权限",
             "Check inbox path and permissions",
         ),
+        "desktopOffline" => (
+            "请先启动 RuxHop 桌面端，保持托盘运行",
+            "Start the RuxHop desktop app and keep it running",
+        ),
+        "controlDisabled" => (
+            "请在桌面端「设置 → AI 与命令行」开启命令行控制",
+            "Enable CLI control in Settings → AI & CLI",
+        ),
+        "forbidden" => (
+            "当前操作未获授权，请检查桌面端「AI 与命令行」",
+            "Action not allowed. Check desktop AI & CLI permissions",
+        ),
+        "taskMissing" => (
+            "找不到该任务，请检查任务 ID 或查看历史记录",
+            "Task not found. Check the ID or history",
+        ),
+        "detachUnavailable" => (
+            "需运行新版后台，请执行 ruxhop start 或 ruxhop restart",
+            "Start or restart the updated service first",
+        ),
         "invalid" => ("参数无效，使用 -h 查看帮助", "Invalid argument, see -h"),
         "updateRate" => (
             "GitHub 版本查询已达到请求上限，请稍后重试",
             "GitHub release check rate limit reached, please try again later",
+        ),
+        "allow" if !cfg!(target_os = "linux") => (
+            "请先在桌面端关闭全局自动收件，再修改设备名单",
+            "Turn off global auto-receive in the desktop app before editing the list",
         ),
         "allow" => (
             "当前未使用自动接收名单，请先运行 ruxhop config set auto-receive selected",
@@ -182,8 +216,10 @@ pub fn failure(lang: Language, json_mode: bool, err: &anyhow::Error) -> u8 {
     let exit = match key.as_str() {
         "invalid" | "ambiguous" | "collision" | "noTarget" | "terminal" | "name" | "address"
         | "config" => 2,
-        "credentials" | "removed" | "login" | "notLoggedIn" | "bound" | "owner" => 3,
-        "unknown" | "finished" | "noTransfers" | "offline" | "centerOffline" | "expired" => 4,
+        "controlDisabled" | "forbidden" | "credentials" | "removed" | "login" | "notLoggedIn"
+        | "bound" | "owner" => 3,
+        "desktopOffline" | "taskMissing" | "detachUnavailable" | "unknown" | "finished"
+        | "noTransfers" | "offline" | "centerOffline" | "expired" => 4,
         "denied" | "sendFailed" => 5,
         "busy" => 6,
         "cancelled" => 130,
@@ -235,6 +271,7 @@ pub fn choose(title: &str, items: &[String], current: usize) -> Result<Option<us
         .interact_opt()?)
 }
 
+#[cfg(target_os = "linux")]
 pub fn input(prompt: &str, default: Option<&str>) -> Result<String> {
     ensure!(interactive(), "terminal");
     let theme = ColorfulTheme::default();
@@ -312,6 +349,7 @@ pub fn route(lang: Language, link: &Value) -> &'static str {
 
 pub fn role(lang: Language, s: &Value) -> &'static str {
     match text(&s["role"]) {
+        "desktop" => lang.t("桌面端已连接", "Desktop connected"),
         "background" => lang.t("后台运行中", "Running in background"),
         "foreground" => lang.t("前台接收中", "Receiving in foreground"),
         _ => lang.t("后台未运行", "Service stopped"),

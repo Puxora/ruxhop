@@ -73,6 +73,10 @@ fn pick_asset_url(assets: &[Value]) -> Option<String> {
     for ext in preferred {
         for asset in assets {
             let name = asset["name"].as_str().unwrap_or_default();
+            let lower = name.to_ascii_lowercase();
+            if lower.starts_with("ruxhop-cli") || lower.contains("skill") {
+                continue;
+            }
             let url = asset["browser_download_url"].as_str().unwrap_or_default();
             if name
                 .to_ascii_lowercase()
@@ -169,6 +173,15 @@ pub async fn check_latest() -> Result<Value> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn desktop_updates_skip_cli_and_skill_packages() {
+        let list = serde_json::json!([
+            {"name":"ruxhop-cli-0.4.0-windows-x86_64.exe","browser_download_url":"https://github.com/user/project/releases/download/v0.4.0/ruxhop.exe"},
+            {"name":"ruxhop-skill.zip","browser_download_url":"https://github.com/user/project/releases/download/v0.4.0/ruxhop-skill.zip"},
+            {"name":"ruxhop-cli-0.4.0-linux-aarch64.tar.gz","browser_download_url":"https://github.com/user/project/releases/download/v0.4.0/ruxhop.tar.gz"}
+        ]);
+        assert!(super::pick_asset_url(list.as_array().unwrap()).is_none());
+    }
     #[test]
     fn distinguish_rate_limits_from_missing_releases() {
         assert!(release_exists(200, Some("0")).unwrap());

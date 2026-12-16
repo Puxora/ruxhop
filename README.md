@@ -4,7 +4,28 @@
 
 **Files in a hop.**
 
-0.3.2 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
+0.4.2 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
+
+## Windows、macOS 与 Agent
+
+安装桌面版后启动一次，RuxHop 会在后台配置当前用户的 `ruxhop` 命令。打开新终端或重启 Agent 宿主，运行 `ruxhop --version` 即可检查。需要操作设备时，在 **设置 → AI 与命令行** 开启 **允许本机命令行控制**。桌面端可最小化到托盘，退出应用会中断传输。
+
+Windows 的命令位于 `%LOCALAPPDATA%\RuxHop\bin\ruxhop.exe`，macOS 位于 `~/.local/bin/ruxhop`。桌面版启动时会检查内嵌 CLI 和用户 PATH，升级未被修改的旧副本。遇到同名文件、本地改动或更高版本时会保留原文件。若设置页出现提示，可悬停查看路径，处理冲突、文件占用或目录权限后点**重试**。
+
+```sh
+ruxhop status --json
+ruxhop send "report.zip" --to pulab --detach --json
+ruxhop watch --json
+ruxhop history --json
+```
+
+将回执中的 `taskId` 传给 `ruxhop task 任务ID --json` 查询，或用 `ruxhop cancel 任务ID --yes --json` 取消整批。排队成功时状态为 `queued`，全部送达时为 `completed`。当前只允许一个发送批次，多个文件可一起提交。交互终端仍可用 `ruxhop h`、`ruxhop w` 和 `ruxhop x`。
+
+在 **安装 Agent Skill** 中选择 **全局**，会把 [RuxHop Skill](skills/ruxhop/SKILL.md) 安装到当前用户的 `~/.agents/skills/ruxhop/SKILL.md`。Codex 和读取该目录的其他 Agent 可共用这一份。旧版通过 Codex 入口安装的文件会自动识别，无需迁移。只给 Codex 安装时使用 `~/.codex/skills/ruxhop/`，Claude Code 使用 `~/.claude/skills/ruxhop/`。鼠标悬停可查看实际路径，也可以选择「导出通用 Skill」自行指定目录。
+
+新会话中可以说“用 RuxHop 把下载目录里的 report.zip 发给 pulab，确认是否收到了”。Linux 在安装 CLI 后执行 `ruxhop skill` 即可全局安装，使用 `ruxhop skill status` 查看路径和状态。需要单独安装时可用 `ruxhop skill codex` 或 `ruxhop skill claude`。
+
+桌面命令通过仅限同一系统用户的本机通道复用设备身份和发送队列，Windows 使用命名管道，macOS 使用 Unix 套接字。无需 MCP 或额外的网络监听端口。命令行控制默认关闭。开启后，同一用户的本地进程默认能查询状态和历史、发送可读取的文件、取消传输。修改自动收件名单需要单独授权，且仅在关闭全局自动收件时可用。已有传输在关闭控制开关后仍会继续。如需终止，请在桌面端取消。账号、登录、服务启停和全局偏好由桌面端管理。
 
 ## Linux CLI
 
@@ -55,9 +76,9 @@ Windows、macOS、iPhone 原生应用和网页可以登录同一个私有设备�
 
 | 入口 | 当前支持 | 使用条件 |
 | --- | --- | --- |
-| Windows 桌面 | 持久设备组、拖放、多文件、文件夹、收发历史和托盘 | Windows x64，安装 WebView2 运行时 |
+| Windows 桌面 | 持久设备组、拖放、多文件、文件夹、收发历史、托盘、CLI 和 Skill | Windows x64，安装 WebView2 运行时 |
 | Linux CLI | 设备中心、本地组、文件和文件夹、前台收件、后台服务、JSON 输出 | Linux x86_64 或 ARM64 |
-| macOS 桌面 | 复用 Tauri 工程，密钥存入钥匙串 | 在 Mac 上编译，未完成实机验证 |
+| macOS 桌面 | 复用 Tauri 工程，密钥存入钥匙串，支持 CLI 和 Skill | 在 Mac 上编译，未完成实机验证 |
 | iPhone | 账号登录、扫码授权、本地配对、剪贴板和前台收发，支持照片与文件分享扩展 | iOS 16 及以上，需用 Mac 构建签名。详见 [iPhone 使用说明](ios/README.md) |
 | 网页 / PWA | 登录设备中心、扫码授权、临时邀请、多文件收发 | 浏览器需联网，电脑开启互联网互传。暂不支持在 iPhone 系统分享列表中接收内容 |
 
@@ -91,7 +112,7 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
-Windows 文件位于 `target/release/ruxhop.exe`。只打开 Vite 地址会进入网页访客界面，开发桌面端请使用 `npm run desktop`。
+Windows 执行 `npm run package` 生成 `target/release/ruxhop.exe`，macOS 执行 `npm exec -- tauri build --bundles app` 生成 `target/release/bundle/macos/RuxHop.app`。构建时会编译同平台的 CLI 并嵌入桌面程序，只需分发桌面程序。开发时可先执行 `node scripts/desktop-cli.mjs`，再运行 `npm run desktop`。只打开 Vite 地址会进入网页访客界面。
 
 ### 应用图标
 
@@ -118,7 +139,7 @@ npm run preview
 | `crates/wire` | 帧格式、邀请、公钥签名、文件名约束 |
 | `crates/core` | 连接、身份验证、名单同步、续传、移动端 C 桥接 |
 | `crates/client` | 桌面端与命令行共用的发送队列、文件夹打包和更新检查 |
-| `crates/cli` | Linux 命令行、身份与配置、收件策略、用户服务和本地控制 |
+| `crates/cli` | 跨平台命令行、Linux 身份与配置、收件策略、用户服务和本地控制 |
 | `crates/web` | 浏览器账号或临时身份和 WebAssembly 传输 |
 | `center` | FastAPI、SQLAlchemy、SQLite 或 PostgreSQL、容器部署 |
 | `src-tauri` | 桌面密钥保护、原生文件选择、拖放、托盘 |

@@ -27,9 +27,10 @@ trap 'rm -rf -- "$dir"' EXIT
 mkdir -p "$dir/$name" "$root/packages"
 install -m755 "$root/$target/release/ruxhop-cli" "$dir/$name/ruxhop"
 install -m755 scripts/install-cli.sh "$dir/$name/install.sh"
+install -Dm644 skills/ruxhop/SKILL.md "$dir/$name/skills/ruxhop/SKILL.md"
 install -m644 crates/cli/README.md "$dir/$name/README.md"
 printf '%s\n' "$arch" > "$dir/$name/ARCH"
-(cd "$dir/$name" && sha256sum ruxhop ARCH README.md > SHA256SUMS)
+(cd "$dir/$name" && sha256sum ruxhop ARCH README.md skills/ruxhop/SKILL.md > SHA256SUMS)
 tar -C "$dir" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$root/packages/$name.tar.gz" "$name"
 (cd "$root/packages" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 echo "$root/packages/$name.tar.gz"

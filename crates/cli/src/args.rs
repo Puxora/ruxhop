@@ -1,4 +1,7 @@
-use clap::{Args, Parser, Subcommand};
+#[cfg(target_os = "linux")]
+use clap::Args;
+use clap::{Parser, Subcommand};
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -8,7 +11,7 @@ use std::path::PathBuf;
     version,
     disable_version_flag = true,
     about = "RuxHop · 私人设备互传 / Private device transfer",
-    after_help = "ruxhop  ·  ruxhop login  ·  ruxhop send PC ./report.pdf  ·  ruxhop send ./report.pdf --to PC"
+    after_help = "ruxhop status  ·  ruxhop watch  ·  ruxhop send PC ./report.pdf  ·  ruxhop send ./report.pdf --to PC"
 )]
 pub struct Options {
     #[arg(short='v', long="version", action=clap::ArgAction::Version,help="版本 / Version")]
@@ -30,8 +33,10 @@ pub enum Action {
         )]
         all: bool,
     },
+    #[cfg(target_os = "linux")]
     #[command(about = "登录设备中心 / Sign in to a device center")]
     Login(Login),
+    #[cfg(target_os = "linux")]
     #[command(about = "注销此设备 / Sign out and unregister this device")]
     Logout,
     #[command(
@@ -44,32 +49,49 @@ pub enum Action {
         items: Vec<String>,
         #[arg(long, value_name = "DEVICE")]
         to: Option<String>,
+        #[arg(long, help = "提交给后台，返回任务 ID / Queue and return a task ID")]
+        detach: bool,
     },
+    #[cfg(target_os = "linux")]
     #[command(visible_alias = "r", about = "前台接收 / Receive in the foreground")]
     Receive {
         #[arg(long)]
         dir: Option<PathBuf>,
     },
+    #[cfg(target_os = "linux")]
     #[command(about = "启动后台接收 / Start receiver")]
     Start,
+    #[cfg(target_os = "linux")]
     #[command(about = "停止后台接收 / Stop receiver")]
     Stop,
+    #[cfg(target_os = "linux")]
     #[command(about = "重启后台接收 / Restart receiver")]
     Restart,
     #[command(
         visible_alias = "c",
         about = "偏好与自动接收 / Preferences and trusted senders",
-        after_help = "name | receive-dir | internet | auto-receive (manual/selected/all/off) | language | min-free | max-size | autostart"
+        after_help = "ruxhop config list  ·  ruxhop config allow ID  ·  ruxhop config deny ID"
     )]
     Config {
         #[command(subcommand)]
         action: Option<ConfigAction>,
+    },
+    #[cfg(target_os = "linux")]
+    #[command(
+        about = "安装或检查 Agent Skill / Install or inspect the agent skill",
+        after_help = "ruxhop skill  ·  ruxhop skill codex  ·  ruxhop skill claude  ·  ruxhop skill status --json"
+    )]
+    Skill {
+        #[arg(default_value="global", value_parser=["global","codex","claude","status"],help="默认全局安装 / Install globally by default")]
+        target: String,
     },
     #[command(
         visible_alias = "h",
         about = "实时传输和最近记录 / Live transfers and history"
     )]
     History,
+    #[command(about = "查询后台任务 / Inspect a queued transfer")]
+    Task { id: String },
     #[command(visible_alias = "w", about = "只看实时传输 / Watch live transfers")]
     Watch,
     #[command(visible_alias = "x", about = "取消当前传输 / Cancel a transfer")]
@@ -85,6 +107,7 @@ pub enum Action {
         )]
         yes: bool,
     },
+    #[cfg(target_os = "linux")]
     #[command(about = "本地设备组 / Local group without a center")]
     Group {
         #[command(subcommand)]
@@ -92,6 +115,7 @@ pub enum Action {
     },
     #[command(about = "检查更新 / Check for updates")]
     Update,
+    #[cfg(target_os = "linux")]
     #[command(hide = true)]
     Daemon {
         #[arg(long)]
@@ -99,6 +123,7 @@ pub enum Action {
     },
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Args)]
 pub struct Login {
     #[arg(long, visible_alias = "url")]
@@ -125,6 +150,7 @@ pub struct Login {
 pub enum ConfigAction {
     #[command(about = "查看当前配置 / Show settings")]
     List,
+    #[cfg(target_os = "linux")]
     #[command(about = "修改配置 / Change a setting")]
     Set { key: String, value: String },
     #[command(about = "允许指定设备自动发送 / Allow automatic receipt")]
@@ -133,6 +159,7 @@ pub enum ConfigAction {
     Deny { device: String },
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Subcommand)]
 pub enum Group {
     #[command(about = "创建设备组 / Create group")]

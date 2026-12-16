@@ -196,6 +196,7 @@ impl Progress {
             .sample(Instant::now(), job["done"].as_u64().unwrap_or_default());
         self.frame.draw(t, &rows(t, lang, job, name, link, speed));
     }
+    #[cfg(target_os = "linux")]
     pub fn clear(&mut self) {
         self.frame.clear();
     }

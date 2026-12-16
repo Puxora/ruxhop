@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(any(windows, target_os = "macos"))]
+mod automation;
 mod clipboard;
 mod identity;
 mod shortcut;
@@ -42,7 +44,9 @@ struct Host {
     dir: PathBuf,
     hostname: Option<String>,
     dropped: Mutex<PendingDrop>,
-    queue: send::Queue,
+    queue: Arc<send::Queue>,
+    #[cfg(any(windows, target_os = "macos"))]
+    automation: Arc<automation::Automation>,
     quit: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
     settings: MenuItem<tauri::Wry>,
@@ -273,8 +277,15 @@ impl Host {
     async fn perform(&self, app_handle: &tauri::AppHandle, a: Value) -> Result<Value> {
         let op = a["op"].as_str().context("invalid")?;
         let peer = a["id"].as_str().unwrap_or_default();
+        #[cfg(any(windows, target_os = "macos"))]
+        if op == "automation" {
+            return automation::handle(self.automation.clone(), a).await;
+        }
         if op == "network" {
-            let mut engine = self.engine.write().await;
+            let mut engine = self
+                .engine
+                .try_write()
+                .map_err(|_| anyhow::anyhow!("busy"))?;
             let online = a["value"] == true;
             if engine.internet() != online {
                 ensure!(!self.queue.running() && !engine.busy(), "busy");
@@ -306,15 +317,26 @@ impl Host {
         let app = self.engine.read().await.clone();
         match op {
             "center" => {
-                let engine = self.engine.read().await;
                 let request = &a["request"];
                 if matches!(request["op"].as_str(), Some("login" | "redeem" | "leave"))
-                    || (request["op"] == "remove" && request["target"] == engine.id())
+                    || (request["op"] == "remove" && request["target"] == app.id())
                 {
+                    let engine = self
+                        .engine
+                        .try_write()
+                        .map_err(|_| anyhow::anyhow!("busy"))?;
                     ensure!(!self.queue.running() && !engine.busy(), "busy");
                     self.queue.clear()?;
+                    let result = engine.directory_action(request.clone()).await?;
+                    self.queue.forget_tasks();
+                    return Ok(result);
                 }
-                return engine.directory_action(request.clone()).await;
+                return self
+                    .engine
+                    .read()
+                    .await
+                    .directory_action(request.clone())
+                    .await;
             }
             "batchStop" => self.queue.stop(&app)?,
             "batchRetry" => self.queue.run(app.clone(), peer, None).await?,
@@ -613,6 +635,14 @@ fn main() {
             });
             let shortcut_mgr = shortcut::ShortcutManager::new(dir.clone());
             shortcut_mgr.register_initial(app.handle());
+            let queue = Arc::new(send::Queue::default());
+            #[cfg(any(windows, target_os = "macos"))]
+            let automation =
+                automation::Automation::start(ruxhop_client::desktop::DesktopHost::new(
+                    engine_slot.clone(),
+                    queue.clone(),
+                    dir.clone(),
+                ));
             app.manage(Host {
                 engine: engine_slot,
                 clipboard: clipboard_bridge,
@@ -622,7 +652,9 @@ fn main() {
                     paths: cli_send_paths,
                     updated_at: has_cli_send.then(Instant::now),
                 }),
-                queue: Default::default(),
+                queue,
+                #[cfg(any(windows, target_os = "macos"))]
+                automation,
                 quit,
                 show,
                 settings,

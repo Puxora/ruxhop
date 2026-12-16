@@ -1,46 +1,16 @@
 use crate::settings::{Paths, Role, Settings};
 use anyhow::{Context, Result, bail, ensure};
+pub use ruxhop_client::control::Call;
+use ruxhop_client::control::{self, read_packet, write_packet};
 use ruxhop_client::send::Queue;
 use ruxhop_core::Engine;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{fs::File, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
     sync::{Notify, RwLock},
-    time::{sleep, timeout},
+    time::timeout,
 };
-
-#[derive(Serialize, Deserialize)]
-pub enum Call {
-    View,
-    Monitor,
-    Cancel {
-        id: String,
-        whole: bool,
-    },
-    Login {
-        name: String,
-        credentials: Value,
-        internet: Option<bool>,
-    },
-    Logout,
-    Set(String, String),
-    Allow(String, bool),
-    Senders(Vec<String>),
-    Create(String),
-    Invite,
-    CancelInvite,
-    Join(String, String),
-    Revoke(String),
-    Answer(String, bool),
-    Send {
-        peer: String,
-        paths: Vec<PathBuf>,
-    },
-    Stop,
-}
 
 struct Runtime {
     engine: Arc<Engine>,
@@ -52,7 +22,7 @@ pub struct Host {
     paths: Paths,
     role: Role,
     runtime: RwLock<Runtime>,
-    sending: tokio::sync::Mutex<()>,
+    queue: Arc<Queue>,
     pub shutdown: Notify,
 }
 
@@ -69,7 +39,7 @@ impl Host {
             paths,
             role,
             runtime: RwLock::new(Runtime { engine, config }),
-            sending: tokio::sync::Mutex::new(()),
+            queue: Arc::default(),
             shutdown: Notify::new(),
         }))
     }
@@ -95,6 +65,10 @@ impl Host {
         }
         v["role"] = json!(self.role);
         v["monitor"] = json!(true);
+        v["tasks"] = self.queue.tasks(true);
+        v["taskHistory"] = self.queue.tasks(false);
+        v["canDetach"] = json!(self.role == Role::Background);
+        v["hostVersion"] = json!(env!("CARGO_PKG_VERSION"));
         v["inboxAvailable"] = json!(
             current.engine.inbox().is_dir()
                 && rustix::fs::access(
@@ -156,24 +130,26 @@ impl Host {
                 return Ok(view);
             }
             Call::Cancel { id, whole } => {
-                self.runtime
-                    .read()
-                    .await
-                    .engine
-                    .cancel_transfer(&id, whole)?;
+                self.queue
+                    .cancel(&self.runtime.read().await.engine, &id, whole)?;
                 return Ok(json!({"id":id, "whole":whole}));
             }
             Call::Answer(ref id, yes) => {
                 self.answer(id, yes).await?;
                 return Ok(json!({}));
             }
+            Call::Task(id) => return self.queue.task(&self.runtime.read().await.engine, &id),
+            Call::Recipients { .. } => bail!("invalid"),
             Call::Send { peer, paths } => {
-                let _sending = self
-                    .sending
-                    .try_lock()
-                    .map_err(|_| anyhow::anyhow!("busy"))?;
                 let rt = self.runtime.read().await;
-                return transfer(&rt.engine, &peer, paths, stream).await;
+                let paths = control::validate(&rt.engine, &peer, paths, &self.paths.root)?;
+                return control::transfer(&self.queue, &rt.engine, &peer, paths, stream).await;
+            }
+            Call::Submit { peer, paths } => {
+                ensure!(self.role == Role::Background, "detachUnavailable");
+                let rt = self.runtime.read().await;
+                let paths = control::validate(&rt.engine, &peer, paths, &self.paths.root)?;
+                return self.queue.submit(rt.engine.clone(), peer, paths);
             }
             _ => {}
         }
@@ -181,6 +157,7 @@ impl Host {
             .runtime
             .try_write()
             .map_err(|_| anyhow::anyhow!("busy"))?;
+        ensure!(!self.queue.running(), "busy");
         let app = rt.engine.clone();
         let mut cfg = rt.config.clone();
         match call {
@@ -198,6 +175,7 @@ impl Host {
                 cfg.validate(&self.paths)?;
                 credentials["name"] = json!(name);
                 app.directory_action(credentials).await?;
+                self.queue.forget_tasks();
                 if let Some(internet) = internet {
                     cfg.internet = internet;
                 }
@@ -213,6 +191,7 @@ impl Host {
                     json!({"op":"remove","target":app.id()})
                 };
                 app.directory_action(request).await?;
+                self.queue.forget_tasks();
             }
             Call::Set(key, value) => {
                 cfg.set(&key, &value)?;
@@ -307,67 +286,6 @@ impl Host {
     }
 }
 
-// The submitting terminal owns cancellation. Loss of its local socket releases
-// the current upload, without cancelling another terminal's batch.
-async fn transfer(
-    app: &Arc<Engine>,
-    peer: &str,
-    paths: Vec<PathBuf>,
-    stream: &mut UnixStream,
-) -> Result<Value> {
-    ensure!(paths.iter().all(|p| p.is_absolute()), "file");
-    let queue = Queue::default();
-    let run = queue.run(app.clone(), peer, Some(paths));
-    tokio::pin!(run);
-    let mut byte = [0u8; 1];
-    loop {
-        tokio::select! {
-            result = &mut run => {
-                result?;
-                return Ok(queue.attach(json!({}))["batch"].take());
-            }
-            _ = stream.read(&mut byte) => break,
-            _ = sleep(Duration::from_millis(200)) => {
-                let view = app.view();
-                let job = view["jobs"].as_array().and_then(|jobs| {
-                    jobs.iter().find(|j| j["incoming"] == false && j["peer"] == peer)
-                });
-                let link = view["devices"].as_array()
-                    .and_then(|ds| ds.iter().find(|d| d["id"] == peer))
-                    .map(|d| &d["link"]);
-                let packet = json!({"progress":job, "link":link});
-                if write_packet(stream, &packet).await.is_err() {
-                    break;
-                }
-            }
-        }
-    }
-    queue.stop(app)?;
-    let _ = run.await;
-    bail!("cancelled")
-}
-
-const LIMIT: usize = 4 * 1024 * 1024;
-
-async fn read_packet<T: serde::de::DeserializeOwned>(s: &mut UnixStream) -> Result<T> {
-    let size = s.read_u32().await? as usize;
-    ensure!(size <= LIMIT, "limit");
-    let mut buf = zeroize::Zeroizing::new(vec![0; size]);
-    s.read_exact(&mut buf).await?;
-    Ok(serde_json::from_slice(&buf)?)
-}
-
-async fn write_packet(s: &mut UnixStream, value: &impl Serialize) -> Result<()> {
-    let body = zeroize::Zeroizing::new(serde_json::to_vec(value)?);
-    ensure!(body.len() <= LIMIT, "limit");
-    timeout(Duration::from_secs(8), async {
-        s.write_u32(body.len() as u32).await?;
-        s.write_all(&body).await
-    })
-    .await??;
-    Ok(())
-}
-
 pub enum Client {
     Local(Arc<Host>),
     Remote(PathBuf),
@@ -415,11 +333,7 @@ impl Client {
         self.request(call, |_, _| {}).await
     }
 
-    pub async fn request(
-        &self,
-        call: Call,
-        mut progress: impl FnMut(&Value, &Value),
-    ) -> Result<Value> {
+    pub async fn request(&self, call: Call, progress: impl FnMut(&Value, &Value)) -> Result<Value> {
         let mut s = match self {
             Self::Local(host) => {
                 let (a, b) = UnixStream::pair()?;
@@ -431,17 +345,6 @@ impl Client {
             }
             Self::Remote(path) => connect(path).await?.context("offline")?,
         };
-        write_packet(&mut s, &call).await?;
-        loop {
-            let mut packet =
-                timeout(Duration::from_secs(40), read_packet::<Value>(&mut s)).await??;
-            if let Some(err) = packet["error"].as_str() {
-                bail!("{}", err);
-            }
-            if packet.get("result").is_some() {
-                return Ok(packet["result"].take());
-            }
-            progress(&packet["progress"], &packet["link"]);
-        }
+        control::request(&mut s, call, progress).await
     }
 }

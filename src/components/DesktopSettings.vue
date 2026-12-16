@@ -17,6 +17,7 @@ import {
   Power,
   RefreshCw,
 } from 'lucide-vue-next'
+import AutomationSettings from './AutomationSettings.vue'
 import AccountPanel from '../AccountPanel.vue'
 import AppTooltip from './AppTooltip.vue'
 import ShortcutRecorder from './ShortcutRecorder.vue'
@@ -271,6 +272,8 @@ function onLocaleChange(value: string) {
         </AppTooltip>
       </div>
     </template>
+
+    <AutomationSettings v-if="desktop" />
 
     <template v-if="desktop && inbox">
       <div class="section-bar">
