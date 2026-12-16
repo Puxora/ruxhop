@@ -82,6 +82,21 @@ final class DeviceModel: ObservableObject {
         }
     }
 
+    func startLocalOnly() {
+        Task {
+            do {
+                if state?.internet == true {
+                    apply(try await client.start(share: false, network: false))
+                }
+                if state?.me == nil {
+                    apply(try await client.call("create", ["name": t("device"), "kind": "phone"]))
+                }
+            } catch {
+                show(error)
+            }
+        }
+    }
+
     func manualRefresh() async {
         if state?.center != nil {
             do { apply(try await client.account(["op": "list"])) }
@@ -233,9 +248,6 @@ final class DeviceModel: ObservableObject {
 struct DeviceHome: View {
     @StateObject private var model = DeviceModel()
     @Environment(\.scenePhase) private var phase
-    @State private var name = t("device")
-    @State private var invitation = ""
-    @State private var scanner = false
 
     private var state: DeviceState? { model.state }
     private var pending: Request? { state?.requests.first }
@@ -276,10 +288,8 @@ struct DeviceHome: View {
                         .navigationBarTitleDisplayMode(.inline)
                     }
                 } else if s.me == nil {
-                    NavigationStack {
-                        setup(s)
-                            .navigationTitle(t("home"))
-                            .navigationBarTitleDisplayMode(.inline)
+                    CenterLogin(model: model, isRootPage: true) {
+                        model.startLocalOnly()
                     }
                 } else {
                     mainTabs(s)
@@ -304,12 +314,6 @@ struct DeviceHome: View {
                 model.clipboardUnread = 0
             } else if tab == .devices {
                 Task { await model.silentRefresh() }
-            }
-        }
-        .sheet(isPresented: $scanner) {
-            ScannerScreen { value in
-                scanner = false
-                if let value { invitation = value } else { model.message = t("perm") }
             }
         }
         .sheet(item: Binding(get: { state?.invite }, set: { if $0 == nil { model.run("cancelInvite") } })) { item in
@@ -368,34 +372,6 @@ struct DeviceHome: View {
                     Label(t("tabSettings"), systemImage: "gearshape")
                 }
                 .tag(MainTab.settings)
-        }
-    }
-
-    private func setup(_ s: DeviceState) -> some View {
-        Form {
-            AccountEntry(model: model)
-            Section(t("sectionThisDevice")) {
-                TextField(t("name"), text: $name)
-            }
-            Section {
-                Toggle(t("online"), isOn: Binding(get: { s.internet }, set: model.changeNetwork))
-            } footer: {
-                Text(t("netnote"))
-            }
-            Section {
-                Button(t("start")) { model.run("create", ["name": name, "kind": "phone"]) }
-            }
-            Section(t("join")) {
-                Button { scanner = true } label: { Label(t("scan"), systemImage: "qrcode.viewfinder") }
-                TextField(t("paste"), text: $invitation)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button(t("join")) {
-                    model.run("join", ["name": name, "kind": "phone", "ticket": invitation])
-                    invitation = ""
-                }
-                .disabled(invitation.isEmpty)
-            }
         }
     }
 }

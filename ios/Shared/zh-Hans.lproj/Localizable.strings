@@ -199,3 +199,8 @@
 "oauthHttpsOnly" = "第三方登录需要 HTTPS 设备中心地址。";
 "renameDevice" = "修改本机名称";
 "communityRelay" = "允许社区中继";
+"orUseThirdParty" = "或使用第三方登录";
+"useCodeLogin" = "使用授权码登录";
+"usePasswordLogin" = "使用账号密码登录";
+"codeLoginTitle" = "使用授权码登录";
+"lanOnlyMode" = "仅使用局域网传输";

@@ -199,3 +199,8 @@
 "oauthHttpsOnly" = "Third-party sign-in requires an HTTPS device center URL.";
 "renameDevice" = "Rename this device";
 "communityRelay" = "Allow community relays";
+"orUseThirdParty" = "Or sign in with";
+"useCodeLogin" = "Use sign-in code";
+"usePasswordLogin" = "Use password";
+"codeLoginTitle" = "Sign in with code";
+"lanOnlyMode" = "Use LAN only";
