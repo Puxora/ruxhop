@@ -17,6 +17,7 @@ import {
   Files,
   Trash2,
   ChevronRight,
+  QrCode,
   UploadCloud,
 } from 'lucide-vue-next'
 import QRCode from 'qrcode'
@@ -1334,12 +1335,14 @@ watch(
         <div v-if="!devices.length" class="empty-state">
           <Artwork />
           <h2>{{ t('empty') }}</h2>
-          <button v-if="host" type="button" class="btn btn-primary" @click="add">
-            <Plus />{{ t('invite') }}
-          </button>
-          <button v-if="!v.center" type="button" class="btn btn-ghost" @click="openJoinModal">
-            {{ t('join') }}
-          </button>
+          <div class="empty-actions">
+            <button v-if="host" type="button" class="btn btn-primary" @click="add">
+              <Plus />{{ t('invite') }}
+            </button>
+            <button v-if="!v.center" type="button" class="btn btn-secondary" @click="openJoinModal">
+              <QrCode />{{ t('joinDevice') }}
+            </button>
+          </div>
         </div>
       </div>
 

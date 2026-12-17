@@ -204,3 +204,4 @@
 "usePasswordLogin" = "Use password";
 "codeLoginTitle" = "Sign in with code";
 "lanOnlyMode" = "Use LAN only";
+"joinDevice" = "Join device";

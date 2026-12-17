@@ -44,6 +44,7 @@
   "create": "创建我的设备组",
   "join": "加入已有设备组",
   "joinShort": "加入设备组",
+  "joinDevice": "加入设备",
   "invitation": "配对邀请",
   "ticket": "粘贴邀请或输入局域网配对码",
   "invite": "添加设备",

@@ -44,6 +44,7 @@
   "create": "Create a device group",
   "join": "Join an existing group",
   "joinShort": "Join group",
+  "joinDevice": "Join device",
   "invitation": "Invitation",
   "ticket": "Paste invite or enter LAN code",
   "invite": "Add device",

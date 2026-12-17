@@ -204,3 +204,4 @@
 "usePasswordLogin" = "使用账号密码登录";
 "codeLoginTitle" = "使用授权码登录";
 "lanOnlyMode" = "仅使用局域网传输";
+"joinDevice" = "加入设备";

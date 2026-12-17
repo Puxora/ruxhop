@@ -81,7 +81,7 @@ struct DevicesScreen: View {
                                     model.run("invite")
                                 }
                             } : nil,
-                            secondaryActionTitle: state.center == nil ? t("join") : nil,
+                            secondaryActionTitle: state.center == nil ? t("joinDevice") : nil,
                             secondaryActionIcon: "qrcode.viewfinder",
                             secondaryAction: state.center == nil ? { showingJoin = true } : nil
                         )

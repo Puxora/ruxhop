@@ -104,38 +104,45 @@ struct EmptyStateCard: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
-            if let actionTitle, let action {
-                Button(action: action) {
-                    HStack(spacing: 6) {
-                        if let actionIcon {
-                            Image(systemName: actionIcon)
-                                .font(.subheadline.weight(.semibold))
+            if actionTitle != nil || secondaryActionTitle != nil {
+                HStack(spacing: 10) {
+                    if let actionTitle, let action {
+                        Button(action: action) {
+                            HStack(spacing: 6) {
+                                if let actionIcon {
+                                    Image(systemName: actionIcon)
+                                        .font(.subheadline.weight(.semibold))
+                                }
+                                Text(actionTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
                         }
-                        Text(actionTitle)
-                            .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .clipShape(Capsule())
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 9)
+                    if let secondaryActionTitle, let secondaryAction {
+                        Button(action: secondaryAction) {
+                            HStack(spacing: 6) {
+                                if let secondaryActionIcon {
+                                    Image(systemName: secondaryActionIcon)
+                                        .font(.subheadline.weight(.medium))
+                                }
+                                Text(secondaryActionTitle)
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.primary)
+                        .clipShape(Capsule())
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .clipShape(Capsule())
                 .padding(.top, 4)
-            }
-            if let secondaryActionTitle, let secondaryAction {
-                Button(action: secondaryAction) {
-                    HStack(spacing: 6) {
-                        if let secondaryActionIcon {
-                            Image(systemName: secondaryActionIcon)
-                                .font(.footnote.weight(.medium))
-                        }
-                        Text(secondaryActionTitle)
-                            .font(.footnote.weight(.medium))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity)
