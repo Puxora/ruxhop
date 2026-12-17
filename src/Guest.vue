@@ -379,6 +379,17 @@ const miniTransfer = computed(() => {
 
 // Synchronize unified TitleBar subpage chrome
 watchEffect(() => {
+  if (signing.value && localDevice.value && !directory.value && !props.settingsOpen) {
+    setSubpage({
+      backLabel: t('back'),
+      hideSettings: true,
+      onBack: () => {
+        signing.value = false
+        grantText.value = ''
+      },
+    })
+    return
+  }
   if (!signing.value && !directory.value && !localDevice.value && !joinStep.value && !props.settingsOpen) {
     setSubpage({
       backLabel: t('back'),
@@ -956,9 +967,9 @@ onUnmounted(() => {
   </div>
 
   <CenterLogin
-    v-else-if="signing && !directory && !localDevice && !joinStep && !settingsOpen"
+    v-else-if="signing && !directory && !joinStep && !settingsOpen"
     hide-back
-    allow-guest
+    :allow-guest="!localDevice"
     :initial-name="name"
     :initial-code="grantText"
     :submit="signIn"
@@ -989,6 +1000,12 @@ onUnmounted(() => {
       :issue="grant"
       :rename="rename"
       :logout="logout"
+      @login="
+        () => {
+          closeSettings()
+          signing = true
+        }
+      "
       @authorize="panel = 'grant'"
       @request-logout="panel = 'logout'"
       @toggle-auto-all="toggleAutoReceive"
@@ -1445,44 +1462,3 @@ onUnmounted(() => {
     {{ message }}
   </button>
 </template>
-
-<style scoped>
-.stage-drop-shell {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.guest-entry-shell {
-  width: 100%;
-  max-width: 396px;
-  margin: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.guest-heading {
-  text-align: center;
-}
-
-.guest-login-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 520;
-  color: var(--muted);
-}
-
-.guest-login-link:hover {
-  background: var(--surface-hover);
-  color: var(--ink-secondary);
-}
-</style>

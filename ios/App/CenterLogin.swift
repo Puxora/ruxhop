@@ -762,7 +762,7 @@ struct AccountEntry: View {
                 NavigationLink {
                     CenterLogin(model: model)
                 } label: {
-                    Label(t("signIn"), systemImage: "person.crop.circle.badge.plus")
+                    Label(t("signIn"), systemImage: "cloud")
                 }
             }
         }

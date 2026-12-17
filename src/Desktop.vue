@@ -405,6 +405,7 @@ const macBackLabel = computed(() => {
 })
 
 const macHeaderTitle = computed(() => {
+  if (login.value) return ''
   if (props.settingsOpen) return t('settings')
   if (page.value === 'clipboard') return t('tabClipboard')
   if (page.value === 'history') return t('history')
@@ -412,7 +413,7 @@ const macHeaderTitle = computed(() => {
 })
 
 const macHeaderSubtitle = computed(() => {
-  if (props.settingsOpen) return ''
+  if (login.value || props.settingsOpen) return ''
   if (page.value === 'home' && devices.value.length) {
     const total = t('deviceCount', { n: devices.value.length })
     return onlineCount.value ? `${total} · ${t('onlineCount', { n: onlineCount.value })}` : total
@@ -1000,7 +1001,7 @@ watch(
         :subtitle="macHeaderSubtitle"
         :show-back="macShowBack"
         :back-label="macBackLabel"
-        :divider="!stagePeerId"
+        :divider="!stagePeerId && !login"
         @back="handleMacBack"
       >
         <template #actions>

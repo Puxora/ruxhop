@@ -311,11 +311,26 @@ struct TransfersScreen: View {
             directionBadge(incoming: job.incoming, danger: isDanger, muted: isAbnormal && !isDanger)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(job.name)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(isAbnormal ? .secondary : .primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text(job.name)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(isAbnormal ? .secondary : .primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if isAbnormal {
+                        Text(statusText(job.status))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(isDanger ? Color.red : Color.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                (isDanger ? Color.red.opacity(0.12) : Color(.tertiarySystemFill)),
+                                in: Capsule()
+                            )
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
 
                 HStack(spacing: 5) {
                     if let peer = peerLabel(for: job) {
@@ -346,19 +361,7 @@ struct TransfersScreen: View {
 
             Spacer(minLength: 8)
 
-            if isAbnormal {
-                Text(statusText(job.status))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(isDanger ? Color.red : Color.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        (isDanger ? Color.red.opacity(0.12) : Color(.tertiarySystemFill)),
-                        in: Capsule()
-                    )
-                    .lineLimit(1)
-                    .fixedSize()
-            } else if let fileURL {
+            if !isAbnormal, let fileURL {
                 Menu {
                     ShareLink(item: fileURL) {
                         Label(t("share"), systemImage: "square.and.arrow.up")
