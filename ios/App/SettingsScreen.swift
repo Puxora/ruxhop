@@ -4,6 +4,7 @@ struct SettingsScreen: View {
     @ObservedObject var model: DeviceModel
     @State private var confirmClear = false
     @State private var confirmSignOut = false
+    @State private var confirmLeaveGroup = false
     @State private var grant: Invite?
 
     private var appVersion: String {
@@ -91,6 +92,20 @@ struct SettingsScreen: View {
                                 Button(t("cancel"), role: .cancel) {}
                             }
                         }
+                    } else if s.me != nil && !s.devices.isEmpty {
+                        Section {
+                            Button(role: .destructive) {
+                                confirmLeaveGroup = true
+                            } label: {
+                                Label(t("leaveGroup"), systemImage: "rectangle.portrait.and.arrow.right")
+                            }
+                            .confirmationDialog(t("leaveGroupConfirm"), isPresented: $confirmLeaveGroup, titleVisibility: .visible) {
+                                Button(t("leaveGroup"), role: .destructive) {
+                                    model.leaveLocalGroup()
+                                }
+                                Button(t("cancel"), role: .cancel) {}
+                            }
+                        }
                     }
                 }
             }
@@ -174,16 +189,30 @@ struct DeviceDetails: View {
                     }
                 }
 
-                if let s = model.state, s.owner == s.id || s.center != nil {
-                    Section {
-                        Button(t("remove"), role: .destructive) { removing = true }
-                            .confirmationDialog(t("remove"), isPresented: $removing, titleVisibility: .visible) {
-                                Button(t("remove"), role: .destructive) {
-                                    if s.center != nil { model.center(["op": "remove", "target": device.id]) }
-                                    else { model.run("revoke", ["id": device.id]) }
-                                    dismiss()
+                if let s = model.state {
+                    if s.owner == s.id || s.center != nil {
+                        Section {
+                            Button(t("remove"), role: .destructive) { removing = true }
+                                .confirmationDialog(t("remove"), isPresented: $removing, titleVisibility: .visible) {
+                                    Button(t("remove"), role: .destructive) {
+                                        if s.center != nil { model.center(["op": "remove", "target": device.id]) }
+                                        else { model.run("revoke", ["id": device.id]) }
+                                        dismiss()
+                                    }
+                                    Button(t("cancel"), role: .cancel) {}
                                 }
-                            }
+                        }
+                    } else {
+                        Section {
+                            Button(t("leaveGroup"), role: .destructive) { removing = true }
+                                .confirmationDialog(t("leaveGroupConfirm"), isPresented: $removing, titleVisibility: .visible) {
+                                    Button(t("leaveGroup"), role: .destructive) {
+                                        model.leaveLocalGroup()
+                                        dismiss()
+                                    }
+                                    Button(t("cancel"), role: .cancel) {}
+                                }
+                        }
                     }
                 }
             }

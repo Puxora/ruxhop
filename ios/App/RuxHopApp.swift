@@ -102,6 +102,18 @@ final class DeviceModel: ObservableObject {
         }
     }
 
+    func leaveLocalGroup() {
+        Task {
+            do {
+                let next = try await client.call("leaveGroup")
+                choseLocalMode = false
+                apply(next)
+            } catch {
+                show(error)
+            }
+        }
+    }
+
     func manualRefresh() async {
         if state?.center != nil {
             do { apply(try await client.account(["op": "list"])) }

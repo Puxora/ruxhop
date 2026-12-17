@@ -488,3 +488,22 @@ async fn solo_local_group_can_join_existing_group() {
     a.close().await;
     b.close().await;
 }
+
+#[tokio::test]
+async fn member_can_leave_local_group() {
+    let root = TempDir::new().unwrap();
+    let a = app(&root.path().join("a"), new_secret()).await;
+    let b = app(&root.path().join("b"), new_secret()).await;
+    a.create("Host", "desktop").unwrap();
+    pair(&a, &b, "GuestPC").await;
+    assert_eq!(b.view()["owner"], a.id());
+    assert_eq!(b.view()["devices"].as_array().unwrap().len(), 1);
+    b.action(json!({"op": "leaveGroup"})).unwrap();
+    let view = b.view();
+    assert!(view["me"].is_null());
+    assert!(view["owner"].is_null());
+    assert!(view["devices"].as_array().unwrap().is_empty());
+    assert_eq!(view["revoked"], false);
+    a.close().await;
+    b.close().await;
+}

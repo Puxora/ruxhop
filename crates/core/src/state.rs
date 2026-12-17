@@ -307,6 +307,41 @@ impl Engine {
         self.wake.notify_one();
         Ok(())
     }
+    pub fn leave_group(&self) -> Result<()> {
+        let peers: Vec<String> = {
+            let mut s = self.lock();
+            ensure!(
+                s.jobs.is_empty() && s.pending.is_empty() && s.joining.is_none(),
+                "busy"
+            );
+            ensure!(s.disk.center.is_none(), "bound");
+            let g = s.disk.group.as_ref().context("no_group")?;
+            let me = self.id();
+            let mut ids: Vec<String> = g
+                .members
+                .iter()
+                .filter(|m| m.id != me)
+                .map(|m| m.id.clone())
+                .collect();
+            ids.extend(s.guests.keys().cloned());
+            s.disk.edit(&self.dir, |d| {
+                d.group = None;
+                d.auto.clear();
+                d.alias.clear();
+                d.revoked = false;
+                Ok(())
+            })?;
+            s.invite = None;
+            s.guests.clear();
+            s.active.clear();
+            ids
+        };
+        for peer in peers {
+            self.drop_conn(&peer);
+        }
+        self.wake.notify_one();
+        Ok(())
+    }
     pub fn apply_group(&self, g: Group) -> Result<()> {
         let mut s = self.lock();
         ensure!(s.disk.center.is_none(), "foreign");

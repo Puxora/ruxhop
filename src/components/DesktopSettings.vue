@@ -54,6 +54,7 @@ const props = defineProps<{
   busy?: boolean
   desktop?: boolean
   modalActions?: boolean
+  canLeaveGroup?: boolean
   issue?: () => Promise<Grant>
   rename?: (v: string) => Promise<void>
   logout?: () => Promise<void>
@@ -63,6 +64,7 @@ const emit = defineEmits<{
   login: []
   authorize: []
   requestLogout: []
+  requestLeaveGroup: []
   toggleNetwork: []
   toggleAutoAll: []
   toggleClipboardSync: []
@@ -488,6 +490,22 @@ async function performLogout() {
         </span>
         <span class="info">
           <span class="info-title danger-text">{{ t('signOut') }}</span>
+        </span>
+      </button>
+    </div>
+
+    <div v-else-if="canLeaveGroup" class="group-card logout-card">
+      <button
+        type="button"
+        class="group-row logout-row"
+        :disabled="busy"
+        @click="emit('requestLeaveGroup')"
+      >
+        <span class="settings-icon-tile is-danger" aria-hidden="true">
+          <LogOut />
+        </span>
+        <span class="info">
+          <span class="info-title danger-text">{{ t('leaveGroup') }}</span>
         </span>
       </button>
     </div>

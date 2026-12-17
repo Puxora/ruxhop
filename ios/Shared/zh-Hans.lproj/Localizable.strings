@@ -205,3 +205,5 @@
 "codeLoginTitle" = "使用授权码登录";
 "lanOnlyMode" = "仅使用局域网传输";
 "joinDevice" = "加入设备";
+"leaveGroup" = "退出设备组";
+"leaveGroupConfirm" = "退出当前本地设备组并解除配对？";

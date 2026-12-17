@@ -569,6 +569,15 @@ async function confirmLogout() {
   }
 }
 
+async function confirmLeaveGroup() {
+  if (!(await act('leaveGroup'))) return
+  choseLocalMode.value = false
+  stagePeerId.value = ''
+  page.value = 'home'
+  closeSettings()
+  close()
+}
+
 function problem(e: unknown) {
   notify(t(te('error.' + e) ? 'error.' + e : 'error.failed'))
 }
@@ -841,6 +850,7 @@ const modalTitle = computed(() => {
   if (panel.value === 'clear') return t('clear')
   if (panel.value === 'revoke') return t('remove')
   if (panel.value === 'logout') return t('signOut')
+  if (panel.value === 'leaveGroup') return t('leaveGroup')
   if (panel.value === 'edit') return t('manage')
   if (panel.value === 'update') return t('updateAvailableTitle')
   return ''
@@ -1090,6 +1100,7 @@ watch(
       :update-info="updateInfo"
       :inbox="v.inbox"
       :busy="sending"
+      :can-leave-group="!v.center && Boolean(v.me) && devices.length > 0"
       :issue="issue"
       :rename="rename"
       :logout="logout"
@@ -1113,6 +1124,7 @@ watch(
       @open-inbox="act('inbox')"
       @authorize="panel = 'grant'"
       @request-logout="panel = 'logout'"
+      @request-leave-group="panel = 'leaveGroup'"
     />
   </section>
 
@@ -1470,6 +1482,7 @@ watch(
     @submit-join="submitJoin"
     @commit="commit"
     @confirm-logout="confirmLogout"
+    @confirm-leave-group="confirmLeaveGroup"
     @open-update-download="openUpdateDownload"
     @notify="notify"
   />

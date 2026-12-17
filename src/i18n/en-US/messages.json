@@ -199,6 +199,8 @@
   "grantPaste": "Paste sign-in code",
   "signOut": "Sign out",
   "signOutConfirm": "Sign out and remove this device?",
+  "leaveGroup": "Leave group",
+  "leaveGroupConfirm": "Leave this local group and unpair?",
   "authorize": "Authorize a device",
   "copyGrant": "Copy sign-in code",
   "grantHint": "For your own device only. Single use within {n}s.",

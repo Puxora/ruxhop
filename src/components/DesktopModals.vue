@@ -42,6 +42,7 @@ const emit = defineEmits<{
   submitJoin: []
   commit: [action: string]
   confirmLogout: []
+  confirmLeaveGroup: []
   openUpdateDownload: []
   notify: [msg: string]
 }>()
@@ -138,14 +139,16 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
       </form>
     </template>
 
-    <template v-else-if="panel === 'clear' || panel === 'revoke' || panel === 'logout'">
+    <template v-else-if="panel === 'clear' || panel === 'revoke' || panel === 'logout' || panel === 'leaveGroup'">
       <p class="modal-copy break">
         {{
           panel === 'logout'
             ? t('signOutConfirm')
-            : panel === 'clear'
-              ? t('sureClear')
-              : t('sure', { name: selected?.name })
+            : panel === 'leaveGroup'
+              ? t('leaveGroupConfirm')
+              : panel === 'clear'
+                ? t('sureClear')
+                : t('sure', { name: selected?.name })
         }}
       </p>
     </template>
@@ -208,6 +211,7 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         panel === 'clear' ||
         panel === 'revoke' ||
         panel === 'logout' ||
+        panel === 'leaveGroup' ||
         (panel === 'update' && updateInfo) ||
         (selected && panel === 'edit')
       "
@@ -262,6 +266,15 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         </button>
       </div>
 
+      <div v-else-if="panel === 'leaveGroup'" class="btn-row">
+        <button type="button" class="btn btn-secondary" :disabled="sending" @click="emit('close')">
+          {{ t('cancel') }}
+        </button>
+        <button type="button" class="btn btn-danger" :disabled="sending" @click="emit('confirmLeaveGroup')">
+          {{ t('leaveGroup') }}
+        </button>
+      </div>
+
       <div v-else-if="panel === 'logout'" class="btn-row">
         <button type="button" class="btn btn-secondary" :disabled="sending" @click="emit('close')">
           {{ t('cancel') }}
@@ -297,6 +310,14 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
           @click="emit('update:panel', 'revoke')"
         >
           {{ t('remove') }}
+        </button>
+        <button
+          v-else-if="!view?.center"
+          type="button"
+          class="btn btn-danger-soft"
+          @click="emit('update:panel', 'leaveGroup')"
+        >
+          {{ t('leaveGroup') }}
         </button>
         <button
           v-if="selected.kind !== 'web' || (view?.center && !selected.guest)"
