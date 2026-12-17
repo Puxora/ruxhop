@@ -6,7 +6,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Globe2,
+  Globe,
   KeyRound,
   Laptop,
   Lock,
@@ -480,7 +480,7 @@ async function go() {
           :disabled="pending"
           @click="emit('guest')"
         >
-          <Globe2 :size="13.5" />
+          <Globe :size="13.5" />
           <span>{{ t('guestTitle') }}</span>
         </button>
       </div>

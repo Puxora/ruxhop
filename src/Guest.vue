@@ -2,7 +2,7 @@
 import { ref, shallowRef, onMounted, onUnmounted, computed, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  Globe2,
+  Globe,
   QrCode,
   LockKeyhole,
   X,
@@ -491,7 +491,7 @@ function closeSettings() {
 
 function peerIcon(kind: string) {
   if (kind === 'phone') return Smartphone
-  if (kind === 'web') return Globe2
+  if (kind === 'web') return Globe
   if (kind === 'laptop') return Laptop
   return Monitor
 }
@@ -1123,7 +1123,7 @@ onUnmounted(() => {
             @copied="showMessage(t('copied'))"
             @failed="showMessage(t('copyFailed'))"
           >
-            <Globe2 />
+            <Globe />
           </DeviceIdChip>
           <template v-if="directory && me">
             <div
@@ -1311,7 +1311,7 @@ onUnmounted(() => {
 
     <div class="bottom-dock">
       <footer class="status-foot">
-        <Globe2 />
+        <Globe />
         <span>{{ t(footerHintKey) }} · {{ t('buildVersion') }}</span>
       </footer>
     </div>
@@ -1331,7 +1331,7 @@ onUnmounted(() => {
     </section>
     <div class="bottom-dock">
       <footer class="status-foot">
-        <Globe2 />
+        <Globe />
         <span>{{ t(footerHintKey) }} · {{ t('buildVersion') }}</span>
       </footer>
     </div>
@@ -1405,7 +1405,7 @@ onUnmounted(() => {
             }
           "
         >
-          <Globe2 :size="14" />
+          <Globe :size="14" />
           <span>{{ t('signIn') }}</span>
         </button>
       </div>
@@ -1413,7 +1413,7 @@ onUnmounted(() => {
 
     <div class="bottom-dock">
       <footer class="status-foot">
-        <Globe2 />
+        <Globe />
         <span>{{ t(footerHintKey) }} · {{ t('buildVersion') }}</span>
       </footer>
     </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowLeft, ChevronRight, Globe2, Monitor } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, Globe, Monitor } from 'lucide-vue-next'
 import Artwork from '../Artwork.vue'
 import AppTooltip from './AppTooltip.vue'
 
@@ -96,7 +96,7 @@ function handleSubmit() {
               :aria-checked="internet"
               @click="emit('toggleNetwork')"
             >
-              <Globe2 class="setup-row-icon" />
+              <Globe class="setup-row-icon" />
               <span class="setup-row-label">{{ t('network') }}</span>
               <span class="toggle-track" :class="{ 'is-on': internet }" />
             </button>
@@ -142,7 +142,7 @@ function handleSubmit() {
 
         <button type="button" class="setup-center-btn" @click="emit('login')">
           <span class="setup-center-icon">
-            <Globe2 />
+            <Globe />
           </span>
           <span class="setup-center-label">{{ t('signIn') }}</span>
           <ChevronRight class="setup-center-chevron" />

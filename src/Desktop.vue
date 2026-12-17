@@ -11,7 +11,7 @@ import {
   Clipboard,
   CloudOff,
   Ellipsis,
-  Globe2,
+  Globe,
   X,
   LockKeyhole,
   Files,
@@ -664,7 +664,7 @@ function openUpdateDownload() {
 
 function deviceIcon(kind: string) {
   if (kind === 'phone') return Smartphone
-  if (kind === 'web') return Globe2
+  if (kind === 'web') return Globe
   if (kind === 'laptop') return Laptop
   return Monitor
 }
@@ -1241,7 +1241,7 @@ watch(
       <div v-if="page === 'home'" class="content-wrap" :class="{ 'is-empty-home': !devices.length }">
         <button v-if="!v.center" type="button" class="center-entry-card" @click="login = true">
           <span class="center-entry-icon" aria-hidden="true">
-            <Globe2 />
+            <Globe />
           </span>
           <span class="info">
             <span class="info-title">{{ t('signIn') }}</span>

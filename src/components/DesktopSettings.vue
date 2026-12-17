@@ -7,7 +7,7 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
-  Globe2,
+  Globe,
   Info,
   Keyboard,
   Languages,
@@ -254,7 +254,7 @@ async function performLogout() {
           @click="$emit('toggleNetwork')"
         >
           <span class="settings-icon-tile" aria-hidden="true">
-            <Globe2 />
+            <Globe />
           </span>
           <div class="info">
             <span class="info-title">{{ t('network') }}</span>
