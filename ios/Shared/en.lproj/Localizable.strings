@@ -113,6 +113,7 @@
 "partial" = "Some path events are missing. Showing recorded traffic.";
 "traversalDirect" = "NAT traversal observed. Switched from relay to direct.";
 "grantCamera" = "Camera unavailable. Paste your sign-in code.";
+"cameraStarting" = "Opening camera…";
 "relayToDirect" = "Switched from relay to direct.";
 "directObserved" = "Direct connection. NAT traversal unconfirmed.";
 "selectPicture" = "Choose a photo";

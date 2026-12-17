@@ -1,6 +1,4 @@
 import SwiftUI
-import VisionKit
-import Vision
 import CoreImage.CIFilterBuiltins
 import AVFoundation
 
@@ -79,59 +77,305 @@ struct ScannerScreen: View {
     }
     let result: (String?) -> Void
     @Environment(\.dismiss) var dismiss
-    @State private var ready = false
+    @State private var cameraAllowed = false
+    @State private var starting = true
+    @State private var finished = false
+
     var body: some View {
         NavigationStack {
-            Group {
-                if ready { Scanner(prefixes: prefixes, result: result) }
-                else { ProgressView() }
-            }.navigationTitle(t(account ? "scanAccount" : "scan")).navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button(t("cancel")) { dismiss() } }
-        }.task {
-            let allowed = await AVCaptureDevice.requestAccess(for: .video)
-            if allowed && DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                ready = true
-            } else { result(nil) }
+            ZStack {
+                Color.black.ignoresSafeArea(edges: .bottom)
+                if cameraAllowed {
+                    Scanner(prefixes: prefixes, previewReady: { starting = false }, result: finish)
+                }
+                if starting {
+                    Color.black.ignoresSafeArea(edges: .bottom)
+                    ProgressView(t("cameraStarting"))
+                        .tint(.white)
+                        .foregroundStyle(.white)
+                }
+            }
+            .navigationTitle(t(account ? "scanAccount" : "scan"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Button(t("cancel")) {
+                    finished = true
+                    dismiss()
+                }
+            }
         }
+        .task { await prepareCamera() }
+    }
+
+    @MainActor
+    private func prepareCamera() async {
+        let allowed: Bool
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            allowed = true
+        case .notDetermined:
+            allowed = await AVCaptureDevice.requestAccess(for: .video)
+        default:
+            allowed = false
+        }
+        guard !Task.isCancelled, !finished else { return }
+        guard allowed else { finish(nil); return }
+        cameraAllowed = true
+    }
+
+    private func finish(_ value: String?) {
+        guard !finished else { return }
+        finished = true
+        result(value)
     }
 }
 
 private struct Scanner: UIViewControllerRepresentable {
-    var prefixes: [String]
-    var result: (String?) -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(prefixes, result) }
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let scanner = DataScannerViewController(
-            recognizedDataTypes: [.barcode(symbologies: [.qr])],
-            recognizesMultipleItems: false,
-            isHighlightingEnabled: true
+    let prefixes: [String]
+    let previewReady: () -> Void
+    let result: (String?) -> Void
+
+    func makeUIViewController(context: Context) -> ScannerController {
+        ScannerController(prefixes: prefixes, previewReady: previewReady, result: result)
+    }
+
+    func updateUIViewController(_ controller: ScannerController, context: Context) {}
+
+    static func dismantleUIViewController(_ controller: ScannerController, coordinator: ()) {
+        controller.cancel()
+    }
+}
+
+private final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    private let prefixes: [String]
+    private let previewReady: () -> Void
+    private let result: (String?) -> Void
+    private let camera = ScanCamera()
+    private lazy var previewLayer = AVCaptureVideoPreviewLayer(session: camera.session)
+    private var startup: Task<Void, Never>?
+    private var visible = false
+    private var finished = false
+
+    init(prefixes: [String], previewReady: @escaping () -> Void, result: @escaping (String?) -> Void) {
+        self.prefixes = prefixes
+        self.previewReady = previewReady
+        self.result = result
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        previewLayer.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(previewLayer)
+        camera.setMetadataDelegate(self)
+        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(focus(_:))))
+        view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(zoom(_:))))
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(cameraFailed(_:)),
+            name: AVCaptureSession.runtimeErrorNotification,
+            object: camera.session
         )
-        scanner.delegate = context.coordinator
-        DispatchQueue.main.async {
-            do { try scanner.startScanning() } catch { result(nil) }
-        }
-        return scanner
     }
-    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
-    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
-        scanner.stopScanning()
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        previewLayer.frame = view.bounds
+        orientPreview()
     }
-    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        let result: (String?) -> Void
-        let prefixes: [String]
-        init(_ prefixes: [String], _ result: @escaping (String?) -> Void) {
-            self.prefixes = prefixes
-            self.result = result
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        visible = true
+        startup?.cancel()
+        startup = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            await start()
         }
-        func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
-            for item in addedItems {
-                guard case .barcode(let barcode) = item,
-                      let text = barcode.payloadStringValue,
-                      prefixes.contains(where: { text.hasPrefix($0) }) else { continue }
-                scanner.stopScanning()
-                result(text)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        visible = false
+        stop()
+    }
+
+    private func start() async {
+        guard visible, !finished else { return }
+        let running = await camera.start()
+        guard visible, !finished, !Task.isCancelled else { return }
+        guard running else { finish(nil); return }
+        orientPreview()
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while !previewLayer.isPreviewing {
+            guard !Task.isCancelled else { return }
+            guard ContinuousClock.now < deadline else { finish(nil); return }
+            do {
+                try await Task.sleep(for: .milliseconds(40))
+            } catch {
                 return
             }
+        }
+        guard visible, !finished, !Task.isCancelled else { return }
+        previewReady()
+    }
+
+    private func orientPreview() {
+        guard let connection = previewLayer.connection,
+              let orientation = view.window?.windowScene?.interfaceOrientation else { return }
+        if #available(iOS 17.0, *) {
+            let angle: CGFloat
+            switch orientation {
+            case .portrait: angle = 90
+            case .portraitUpsideDown: angle = 270
+            case .landscapeLeft: angle = 180
+            case .landscapeRight: angle = 0
+            default: return
+            }
+            if connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+        } else if let orientation = AVCaptureVideoOrientation(rawValue: orientation.rawValue),
+                  connection.isVideoOrientationSupported {
+            connection.videoOrientation = orientation
+        }
+    }
+
+    private func stop() {
+        startup?.cancel()
+        startup = nil
+        camera.stop()
+    }
+
+    func cancel() {
+        finished = true
+        stop()
+    }
+
+    private func finish(_ value: String?) {
+        guard visible, !finished else { return }
+        cancel()
+        result(value)
+    }
+
+    nonisolated func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        let codes = metadataObjects.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }
+        Task { @MainActor [weak self] in
+            guard let self, let code = codes.first(where: { value in
+                self.prefixes.contains(where: { value.hasPrefix($0) })
+            }) else { return }
+            finish(code)
+        }
+    }
+
+    @objc private nonisolated func cameraFailed(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.finish(nil) }
+    }
+
+    @objc private func focus(_ gesture: UITapGestureRecognizer) {
+        let point = previewLayer.captureDevicePointConverted(fromLayerPoint: gesture.location(in: view))
+        camera.focus(at: point)
+    }
+
+    @objc private func zoom(_ gesture: UIPinchGestureRecognizer) {
+        guard gesture.state == .changed else { return }
+        camera.zoom(by: gesture.scale)
+        gesture.scale = 1
+    }
+}
+
+private final class ScanCamera: @unchecked Sendable {
+    let session = AVCaptureSession()
+    private let output = AVCaptureMetadataOutput()
+    // Configure and operate the session on this queue.
+    private let queue = DispatchQueue(label: "app.ruxhop.qr-camera", qos: .userInitiated)
+    private var device: AVCaptureDevice?
+
+    @MainActor
+    func setMetadataDelegate(_ delegate: AVCaptureMetadataOutputObjectsDelegate) {
+        output.setMetadataObjectsDelegate(delegate, queue: .main)
+    }
+
+    func start() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                guard device != nil || configure() else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                if !session.isRunning { session.startRunning() }
+                continuation.resume(returning: session.isRunning)
+            }
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            if session.isRunning { session.stopRunning() }
+        }
+    }
+
+    private func configure() -> Bool {
+        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+                ?? AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: camera) else { return false }
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        guard session.canAddInput(input) else { return false }
+        session.addInput(input)
+        guard session.canAddOutput(output) else {
+            session.removeInput(input)
+            return false
+        }
+        session.addOutput(output)
+        guard output.availableMetadataObjectTypes.contains(.qr) else {
+            session.removeOutput(output)
+            session.removeInput(input)
+            return false
+        }
+        output.metadataObjectTypes = [.qr]
+        device = camera
+        return true
+    }
+
+    func focus(at point: CGPoint) {
+        configureDevice { device in
+            if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
+                device.focusPointOfInterest = point
+                device.focusMode = .autoFocus
+            }
+            if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposurePointOfInterest = point
+                device.exposureMode = .continuousAutoExposure
+            }
+        }
+    }
+
+    func zoom(by scale: CGFloat) {
+        configureDevice { device in
+            device.videoZoomFactor = min(
+                max(device.videoZoomFactor * scale, device.minAvailableVideoZoomFactor),
+                device.maxAvailableVideoZoomFactor
+            )
+        }
+    }
+
+    private func configureDevice(_ change: @escaping @Sendable (AVCaptureDevice) -> Void) {
+        queue.async { [self] in
+            guard let device, (try? device.lockForConfiguration()) != nil else { return }
+            defer { device.unlockForConfiguration() }
+            change(device)
         }
     }
 }

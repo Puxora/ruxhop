@@ -113,6 +113,7 @@
 "partial" = "部分路径事件缺失，流量为已记录值。";
 "traversalDirect" = "已检测到打洞协商，中继已切换为直连。";
 "grantCamera" = "无法扫码，请粘贴登录授权码。";
+"cameraStarting" = "正在打开相机…";
 "relayToDirect" = "已从中继切换为直连。";
 "directObserved" = "已直连，打洞方式未确认。";
 "selectPicture" = "选择照片";

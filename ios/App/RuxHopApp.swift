@@ -18,6 +18,7 @@ struct RuxHopApp: App {
 final class DeviceModel: ObservableObject {
     let client = DeviceClient()
     @Published var state: DeviceState?
+    @Published private(set) var startupError: String?
     @Published var message: String?
     @Published var sending = false
     @Published var reconnecting = false
@@ -34,7 +35,12 @@ final class DeviceModel: ObservableObject {
     private var lastSilentRefreshAt: Date = .distantPast
 
     func show(_ error: Error) {
-        message = (error as? ClientFailure)?.localizedDescription ?? t("failed")
+        let description = (error as? ClientFailure)?.localizedDescription ?? t("failed")
+        if state == nil {
+            startupError = description
+        } else {
+            message = description
+        }
     }
 
     func applyExternal(_ next: DeviceState) {
@@ -159,6 +165,7 @@ final class DeviceModel: ObservableObject {
         backgroundCloseTask = nil
         endBackgroundTask()
         guard pollTask == nil else { return }
+        startupError = nil
         pollTask = Task { [weak self] in
             await self?.runForegroundLoop()
         }
@@ -204,8 +211,10 @@ final class DeviceModel: ObservableObject {
 
     private func runForegroundLoop() async {
         defer {
-            reconnecting = false
-            pollTask = nil
+            if !Task.isCancelled {
+                reconnecting = false
+                pollTask = nil
+            }
         }
         do {
             let previousOnline = state?.devices.filter(\.online).count ?? 0
@@ -321,11 +330,7 @@ struct DeviceHome: View {
                     mainTabs(s)
                 }
             } else {
-                VStack(spacing: 14) {
-                    ProgressView()
-                    Button(t("retry")) { model.handleActive() }
-                        .buttonStyle(.bordered)
-                }
+                StartupScreen(error: model.startupError, retry: model.handleActive)
             }
         }
         .onAppear {
