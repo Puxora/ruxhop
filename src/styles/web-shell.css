@@ -181,7 +181,7 @@
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: center;
-    padding: 4px 8px max(env(safe-area-inset-bottom, 0px), 6px);
+    padding: 4px 8px max(calc(env(safe-area-inset-bottom, 0px) - 8px), 6px);
     background: var(--win-canvas-bg);
     border-top: 1px solid var(--win-line);
     flex-shrink: 0;

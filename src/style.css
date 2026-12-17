@@ -29,6 +29,15 @@ body,
   overscroll-behavior: none;
 }
 
+/* WebKit iOS standalone PWA subtracts status-bar height from 100dvh; use 100vh edge-to-edge. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body,
+  #app {
+    height: var(--app-height, 100vh);
+  }
+}
+
 #app {
   display: flex;
   align-items: center;
