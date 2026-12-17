@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RefreshCw, Search, Trash2 } from 'lucide-vue-next'
+import { ChevronRight, Cloud, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
 import type { Center, Credentials, Grant, LinkProof, Provider } from '../../account'
 import { finishLogin, takeIntent } from '../../pool/oauth'
 import { parseConnectionCode } from '../../utils/connectionCode'
@@ -339,6 +339,7 @@ async function handleSignIn(data: Credentials) {
       :error-hint="joinError"
       :issue-grant="issueGrant"
       @connect="handleConnectCode"
+      @sign-in="selectNav('login')"
       @notify="emit('notify', $event)"
     />
 
@@ -507,6 +508,19 @@ async function handleSignIn(data: Credentials) {
       <div class="win-page-head">
         <h1 class="win-page-title">{{ t('navSettings') }}</h1>
       </div>
+
+      <button
+        v-if="!directory"
+        type="button"
+        class="web-mobile-signin-card is-settings"
+        @click="selectNav('login')"
+      >
+        <span class="web-signin-icon-tile" aria-hidden="true">
+          <Cloud />
+        </span>
+        <span class="web-signin-label">{{ t('signIn') }}</span>
+        <ChevronRight class="web-signin-chevron" />
+      </button>
 
       <DesktopSettings
         modal-actions

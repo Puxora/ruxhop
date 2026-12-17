@@ -9,8 +9,13 @@ if (isTauri()) {
 } else if (typeof window !== 'undefined' && window.visualViewport) {
   const vv = window.visualViewport
   const syncViewport = () => {
-    if (window.innerWidth < 620) {
-      document.documentElement.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
+    if (window.innerWidth < 760) {
+      const keyboardOpen = window.innerHeight - vv.height > 120
+      if (keyboardOpen) {
+        document.documentElement.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
+      } else {
+        document.documentElement.style.removeProperty('--app-height')
+      }
       if (window.scrollY !== 0 || window.scrollX !== 0) {
         window.scrollTo(0, 0)
       }

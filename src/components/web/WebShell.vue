@@ -143,25 +143,6 @@ const bottomSliderStyle = computed(() => {
       </div>
     </aside>
 
-    <!-- Mobile Top Header (< 760px) -->
-    <header class="web-mobile-header">
-      <div class="web-mobile-brand">
-        <img src="/ruxhop.png" alt="" draggable="false" />
-        <span>{{ t('title') }}</span>
-      </div>
-
-      <button
-        type="button"
-        class="web-mobile-account"
-        :class="{ 'is-active': active === 'login' }"
-        @click="emit('select', accountLabel ? 'settings' : 'login')"
-      >
-        <ProviderIcon v-if="accountLabel && accountProvider" :provider="accountProvider" :size="14" />
-        <UserRound v-else />
-        <span>{{ accountLabel || t('navSignIn') }}</span>
-      </button>
-    </header>
-
     <!-- Right / Main Luminous Canvas -->
     <section class="win-canvas">
       <div class="win-top-drag" aria-hidden="true" />

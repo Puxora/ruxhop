@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowRight, Copy, Link2, Loader2, QrCode, RefreshCw, X } from 'lucide-vue-next'
+import { ArrowRight, ChevronRight, Cloud, Copy, Link2, Loader2, QrCode, RefreshCw, X } from 'lucide-vue-next'
 import QRCode from 'qrcode'
 import { encodeGrant, type Center, type Grant } from '../../account'
 import { formatGrantPreview } from '../../utils/connectionCode'
@@ -16,6 +16,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   connect: [code: string]
+  signIn: []
   notify: [msg: string]
 }>()
 
@@ -273,15 +274,28 @@ function onScanned(value: string) {
           <X v-if="scanning" />
           <QrCode v-else />
         </button>
-        <button type="submit" class="win-pill-cta" :class="{ 'is-ready': ready }" :disabled="!ready">
+        <button type="submit" class="win-pill-cta web-connect-cta" :class="{ 'is-ready': ready }" :disabled="!ready">
           <Loader2 v-if="busy" class="win-spin" />
           <template v-else>
-            <span>{{ t('connectAction') }}</span>
+            <span class="web-cta-text">{{ t('connectAction') }}</span>
             <ArrowRight />
           </template>
         </button>
       </div>
     </form>
+
+    <button
+      v-if="!isLoggedIn"
+      type="button"
+      class="web-mobile-signin-card win-stagger-2"
+      @click="emit('signIn')"
+    >
+      <span class="web-signin-icon-tile" aria-hidden="true">
+        <Cloud />
+      </span>
+      <span class="web-signin-label">{{ t('signIn') }}</span>
+      <ChevronRight class="web-signin-chevron" />
+    </button>
 
     <p v-if="errorHint" class="web-connect-err" role="alert">{{ t(errorHint) }}</p>
   </section>
@@ -405,12 +419,21 @@ function onScanned(value: string) {
 }
 
 @media (max-width: 640px) {
+  .win-code-head-right .win-icon-ghost.is-sm {
+    width: 36px;
+    height: 36px;
+    background: var(--win-card);
+    border: 1px solid var(--win-line);
+    color: var(--win-ink);
+  }
+
   .web-code-bento {
     flex-direction: column-reverse;
     align-items: center;
     text-align: center;
-    gap: 20px;
-    padding: 24px 20px;
+    gap: 22px;
+    padding: 26px 22px;
+    border-radius: 24px;
   }
 
   .web-code-value-row {
@@ -425,15 +448,50 @@ function onScanned(value: string) {
   }
 
   .win-qr-wrap {
-    width: 168px;
-    height: 168px;
-    padding: 12px;
-    border-radius: 18px;
+    width: 176px;
+    height: 176px;
+    padding: 14px;
+    border-radius: 20px;
   }
 
   .win-capsule {
-    padding: 0 6px 0 14px;
-    gap: 8px;
+    height: 54px;
+    border-radius: 18px;
+    background: var(--win-card);
+    padding: 0 8px 0 16px;
+    gap: 10px;
+  }
+
+  .web-scan-btn {
+    margin-right: 0;
+    width: 36px;
+    height: 36px;
+    background: var(--win-soft);
+    color: var(--win-ink);
+  }
+
+  .web-scan-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .web-connect-cta {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--win-soft);
+    color: var(--win-ink-3);
+  }
+
+  .web-connect-cta.is-ready {
+    background: var(--win-accent);
+    color: var(--on-brand);
+    box-shadow: none;
+  }
+
+  .web-cta-text {
+    display: none;
   }
 }
 </style>
