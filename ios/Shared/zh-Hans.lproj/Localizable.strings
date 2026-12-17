@@ -104,6 +104,8 @@
 "virtualDirect" = "虚拟网络直连";
 "publicRelay" = "公共加密中继";
 "privateRelay" = "自建加密中继";
+"officialRelay" = "官方加密中继";
+"communityRelayRoute" = "社区加密中继";
 "connection" = "连接详情";
 "traffic" = "↑ %@  ↓ %@";
 "loss" = "发包丢失率";

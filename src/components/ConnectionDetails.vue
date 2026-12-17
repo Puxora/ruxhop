@@ -2,16 +2,19 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { size } from '../i18n'
-import { linkLabel, traversalStatus, type LinkInfo } from '../utils/links'
+import { centerLinkContext } from '../composables/useServiceConfig'
+import { linkLabel, resolveLinkLabelKey, traversalStatus, type LinkInfo } from '../utils/links'
+import type { Center } from '../account'
 
-const props = defineProps<{ link?: LinkInfo | null; idle: string }>()
+const props = defineProps<{ link?: LinkInfo | null; idle: string; center?: Center | null }>()
 const { t, locale } = useI18n()
+const linkContext = computed(() => centerLinkContext(props.center))
 const rows = computed(() => {
   const link = props.link
   if (!link) return []
   const flow = (tx: number, rx: number) => t('linkBytes', { tx: size(tx), rx: size(rx) })
   return [
-    ['currentPath', linkLabel(link, t)],
+    ['currentPath', linkLabel(link, t, linkContext.value)],
     ['natTraversal', t(traversalStatus(link))],
     ['linkLoss', link.loss == null ? '' : (link.loss / 100).toLocaleString(locale.value, { style: 'percent', maximumFractionDigits: 2 })],
     ['directTraffic', flow(link.directTx, link.directRx)],
@@ -37,7 +40,7 @@ function time(at: number) {
       <div v-if="link.partial" role="status">{{ t('partialTraffic') }}</div>
       <ol v-if="link.changes.length" :aria-label="t('changeHistory')">
         <li v-for="(change, i) in link.changes" :key="i">
-          <time>{{ time(change.at) }}</time> {{ t(change.label) }}
+          <time>{{ time(change.at) }}</time> {{ t(resolveLinkLabelKey(change.label, linkContext)) }}
         </li>
       </ol>
     </template>

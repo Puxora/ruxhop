@@ -255,7 +255,7 @@ struct DeviceDetails: View {
                     }
                 }
 
-                ConnectionInfo(device: liveDevice)
+                ConnectionInfo(device: liveDevice, center: model.state?.center)
 
                 if canEdit {
                     Section(t("deviceSettings")) {

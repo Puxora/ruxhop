@@ -104,6 +104,8 @@
 "virtualDirect" = "Direct via virtual network";
 "publicRelay" = "Public encrypted relay";
 "privateRelay" = "Self-hosted encrypted relay";
+"officialRelay" = "Official encrypted relay";
+"communityRelayRoute" = "Community encrypted relay";
 "connection" = "Connection details";
 "traffic" = "↑ %@  ↓ %@";
 "loss" = "Packet loss";

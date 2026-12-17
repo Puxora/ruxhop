@@ -177,7 +177,7 @@ struct DevicesScreen: View {
                     sendTarget = device
                 }
             } label: {
-                DeviceRowView(device: device)
+                DeviceRowView(device: device, center: state.center)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

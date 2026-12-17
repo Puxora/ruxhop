@@ -9,7 +9,8 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   border-radius: 20px;
 }
 
-.win-shell {
+.win-shell,
+.web-app-shell {
   --win-shell-bg: #f3f5f8;
   --win-canvas-bg: #ffffff;
   --win-soft: #f2f4f7;
@@ -23,8 +24,8 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   --win-ink-2: #5c6473;
   --win-ink-3: #969fae;
 
-  --win-line: rgba(15, 17, 21, 0.045);
-  --win-line-strong: rgba(15, 17, 21, 0.09);
+  --win-line: rgba(15, 17, 21, 0.06);
+  --win-line-strong: rgba(15, 17, 21, 0.11);
 
   --win-cta-bg: #111318;
   --win-cta-bg-hover: #252932;
@@ -51,7 +52,9 @@ html.desktop-window:not(.mac-window) .desktop-shell {
     0 0 0 3px rgba(15, 23, 42, 0.035);
   --win-qr-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.1);
   --win-logo-shadow: 0 12px 28px -8px rgba(224, 67, 24, 0.36);
+}
 
+.win-shell {
   display: flex;
   gap: 10px;
   padding: 10px;
@@ -67,7 +70,8 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   position: relative;
 }
 
-:root[data-theme='dark'] .win-shell {
+:root[data-theme='dark'] .win-shell,
+:root[data-theme='dark'] .web-app-shell {
   --win-shell-bg: #0a0b0e;
   --win-canvas-bg: #111318;
   --win-soft: #1a1d24;
@@ -81,8 +85,8 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   --win-ink-2: #98a0b0;
   --win-ink-3: #636b7b;
 
-  --win-line: rgba(255, 255, 255, 0.06);
-  --win-line-strong: rgba(255, 255, 255, 0.12);
+  --win-line: rgba(255, 255, 255, 0.08);
+  --win-line-strong: rgba(255, 255, 255, 0.14);
 
   --win-cta-bg: #f4f6fa;
   --win-cta-bg-hover: #ffffff;

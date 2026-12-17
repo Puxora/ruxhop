@@ -5,7 +5,7 @@
   height: 100%;
   min-height: 0;
   display: flex;
-  background: var(--win-bg);
+  background: var(--win-shell-bg);
   color: var(--win-ink);
   position: relative;
   overflow: hidden;
@@ -38,10 +38,23 @@
   flex-direction: column;
 }
 
+.web-app-shell .win-bento {
+  border: 1px solid var(--win-line);
+}
+
+.web-app-shell .win-capsule {
+  border-color: var(--win-line);
+}
+
 /* Desktop Browser (>= 760px): identical left rail + luminous canvas */
 @media (min-width: 760px) {
+  .web-app-shell {
+    gap: 10px;
+    padding: 10px;
+  }
+
   .web-app-shell .win-canvas {
-    margin: 10px 10px 10px 0;
+    margin: 0;
   }
 
   .web-app-shell .win-top-drag {
@@ -53,6 +66,8 @@
 @media (max-width: 759px) {
   .web-app-shell {
     flex-direction: column;
+    padding: 0;
+    gap: 0;
     background: var(--win-canvas-bg);
   }
 
@@ -65,7 +80,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 8px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
     background: var(--win-canvas-bg);
     flex-shrink: 0;
     z-index: 12;
@@ -78,28 +93,28 @@
   }
 
   .web-mobile-brand img {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
     display: block;
   }
 
   .web-mobile-brand span {
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--win-ink);
   }
 
   .web-mobile-account {
-    height: 30px;
-    max-width: 164px;
-    padding: 0 10px;
-    border: none;
+    height: 32px;
+    max-width: 172px;
+    padding: 0 12px;
+    border: 1px solid var(--win-line);
     border-radius: 999px;
-    background: var(--win-btn-soft);
-    color: var(--win-ink-2);
-    font-size: 12px;
+    background: var(--win-soft);
+    color: var(--win-ink);
+    font-size: 12.5px;
     font-weight: 550;
     display: inline-flex;
     align-items: center;
@@ -108,8 +123,9 @@
     transition: background 140ms ease, color 140ms ease;
   }
 
-  .web-mobile-account.is-active {
-    background: var(--win-btn-soft-hover);
+  .web-mobile-account.is-active,
+  .web-mobile-account:active {
+    background: var(--win-soft-hover);
     color: var(--win-ink);
   }
 
@@ -138,7 +154,7 @@
   }
 
   .web-app-shell .win-scroll {
-    padding: 6px 16px calc(22px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 16px calc(22px + env(safe-area-inset-bottom, 0px));
   }
 
   .web-app-shell .win-center-stage {
@@ -146,11 +162,11 @@
   }
 
   .web-app-shell .win-page-head {
-    margin-bottom: 14px;
+    margin-bottom: 16px;
   }
 
   .web-app-shell .win-page-title {
-    font-size: 19px;
+    font-size: 22px;
   }
 
   .web-app-shell .win-mini-job {
@@ -195,7 +211,7 @@
   }
 
   .web-tab-btn.is-active {
-    color: var(--win-ink);
+    color: var(--win-accent);
   }
 
   .web-tab-icon {
@@ -226,30 +242,12 @@
     padding: 0 4px;
     border-radius: 999px;
     background: var(--win-accent);
-    color: var(--win-cta-fg);
+    color: var(--on-brand);
     font-size: 9.5px;
     font-weight: 650;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-variant-numeric: tabular-nums;
-  }
-}
-
-/* Responsive code card & device grid adjustments on narrow screens */
-@media (max-width: 640px) {
-  .web-code-bento {
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    padding: 20px 18px;
-  }
-
-  .web-code-value-row {
-    justify-content: center;
-  }
-
-  .web-device-grid {
-    grid-template-columns: 1fr;
   }
 }

@@ -9,6 +9,14 @@ func t(_ key: String) -> String {
 struct PoolState: Decodable {
     let community: Bool
     let region: String
+    let source: String?
+}
+
+func resolveRouteLabelKey(_ raw: String, center: CenterState?) -> String {
+    if raw == "privateRelay", let center, center.isOfficial {
+        return center.pool?.source == "community" ? "communityRelayRoute" : "officialRelay"
+    }
+    return raw
 }
 
 struct CenterState: Decodable {
@@ -102,8 +110,13 @@ struct Device: Decodable, Identifiable {
     let last: UInt64?
 
     var routeLabel: String {
+        routeLabel(center: nil)
+    }
+
+    func routeLabel(center: CenterState?) -> String {
         guard online else { return t("offline") }
-        return t(link?.label ?? route ?? "detecting")
+        let raw = link?.label ?? route ?? "detecting"
+        return t(resolveRouteLabelKey(raw, center: center))
     }
 
     var latencyMs: Int? {
@@ -111,8 +124,12 @@ struct Device: Decodable, Identifiable {
     }
 
     var connectionLabel: String {
+        connectionLabel(center: nil)
+    }
+
+    func connectionLabel(center: CenterState?) -> String {
         guard online else { return t("offline") }
-        let label = routeLabel
+        let label = routeLabel(center: center)
         if let rtt = link?.rttMs { return String(format: t("latency"), label, rtt) }
         return label
     }

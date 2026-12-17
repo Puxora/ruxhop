@@ -36,6 +36,7 @@ final class ShareViewController: UIViewController {
             let state = try await client.start(share: true)
             guard !state.devices.isEmpty else { throw ClientFailure("notpaired") }
             model.devices = state.devices
+            model.center = state.center
             startPolling()
 
             let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
@@ -67,6 +68,7 @@ final class ShareViewController: UIViewController {
                 guard !Task.isCancelled else { return }
                 if let next = try? await self.client.call("view") {
                     self.model.devices = next.devices
+                    self.model.center = next.center
                     if let job = next.jobs.first(where: { !$0.incoming }) {
                         self.model.activeFileName = job.name
                         self.model.activeDone = job.done
@@ -150,6 +152,7 @@ final class ShareViewController: UIViewController {
 
 @MainActor private final class ShareModel: ObservableObject {
     @Published var devices: [Device] = []
+    @Published var center: CenterState?
     @Published var loading = true
     @Published var sending = false
     @Published var message: String?
@@ -272,7 +275,7 @@ private struct ShareList: View {
                 Section("\(t("onlineDevices")) · \(onlineDevices.count)") {
                     ForEach(onlineDevices) { device in
                         Button { send(device) } label: {
-                            DeviceRowView(device: device, showChevron: true)
+                            DeviceRowView(device: device, center: model.center, showChevron: true)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -285,7 +288,7 @@ private struct ShareList: View {
                 Section("\(t("offlineDevices")) · \(offlineDevices.count)") {
                     ForEach(offlineDevices) { device in
                         Button { send(device) } label: {
-                            DeviceRowView(device: device, showChevron: true)
+                            DeviceRowView(device: device, center: model.center, showChevron: true)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

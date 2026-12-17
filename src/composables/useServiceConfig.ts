@@ -44,6 +44,15 @@ export function isOfficialCenterUrl(url?: string | null): boolean {
   }
 }
 
+export function centerLinkContext(
+  center?: { url?: string | null; pool?: { source?: string | null } | null } | null,
+): { officialCenter: boolean; communityRelay: boolean } {
+  return {
+    officialCenter: isOfficialCenterUrl(center?.url),
+    communityRelay: center?.pool?.source === 'community',
+  }
+}
+
 function loadInitialState(): { mode: ServiceMode; customUrl: string } {
   if (typeof localStorage === 'undefined') {
     return { mode: 'official', customUrl: '' }

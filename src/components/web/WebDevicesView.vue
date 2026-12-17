@@ -20,6 +20,7 @@ import type { Center } from '../../account'
 import type { Member } from '../../web/directory'
 import type { SessionRecord } from '../../web/records'
 import type { LinkInfo } from '../../utils/links'
+import { centerLinkContext } from '../../composables/useServiceConfig'
 import { linkLabel } from '../../utils/links'
 import TransferCard from '../TransferCard.vue'
 import TransferStage, { type StageMode } from '../TransferStage.vue'
@@ -107,7 +108,7 @@ function isPeerOnline(d: Member): boolean {
 }
 
 function peerMeta(d: Member): string {
-  if (props.links[d.id]) return linkLabel(props.links[d.id], t)
+  if (props.links[d.id]) return linkLabel(props.links[d.id], t, centerLinkContext(props.directory))
   return t(props.directory?.disconnected ? 'unknownPresence' : d.online ? 'online' : 'offline')
 }
 
@@ -458,34 +459,35 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 .win-device-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 
 .win-device-card {
   position: relative;
   text-align: left;
   padding: 16px 18px;
-  border: none;
+  border: 1px solid var(--win-line);
   border-radius: 18px;
-  background: var(--win-soft);
+  background: var(--win-card);
   color: var(--win-ink);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   transition:
     background 160ms ease,
+    border-color 160ms ease,
     box-shadow 180ms ease,
     transform 160ms ease;
 }
 
 .win-device-card:hover {
-  background: var(--win-soft-hover);
-  box-shadow: var(--win-card-shadow);
+  background: var(--win-card-hover);
+  box-shadow: var(--win-slider-shadow);
   transform: translateY(-1px);
 }
 
 .win-device-card.is-self {
-  background: var(--win-bento);
+  background: var(--win-card);
 }
 
 .win-device-card.is-offline {
@@ -500,10 +502,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 }
 
 .win-device-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--win-canvas-bg);
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--win-soft);
   color: var(--win-ink);
   display: grid;
   place-items: center;
@@ -632,7 +634,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   height: 32px;
   border: none;
   border-radius: 50%;
-  background: var(--win-btn-soft);
+  background: var(--win-soft);
   color: var(--win-ink-2);
   display: grid;
   place-items: center;
@@ -641,7 +643,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 }
 
 .win-back-btn:hover {
-  background: var(--win-btn-soft-hover);
+  background: var(--win-soft-hover);
   color: var(--win-ink);
 }
 
@@ -698,5 +700,16 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+@media (max-width: 640px) {
+  .win-device-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .win-detail {
+    padding: 0 16px 12px;
+  }
 }
 </style>

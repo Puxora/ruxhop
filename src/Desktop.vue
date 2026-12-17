@@ -15,6 +15,7 @@ import { useAutoRefresh } from './composables/useAutoRefresh'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
 import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
+import { centerLinkContext } from './composables/useServiceConfig'
 import { linkLabel } from './utils/links'
 import { size } from './i18n'
 import { formatMiddleEllipsis, groupByDate } from './utils/format'
@@ -283,7 +284,12 @@ const preferredLoginName = computed(() => {
 let hostnameAutoSynced = false
 
 watch(
-  () => [v.value?.center?.account, v.value?.center?.blocked, v.value?.me, v.value?.hostname] as const,
+  [
+    () => v.value?.center?.account,
+    () => v.value?.center?.blocked,
+    () => v.value?.me,
+    () => v.value?.hostname,
+  ],
   ([account, blocked, current, hostName]) => {
     if (hostnameAutoSynced || !account || blocked || !hostName) return
     if (isGenericDefaultName(current) && hostName !== current) {
@@ -437,7 +443,7 @@ function openUpdateDownload() {
 
 function deviceMeta(d: Device) {
   if (d.guest || (!v.value?.center && d.kind === 'web')) return t('guest')
-  if (d.online) return d.link ? linkLabel(d.link, t) : t('detecting')
+  if (d.online) return d.link ? linkLabel(d.link, t, centerLinkContext(v.value?.center)) : t('detecting')
   if (d.last) return t('last', { date: fmt(d.last) })
   return t('offline')
 }
@@ -672,7 +678,7 @@ watch(v, (view) => {
 })
 
 watch(
-  () => [v.value?.batch?.id, v.value?.batch?.running, sending.value] as const,
+  [() => v.value?.batch?.id, () => v.value?.batch?.running, () => sending.value],
   ([id, running], [previous, wasRunning, wasSending]) => {
     const b = v.value?.batch
     if (!b || stageDirection.value !== 'send' || b.peer !== stagePeerId.value) return

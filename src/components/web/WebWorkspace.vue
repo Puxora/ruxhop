@@ -584,7 +584,7 @@ async function handleSignIn(data: Credentials) {
 }
 
 .win-search-toggle.is-active {
-  background: var(--win-btn-soft-hover);
+  background: var(--win-soft-hover);
   color: var(--win-ink);
 }
 

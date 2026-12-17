@@ -128,7 +128,7 @@ function handleVisibilityChange() {
 }
 
 watch(
-  () => [props.center?.url, props.center?.account, props.center?.temporary] as const,
+  [() => props.center?.url, () => props.center?.account, () => props.center?.temporary],
   () => {
     void generateCode({ silent: false })
   },
@@ -295,7 +295,8 @@ function onScanned(value: string) {
 }
 
 .win-code-bento {
-  padding: 26px 28px;
+  padding: 20px 24px;
+  min-height: 144px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -313,26 +314,28 @@ function onScanned(value: string) {
 .win-code-value-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .win-code-text {
-  padding: 0;
+  padding: 4px 8px;
+  margin-left: -8px;
   border: none;
+  border-radius: 10px;
   background: transparent;
   font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 600;
   letter-spacing: 0.08em;
   color: var(--win-ink);
   cursor: pointer;
   line-height: 1.15;
   text-align: left;
-  transition: opacity 140ms ease;
+  transition: background 160ms ease, opacity 140ms ease;
 }
 
 .win-code-text:hover {
-  opacity: 0.72;
+  background: var(--win-soft-hover);
 }
 
 .win-code-loading {
@@ -358,7 +361,7 @@ function onScanned(value: string) {
 }
 
 .win-copy-ok {
-  color: var(--win-ok);
+  color: var(--win-online);
 }
 
 .win-qr-wrap {
@@ -367,7 +370,7 @@ function onScanned(value: string) {
   padding: 8px;
   border-radius: 16px;
   background: var(--qr-light, #ffffff);
-  box-shadow: var(--win-card-shadow);
+  box-shadow: var(--win-qr-shadow);
   flex-shrink: 0;
   display: grid;
   place-items: center;
@@ -399,5 +402,38 @@ function onScanned(value: string) {
   margin: 12px 4px 0;
   font-size: 12.5px;
   color: var(--win-danger);
+}
+
+@media (max-width: 640px) {
+  .web-code-bento {
+    flex-direction: column-reverse;
+    align-items: center;
+    text-align: center;
+    gap: 20px;
+    padding: 24px 20px;
+  }
+
+  .web-code-value-row {
+    justify-content: center;
+  }
+
+  .win-code-text {
+    margin-left: 0;
+    font-size: 24px;
+    letter-spacing: 0.08em;
+    text-align: center;
+  }
+
+  .win-qr-wrap {
+    width: 168px;
+    height: 168px;
+    padding: 12px;
+    border-radius: 18px;
+  }
+
+  .win-capsule {
+    padding: 0 6px 0 14px;
+    gap: 8px;
+  }
 }
 </style>

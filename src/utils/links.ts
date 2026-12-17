@@ -14,8 +14,24 @@ export interface LinkInfo {
   traversal: boolean
 }
 
-export function linkLabel(link: LinkInfo, t: (key: string, values?: Record<string, number | string>) => string) {
-  const name = t(link.label)
+export interface LinkContext {
+  officialCenter?: boolean
+  communityRelay?: boolean
+}
+
+export function resolveLinkLabelKey(label: string, context?: LinkContext): string {
+  if (label === 'privateRelay' && context?.officialCenter) {
+    return context.communityRelay ? 'communityRelayRoute' : 'officialRelay'
+  }
+  return label
+}
+
+export function linkLabel(
+  link: LinkInfo,
+  t: (key: string, values?: Record<string, number | string>) => string,
+  context?: LinkContext,
+) {
+  const name = t(resolveLinkLabelKey(link.label, context))
   return link.rttMs == null ? name : t('linkLatency', { name, ms: link.rttMs })
 }
 

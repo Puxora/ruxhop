@@ -23,6 +23,7 @@ import {
 import { getBrowserDeviceName } from './deviceName'
 import { preferences } from './preferences'
 import { useWebLinks } from './composables/useWebLinks'
+import { centerLinkContext } from './composables/useServiceConfig'
 import { linkLabel } from './utils/links'
 import type { Guest } from './wasm/ruxhop_web'
 
@@ -220,7 +221,7 @@ const stagePeerOnline = computed(() => {
 })
 
 const stagePeerMeta = computed(() => {
-  if (stageLink.value) return linkLabel(stageLink.value, t)
+  if (stageLink.value) return linkLabel(stageLink.value, t, centerLinkContext(directory.value))
   if (guest.value) return t('until', { n: remaining.value })
   if (directory.value?.disconnected) return t('unknownPresence')
   if (receiving.value || busy.value) return t('detecting')

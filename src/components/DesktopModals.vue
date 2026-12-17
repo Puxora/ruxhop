@@ -181,6 +181,7 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         />
         <ConnectionDetails
           :link="devices.find((d) => d.id === selected?.id)?.link"
+          :center="view?.center"
           :idle="t('noLink')"
         />
         <template v-if="selected.kind !== 'web' || (view?.center && !selected.guest)">

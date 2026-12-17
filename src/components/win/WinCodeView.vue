@@ -174,7 +174,7 @@ function handleVisibilityChange() {
 }
 
 watch(
-  () => [isLoggedIn.value, props.invite?.ticket] as const,
+  [() => isLoggedIn.value, () => props.invite?.ticket],
   async ([loggedIn, ticket]) => {
     if (loggedIn) return
     if (ticket) {
@@ -191,7 +191,7 @@ watch(
 )
 
 watch(
-  () => [props.center?.url, props.center?.account, props.center?.temporary] as const,
+  [() => props.center?.url, () => props.center?.account, () => props.center?.temporary],
   () => {
     void generateCode({ fresh: !isLoggedIn.value ? false : true, silent: false })
   },

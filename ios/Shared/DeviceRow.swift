@@ -2,11 +2,12 @@ import SwiftUI
 
 struct DeviceRowView: View {
     let device: Device
+    var center: CenterState? = nil
     var showChevron: Bool = false
 
     private var subtitleText: String {
         if device.online {
-            return device.routeLabel
+            return device.routeLabel(center: center)
         }
         if let last = device.last, last > 0 {
             let date = Date(timeIntervalSince1970: TimeInterval(last))

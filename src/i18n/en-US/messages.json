@@ -39,6 +39,8 @@
   "lan": "Local network",
   "direct": "P2P direct",
   "privateRelay": "Self-hosted encrypted relay",
+  "officialRelay": "Official encrypted relay",
+  "communityRelayRoute": "Community encrypted relay",
   "relay": "Encrypted relay",
   "guest": "Guest",
   "create": "Create a device group",

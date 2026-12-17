@@ -86,7 +86,7 @@ const { t } = useI18n()
           @copied="emit('notify', t('copied'))"
           @failed="emit('notify', t('copyFailed'))"
         />
-        <ConnectionDetails :link="links[selected.id]" :idle="t('noLink')" />
+        <ConnectionDetails :link="links[selected.id]" :center="directory" :idle="t('noLink')" />
         <label class="field-label">
           {{ t('rename') }}
           <input
