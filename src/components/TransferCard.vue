@@ -49,6 +49,8 @@ const isDangerStatus = computed(
   () => props.status === 'failed' || props.status === 'denied',
 )
 
+const isMutedStatus = computed(() => isAbnormal.value && !isDangerStatus.value)
+
 const showStatusBadge = computed(() => props.active || isAbnormal.value)
 
 const statusTone = computed(() => {
@@ -64,21 +66,27 @@ const statusTone = computed(() => {
       <div
         class="transfer-icon"
         :class="{
-          'is-in': incoming && !isDangerStatus,
-          'is-out': !incoming && !isDangerStatus,
+          'is-in': incoming && !isDangerStatus && !isMutedStatus,
+          'is-out': !incoming && !isDangerStatus && !isMutedStatus,
+          'is-muted': isMutedStatus,
           'is-danger': isDangerStatus,
         }"
       >
         <component :is="incoming ? ArrowDownLeft : ArrowUpRight" />
       </div>
 
-      <div class="info">
-        <AppTooltip :content="name" only-when-truncated block>
-          <span class="transfer-name">{{ name }}</span>
-        </AppTooltip>
+      <div class="info transfer-info">
+        <div class="transfer-head">
+          <AppTooltip :content="name" only-when-truncated block class="transfer-name-wrap">
+            <span class="transfer-name">{{ name }}</span>
+          </AppTooltip>
+          <span v-if="showStatusBadge" class="status-tag" :class="statusTone">
+            {{ t('status.' + status) }}
+          </span>
+        </div>
 
         <div class="transfer-meta">
-          <AppTooltip v-if="peerName" :content="peerName" only-when-truncated>
+          <AppTooltip v-if="peerName" :content="peerName" only-when-truncated class="meta-peer-wrap">
             <span class="meta-peer">
               {{ t(incoming ? 'fromPeer' : 'toPeer', { name: peerName }) }}
             </span>
@@ -87,10 +95,6 @@ const statusTone = computed(() => {
           <span class="meta-num">{{ sizeSummary }}</span>
           <span v-if="!active && timeLabel" class="meta-sep" aria-hidden="true">·</span>
           <span v-if="!active && timeLabel" class="meta-num">{{ timeLabel }}</span>
-          <span v-if="showStatusBadge" class="status-tag" :class="statusTone">
-            <i class="status-dot" aria-hidden="true" />
-            <span>{{ t('status.' + status) }}</span>
-          </span>
         </div>
       </div>
 
@@ -152,7 +156,7 @@ const statusTone = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 10px 10px 13px;
+  padding: 11px 10px 11px 13px;
   min-width: 0;
   transition: background 0.16s ease;
 }
@@ -193,16 +197,38 @@ const statusTone = computed(() => {
   color: var(--brand-text);
 }
 
+.transfer-icon.is-muted {
+  background: var(--surface-subtle);
+  color: var(--muted);
+}
+
 .transfer-icon.is-danger {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.transfer-info {
+  gap: 3px;
+}
+
+.transfer-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.transfer-name-wrap {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .transfer-name {
   display: block;
   width: 100%;
   font-size: 13.5px;
-  font-weight: 530;
+  font-weight: 560;
   letter-spacing: -0.01em;
   color: var(--ink);
   white-space: nowrap;
@@ -224,11 +250,15 @@ const statusTone = computed(() => {
   min-width: 0;
 }
 
+.meta-peer-wrap {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .meta-peer {
   display: block;
-  max-width: 150px;
   color: var(--ink-secondary);
-  font-weight: 520;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -241,28 +271,20 @@ const statusTone = computed(() => {
 }
 
 .meta-sep {
-  opacity: 0.65;
+  opacity: 0.55;
+  flex-shrink: 0;
 }
 
 .status-tag {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-left: 2px;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 11px;
-  font-weight: 550;
-  line-height: 1.4;
+  font-size: 10.5px;
+  font-weight: 560;
+  line-height: 1.45;
   white-space: nowrap;
   flex-shrink: 0;
-}
-
-.status-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .status-tag.is-active {

@@ -250,29 +250,33 @@ struct TransfersScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 11) {
                 directionBadge(incoming: job.incoming, danger: false)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(job.name)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(job.name)
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(statusText(job.status))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                            .fixedSize()
+                    }
                     HStack(spacing: 5) {
                         if let peer = peerLabel(for: job) {
                             Text(peer)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                            Text("·")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                            if job.size > 0 {
+                                Text("·")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
-                        Text(statusText(job.status))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
-                            .layoutPriority(1)
                         if job.size > 0 {
-                            Text("·")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
                             Text("\(ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
@@ -304,7 +308,7 @@ struct TransfersScreen: View {
         let fileURL = localFileURL(for: job)
 
         return HStack(spacing: 11) {
-            directionBadge(incoming: job.incoming, danger: isDanger)
+            directionBadge(incoming: job.incoming, danger: isDanger, muted: isAbnormal && !isDanger)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(job.name)
@@ -391,18 +395,26 @@ struct TransfersScreen: View {
         .padding(.vertical, 2)
     }
 
-    private func directionBadge(incoming: Bool, danger: Bool) -> some View {
+    private func directionBadge(incoming: Bool, danger: Bool, muted: Bool = false) -> some View {
         RoundedRectangle(cornerRadius: 9, style: .continuous)
             .fill(
                 danger
                     ? Color.red.opacity(0.14)
-                    : (incoming ? Color.accentColor.opacity(0.14) : Color(.tertiarySystemFill))
+                    : (muted
+                        ? Color(.tertiarySystemFill)
+                        : (incoming ? Color.accentColor.opacity(0.14) : Color(.tertiarySystemFill)))
             )
             .frame(width: 34, height: 34)
             .overlay {
                 Image(systemName: incoming ? "arrow.down.left" : "arrow.up.right")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(danger ? Color.red : (incoming ? Color.accentColor : Color.secondary))
+                    .foregroundStyle(
+                        danger
+                            ? Color.red
+                            : (muted
+                                ? Color.secondary
+                                : (incoming ? Color.accentColor : Color.secondary))
+                    )
             }
             .accessibilityHidden(true)
     }
