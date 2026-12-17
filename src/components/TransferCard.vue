@@ -77,7 +77,7 @@ const statusTone = computed(() => {
 
       <div class="info transfer-info">
         <div class="transfer-head">
-          <AppTooltip :content="name" only-when-truncated block class="transfer-name-wrap">
+          <AppTooltip :content="name" only-when-truncated class="transfer-name-wrap">
             <span class="transfer-name">{{ name }}</span>
           </AppTooltip>
           <span v-if="showStatusBadge" class="status-tag" :class="statusTone">
@@ -226,7 +226,7 @@ const statusTone = computed(() => {
 
 .transfer-name {
   display: block;
-  width: 100%;
+  min-width: 0;
   font-size: 13.5px;
   font-weight: 560;
   letter-spacing: -0.01em;
