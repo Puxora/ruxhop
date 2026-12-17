@@ -72,19 +72,23 @@ struct InviteCard: View {
 
 struct ScannerScreen: View {
     var account = false
-    private var prefix: String { account ? "ruxhop:login:1:" : "ruxhop:1:" }
+    var anyCode = false
+    private var prefixes: [String] {
+        if anyCode { return ["ruxhop:login:1:", "ruxhop:1:"] }
+        return [account ? "ruxhop:login:1:" : "ruxhop:1:"]
+    }
     let result: (String?) -> Void
     @Environment(\.dismiss) var dismiss
     @State private var ready = false
     var body: some View {
         NavigationStack {
             Group {
-                if ready { Scanner(prefix:prefix, result:result) }
+                if ready { Scanner(prefixes: prefixes, result: result) }
                 else { ProgressView() }
             }.navigationTitle(t(account ? "scanAccount" : "scan")).navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button(t("cancel")){dismiss()} }
+                .toolbar { Button(t("cancel")) { dismiss() } }
         }.task {
-            let allowed = await AVCaptureDevice.requestAccess(for:.video)
+            let allowed = await AVCaptureDevice.requestAccess(for: .video)
             if allowed && DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
                 ready = true
             } else { result(nil) }
@@ -93,30 +97,37 @@ struct ScannerScreen: View {
 }
 
 private struct Scanner: UIViewControllerRepresentable {
-    var prefix: String
-    var result:(String?) -> Void
-    func makeCoordinator()->Coordinator { Coordinator(prefix,result) }
-    func makeUIViewController(context:Context)->DataScannerViewController {
-        let scanner = DataScannerViewController(recognizedDataTypes:[.barcode(symbologies:[.qr])],
-            recognizesMultipleItems:false, isHighlightingEnabled:true)
+    var prefixes: [String]
+    var result: (String?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(prefixes, result) }
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            recognizesMultipleItems: false,
+            isHighlightingEnabled: true
+        )
         scanner.delegate = context.coordinator
         DispatchQueue.main.async {
-            do {try scanner.startScanning()} catch {result(nil)}
+            do { try scanner.startScanning() } catch { result(nil) }
         }
         return scanner
     }
-    func updateUIViewController(_ scanner:DataScannerViewController,context:Context){}
-    static func dismantleUIViewController(_ scanner:DataScannerViewController,coordinator:Coordinator) {
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
         scanner.stopScanning()
     }
-    @MainActor final class Coordinator:NSObject,DataScannerViewControllerDelegate {
-        let result:(String?) -> Void
-        let prefix: String
-        init(_ prefix:String, _ result:@escaping(String?) -> Void){self.prefix=prefix;self.result=result}
-        func dataScanner(_ scanner:DataScannerViewController,didAdd addedItems:[RecognizedItem],allItems:[RecognizedItem]){
+    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let result: (String?) -> Void
+        let prefixes: [String]
+        init(_ prefixes: [String], _ result: @escaping (String?) -> Void) {
+            self.prefixes = prefixes
+            self.result = result
+        }
+        func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
             for item in addedItems {
-                guard case .barcode(let barcode)=item,
-                      let text=barcode.payloadStringValue,text.hasPrefix(prefix) else{continue}
+                guard case .barcode(let barcode) = item,
+                      let text = barcode.payloadStringValue,
+                      prefixes.contains(where: { text.hasPrefix($0) }) else { continue }
                 scanner.stopScanning()
                 result(text)
                 return

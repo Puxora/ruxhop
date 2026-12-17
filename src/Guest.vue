@@ -1,42 +1,17 @@
 <script setup lang="ts">
-import { ref, shallowRef, onMounted, onUnmounted, computed, watch, watchEffect } from 'vue'
+import { ref, shallowRef, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  Globe,
-  QrCode,
-  LockKeyhole,
-  X,
-  Ellipsis,
-  Monitor,
-  Clipboard,
-  Cloud,
-  CloudOff,
-  Laptop,
-  Smartphone,
-  RefreshCw,
-  History,
-  Trash2,
-  Plus,
-} from 'lucide-vue-next'
-import Artwork from './Artwork.vue'
-import Scanner from './Scanner.vue'
-import CenterLogin from './CenterLogin.vue'
-import AppTooltip from './components/AppTooltip.vue'
-import ClipboardPanel from './components/ClipboardPanel.vue'
-import DeviceIdChip from './components/DeviceIdChip.vue'
 import GuestModals from './components/GuestModals.vue'
-import TabBar, { type TabItem } from './components/TabBar.vue'
-import TransferCard from './components/TransferCard.vue'
-import TransferStage, { type StageMode } from './components/TransferStage.vue'
-import DesktopSettings from './components/DesktopSettings.vue'
-import { useChrome, type TitlebarAction } from './chrome'
+import type { StageMode } from './components/TransferStage.vue'
+import type { WinNavKey } from './components/win/WinShell.vue'
+import WebWorkspace from './components/web/WebWorkspace.vue'
 import { useAutoRefresh } from './composables/useAutoRefresh'
 import { sendOutcome } from './utils/sendOutcome'
 import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDirectory, type Member } from './web/directory'
 import { useWebClipboard } from './web/clipboard'
 import { useWebRecords } from './web/records'
-import { GRANT_PREFIX, type BatchInfo, type Credentials } from './account'
+import type { BatchInfo, Credentials } from './account'
 import { useBatch, type BatchRecord } from './web/batch'
 import {
   cleanupStaleParts,
@@ -49,7 +24,6 @@ import { getBrowserDeviceName } from './deviceName'
 import { preferences } from './preferences'
 import { useWebLinks } from './composables/useWebLinks'
 import { linkLabel } from './utils/links'
-import { formatHistoryTime, type DateGroupKey } from './utils/format'
 import type { Guest } from './wasm/ruxhop_web'
 
 interface IncomingOffer {
@@ -83,15 +57,12 @@ interface StageOutcome {
   canRetry?: boolean
 }
 
-const props = defineProps<{ settingsOpen?: boolean }>()
 const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
 
 const { t, locale, te } = useI18n()
-const { setSubpage, setActions } = useChrome()
 
 const opfsReady = supportsOpfs()
 const autoReceive = ref(localStorage.getItem(preferences.autoReceive) !== 'false')
-const invitation = ref('')
 const name = ref(getBrowserDeviceName())
 
 type JoinStep = 'guestModule' | 'guestInit' | 'guestLookup' | 'guestConnect' | 'guestApproval'
@@ -104,16 +75,13 @@ const owner = ref('')
 const ownerPeerId = ref('')
 const remaining = ref(60)
 const input = ref<HTMLInputElement>()
-const scanning = ref(false)
 const offer = ref<IncomingOffer>()
 const receiving = ref<ActiveReceive>()
-const signing = ref(true)
 const panel = ref('')
 const selected = ref<Member>()
 const alias = ref('')
 const target = ref('')
-const grantText = ref('')
-const page = ref<'home' | 'clipboard' | 'history'>('home')
+const activeNav = ref<WinNavKey>('home')
 
 // Immersive Transfer Stage state
 const stageOpen = ref(false)
@@ -130,12 +98,6 @@ const {
 } = useIncomingBatch()
 const stageOutcome = ref<StageOutcome>()
 const webDragOver = ref(false)
-
-const dateGroupLabels: Record<DateGroupKey, string> = {
-  today: 'dateToday',
-  yesterday: 'dateYesterday',
-  earlier: 'dateEarlier',
-}
 
 function toggleAutoReceive() {
   autoReceive.value = !autoReceive.value
@@ -160,7 +122,6 @@ async function saveReceived(url?: string, all = false) {
   try {
     if (await saveRecord(url, all) === 'individual') {
       leaveStage()
-      page.value = 'history'
       showMessage(t('saveIndividually'))
     }
   } catch {
@@ -229,7 +190,7 @@ const {
     return !pull && guest.value && ownerPeerId.value ? [ownerPeerId.value] : []
   },
   getMyName: () => me.value?.name || name.value,
-  isOnClipboardPage: () => page.value === 'clipboard',
+  isOnClipboardPage: () => activeNav.value === 'clipboard',
   isBusy: () => busy.value || Boolean(receiving.value || offer.value),
   reconnect,
   t,
@@ -263,27 +224,6 @@ const stagePeerMeta = computed(() => {
   if (directory.value?.disconnected) return t('unknownPresence')
   if (receiving.value || busy.value) return t('detecting')
   return t(stagePeerOnline.value ? 'online' : 'offline')
-})
-
-const tabItems = computed<TabItem[]>(() => [
-  { key: 'home', label: t('tabDevices'), icon: Monitor },
-  {
-    key: 'clipboard',
-    label: t('tabClipboard'),
-    icon: Clipboard,
-    badge: clipboardUnread.value || undefined,
-  },
-  {
-    key: 'history',
-    label: t('tabHistory'),
-    icon: History,
-    badge: (receiving.value ? 1 : 0) || undefined,
-  },
-])
-
-const footerHintKey = computed(() => {
-  if (directory.value) return opfsReady ? 'accountLimit' : 'accountLimitFallback'
-  return opfsReady ? 'webLimit' : 'webLimitFallback'
 })
 
 const activeSendItem = computed(() => batch.value?.items.find((i) => i.status === 'sending'))
@@ -360,115 +300,32 @@ const miniTransfer = computed(() => {
   if (stageOpen.value) return undefined
   if (receiving.value) {
     return {
-      incoming: true,
-      name: receiving.value.name,
-      status: receiving.value.phase,
-      pct: Math.min(100, Math.round((receiving.value.done / (receiving.value.size || 1)) * 100)),
+      label: receiving.value.name,
+      percent: Math.min(100, Math.round((receiving.value.done / (receiving.value.size || 1)) * 100)),
     }
   }
   if (busy.value) {
     return {
-      incoming: false,
-      name: activeSendItem.value?.name || t('status.packing'),
-      status: sendPhase.value,
-      pct: Math.min(100, Math.round((progress.value / (total.value || 1)) * 100)),
+      label: activeSendItem.value?.name || t('status.packing'),
+      percent: Math.min(100, Math.round((progress.value / (total.value || 1)) * 100)),
     }
   }
   return undefined
 })
 
-// Synchronize unified TitleBar subpage chrome
-watchEffect(() => {
-  if (signing.value && localDevice.value && !directory.value && !props.settingsOpen) {
-    setSubpage({
-      backLabel: t('back'),
-      hideSettings: true,
-      onBack: () => {
-        signing.value = false
-        grantText.value = ''
-      },
-    })
-    return
-  }
-  if (!signing.value && !directory.value && !localDevice.value && !joinStep.value && !props.settingsOpen) {
-    setSubpage({
-      backLabel: t('back'),
-      hideSettings: true,
-      onBack: () => {
-        stopScan()
-        signing.value = true
-      },
-    })
-    return
-  }
-  if (props.settingsOpen) {
-    setSubpage({
-      title: t('settings'),
-      hideSettings: true,
-      divider: true,
-      onBack: closeSettings,
-    })
-    return
-  }
-  if (connected.value && stageOpen.value) {
-    setSubpage({
-      backLabel: t('back'),
-      hideSettings: true,
-      onBack: leaveStage,
-    })
-    return
-  }
-  setSubpage(null)
-})
-
-watchEffect(() => {
-  if (
-    !localDevice.value ||
-    !directory.value ||
-    !me.value ||
-    directory.value.temporary ||
-    !sortedPeers.value.length ||
-    page.value !== 'home' ||
-    props.settingsOpen ||
-    stageOpen.value ||
-    signing.value
-  ) {
-    setActions([])
-    return
-  }
-  const list: TitlebarAction[] = [
-    {
-      key: 'add',
-      label: t('authorize'),
-      icon: 'add',
-      onClick: () => {
-        panel.value = 'grant'
-      },
-    },
-  ]
-  setActions(list)
-})
-
 useAutoRefresh(
-  () =>
-    Boolean(directory.value && me.value) &&
-    page.value === 'home' &&
-    !props.settingsOpen &&
-    !stageOpen.value &&
-    !signing.value,
+  () => Boolean(directory.value && me.value) && activeNav.value === 'devices' && !stageOpen.value,
   () => {
     void sync()
   },
-  page,
+  activeNav,
 )
 
-function switchPage(key: string) {
-  if (key === 'home' || key === 'clipboard' || key === 'history') {
-    page.value = key
-    if (key === 'clipboard') {
-      clipboardUnread.value = 0
-      void pullWebClipboard({ allowHeal: true })
-    }
+function handleNavChange(nav: WinNavKey) {
+  activeNav.value = nav
+  if (nav === 'clipboard') {
+    clipboardUnread.value = 0
+    void pullWebClipboard({ allowHeal: true })
   }
 }
 
@@ -501,11 +358,10 @@ function closeSettings() {
   emit('update:settingsOpen', false)
 }
 
-function peerIcon(kind: string) {
-  if (kind === 'phone') return Smartphone
-  if (kind === 'web') return Globe
-  if (kind === 'laptop') return Laptop
-  return Monitor
+function openEditPeer(peer: Member) {
+  selected.value = peer
+  alias.value = peer.name
+  panel.value = 'edit'
 }
 
 function openStageForPeer(id: string, peerName: string, kind: string) {
@@ -586,12 +442,9 @@ function stageCancel() {
 
 watch(
   () => directory.value?.account,
-  (_next, prev) => {
+  () => {
     panel.value = ''
-    page.value = 'home'
     stageOpen.value = false
-    if (directory.value) signing.value = false
-    else if (prev) signing.value = true
     if (directory.value && new URLSearchParams(location.search).get('login') === 'link')
       emit('update:settingsOpen', true)
     else closeSettings()
@@ -623,21 +476,11 @@ function reset() {
   clear()
   clearRecords()
   clearWebClipboard()
-  page.value = 'home'
-}
-
-function scanned(value: string) {
-  scanning.value = false
-  if (value.startsWith(GRANT_PREFIX)) {
-    grantText.value = value
-    signing.value = true
-  } else invitation.value = value
 }
 
 async function signIn(data: Credentials) {
   await login(data)
-  signing.value = false
-  message.value = grantText.value = invitation.value = ''
+  message.value = ''
 }
 
 async function edit(forget: boolean) {
@@ -847,10 +690,6 @@ function error(e: unknown) {
   showMessage(t(te('error.' + e) ? 'error.' + e : 'error.failed'))
 }
 
-function stopScan() {
-  scanning.value = false
-}
-
 function reload() {
   window.location.reload()
 }
@@ -865,20 +704,16 @@ function disconnect() {
   ownerPeerId.value = ''
 }
 
-async function join() {
+async function joinWithTicket(ticket: string) {
   if (joinStep.value || guest.value) return
-  if (invitation.value.trim().startsWith(GRANT_PREFIX))
-    return scanned(invitation.value.trim())
   message.value = ''
   joinError.value = ''
   joinStep.value = 'guestModule'
-  stopScan()
   try {
     const api = await import('./wasm/ruxhop_web')
     await api.default()
     joinStep.value = 'guestInit'
-    guest.value = await api.join(invitation.value.trim(), name.value.trim(), handle)
-    invitation.value = ''
+    guest.value = await api.join(ticket.trim(), name.value.trim(), handle)
     remaining.value = 60
     const end = Date.now() + 3600000
     clock = window.setInterval(() => {
@@ -950,8 +785,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearIncomingBatch()
-  setSubpage(null)
-  setActions([])
   clearTimeout(notice)
   disconnect()
 })
@@ -960,482 +793,90 @@ onUnmounted(() => {
 <template>
   <input hidden ref="input" type="file" multiple @change="pick" />
 
-  <div v-if="restoring && !directory" class="centered-view">
-    <div class="centered-card is-text-center">
-      <p class="info-sub">{{ t('loading') }}</p>
-    </div>
-  </div>
-
-  <CenterLogin
-    v-else-if="signing && !directory && !joinStep && !settingsOpen"
-    hide-back
-    :allow-guest="!localDevice"
-    :initial-name="name"
-    :initial-code="grantText"
-    :submit="signIn"
-    @guest="
-      () => {
-        signing = false
-        grantText = ''
-      }
-    "
-    @back="
-      () => {
-        signing = false
-        grantText = ''
-      }
-    "
+  <WebWorkspace
+    :restoring="restoring"
+    :join-step="joinStep"
+    :join-code="code"
+    :join-error="joinError"
+    :directory="directory"
+    :expired="expired"
+    :local-device="localDevice"
+    :device-name="name"
+    :peers="sortedPeers"
+    :links="links"
+    :guest-owner="guest ? owner : undefined"
+    :guest-remaining="remaining"
+    :received-downloads="receivedDownloads"
+    :records="records"
+    :grouped-records="groupedRecords"
+    :receiving="receiving"
+    :clipboard-items="clipboardItems"
+    :clipboard-unread="clipboardUnread"
+    :clipboard-sending="clipboardSending"
+    :clipboard-syncing="clipboardSyncing"
+    :auto-receive="autoReceive"
+    :busy="busy"
+    :message="message"
+    :stage-open="connected && stageOpen"
+    :stage-peer-id="stagePeerId"
+    :stage-peer-name="stagePeerName"
+    :stage-peer-kind="stagePeerKind"
+    :stage-peer-meta="stagePeerMeta"
+    :stage-peer-online="stagePeerOnline"
+    :stage-mode="stageMode"
+    :stage-direction="stageDirection"
+    :stage-phase="stagePhase"
+    :stage-file-name="stageFileName"
+    :stage-done-bytes="stageDirection === 'receive' ? receiving?.done : progress"
+    :stage-total-bytes="stageTotalBytes"
+    :stage-batch-meta="stageBatchMeta"
+    :stage-outcome="stageOutcome"
+    :save-all="saveAll"
+    :drag-active="webDragOver"
+    :mini-transfer="miniTransfer"
+    :format-time="fmt"
+    :issue-grant="grant"
+    :sign-in="signIn"
+    :link-identity="linkIdentity"
+    :update-pool="updatePool"
+    :rename="rename"
+    :logout="logout"
+    :join-guest-with-code="joinWithTicket"
+    :copy-clipboard="copyWebClipboard"
+    @nav-change="handleNavChange"
+    @clear-clipboard-unread="clipboardUnread = 0"
+    @dismiss-toast="message = ''"
+    @cancel-join="reload"
+    @sync="sync"
+    @open-peer="openStageForPeer"
+    @leave-stage="leaveStage"
+    @pick-files="triggerFilePick"
+    @cancel-transfer="stageCancel"
+    @retry-transfer="retry"
+    @save-received="(url, all) => saveReceived(url, all)"
+    @reset-transfer="resetStage"
+    @open-mini-transfer="openMiniStage"
+    @drag-over="webDragOver = true"
+    @drag-leave="webDragOver = false"
+    @drop-files="handleStageDrop"
+    @edit-peer="openEditPeer"
+    @disconnect-guest="disconnect"
+    @send-clipboard-text="handleSendWebClipboardText"
+    @send-clipboard-image="handleSendWebClipboardImage"
+    @save-clipboard="saveWebClipboard"
+    @remove-clipboard="removeWebClipboard"
+    @clear-clipboard="clearWebClipboard"
+    @refresh-clipboard="pullWebClipboard({ manual: true, allowHeal: true })"
+    @clipboard-error="error"
+    @cancel-receive="cancelReceive"
+    @remove-record="removeRecord"
+    @request-clear-history="panel = 'clear'"
+    @toggle-auto-receive="toggleAutoReceive"
+    @open-repo="openRepo"
+    @authorize="panel = 'grant'"
+    @request-logout="panel = 'logout'"
+    @notify="showMessage"
   />
-
-  <section v-else-if="settingsOpen" class="scroll-area">
-    <DesktopSettings
-      modal-actions
-      :center="directory"
-      :update-pool="updatePool"
-      :link-identity="linkIdentity"
-      :me="me?.name"
-      :id="me?.id"
-      :auto-all="autoReceive"
-      :busy="busy"
-      :issue="grant"
-      :rename="rename"
-      :logout="logout"
-      @login="
-        () => {
-          closeSettings()
-          signing = true
-        }
-      "
-      @authorize="panel = 'grant'"
-      @request-logout="panel = 'logout'"
-      @toggle-auto-all="toggleAutoReceive"
-      @open-repo="openRepo"
-    />
-  </section>
-
-  <!-- Immersive Single-Device Transfer Stage -->
-  <div
-    v-else-if="connected && stageOpen"
-    class="stage-drop-shell"
-    @dragover.prevent="webDragOver = true"
-    @dragleave.self="webDragOver = false"
-    @drop.prevent="handleStageDrop"
-  >
-    <TransferStage
-      :peer-name="stagePeerName || owner"
-      :peer-kind="stagePeerKind"
-      :peer-meta="stagePeerMeta"
-      :peer-online="stagePeerOnline"
-      :mode="stageMode"
-      :incoming="stageDirection === 'receive'"
-      :phase="stagePhase"
-      :file-name="stageFileName"
-      :done-bytes="stageDirection === 'receive' ? receiving?.done : progress"
-      :total-bytes="stageTotalBytes"
-      :batch-id="stageBatchMeta.id"
-      :batch-kind="stageBatchMeta.kind"
-      :batch-done-bytes="stageBatchMeta.doneBytes"
-      :batch-total-bytes="stageBatchMeta.totalBytes"
-      :item-index="stageBatchMeta.index"
-      :item-count="stageBatchMeta.count"
-      :outcome-count="stageOutcome?.outcomeCount"
-      :expected-count="stageOutcome?.expectedCount"
-      :outcome-kind="stageOutcome?.outcomeKind"
-      :error-code="stageOutcome?.errorCode"
-      :download-url="stageOutcome?.downloadUrl"
-      :save-all="saveAll"
-      @save="saveReceived(stageOutcome?.downloadUrl, saveAll)"
-      :can-retry="stageOutcome?.canRetry"
-      :drag-active="webDragOver"
-      @back="leaveStage"
-      @pick-files="triggerFilePick"
-      @cancel="stageCancel"
-      @retry="retry"
-      @reset="resetStage"
-    />
-  </div>
-
-  <template v-else-if="localDevice">
-    <TabBar
-      :model-value="page"
-      :tabs="tabItems"
-      :label="t('title')"
-      @update:model-value="switchPage"
-    />
-
-    <div v-if="page === 'clipboard'" class="page-toolbar">
-      <span class="page-toolbar-title">
-        <template v-if="clipboardItems.length">
-          {{ t('clipboardCount', { n: clipboardItems.length }) }}
-        </template>
-      </span>
-      <div class="page-toolbar-actions">
-        <AppTooltip :content="t('refresh')">
-          <button
-            type="button"
-            class="icon-btn"
-            :disabled="clipboardSyncing"
-            :aria-label="t('refresh')"
-            @click="pullWebClipboard({ manual: true, allowHeal: true })"
-          >
-            <RefreshCw :class="{ 'is-spinning': clipboardSyncing }" />
-          </button>
-        </AppTooltip>
-        <button
-          v-if="clipboardItems.length"
-          type="button"
-          class="toolbar-text-btn is-danger"
-          @click="clearWebClipboard"
-        >
-          <Trash2 />
-          <span>{{ t('clear') }}</span>
-        </button>
-      </div>
-    </div>
-
-    <div v-else-if="page === 'history' && records.length" class="page-toolbar">
-      <span class="page-toolbar-title">
-        {{ t('recordCount', { n: records.length }) }}
-      </span>
-      <div class="page-toolbar-actions">
-        <button type="button" class="toolbar-text-btn is-danger" @click="panel = 'clear'">
-          <Trash2 />
-          <span>{{ t('clear') }}</span>
-        </button>
-      </div>
-    </div>
-
-    <section :key="page" class="scroll-area">
-      <div v-if="page === 'home'" class="content-wrap" :class="{ 'is-empty-home': directory && me && !sortedPeers.length }">
-        <template v-if="directory && me">
-          <div v-if="directory.temporary" class="banner is-warn">
-            <span>{{ t('temporaryMode') }}</span>
-          </div>
-
-          <button
-            v-if="!restoring && (directory.disconnected || expired)"
-            type="button"
-            class="banner is-notice"
-            :class="{ 'is-expired': expired }"
-            @click="sync"
-          >
-            <span class="notice-icon" aria-hidden="true">
-              <CloudOff />
-            </span>
-            <span class="info banner-text">{{ t(expired ? 'leaseExpired' : 'cached') }}</span>
-            <span class="notice-action">{{ t('retry') }}</span>
-          </button>
-        </template>
-
-        <div v-if="directory && me && sortedPeers.length" class="section-bar">
-          <span class="section-label">{{ t('deviceCount', { n: sortedPeers.length }) }}</span>
-        </div>
-
-        <div class="device-list">
-          <DeviceIdChip
-            :key="localDevice.id"
-            :id="localDevice.id"
-            :local-name="localDevice.name"
-            :status-text="directory ? `${t('online')} · ${t('wan')}` : `${t('online')} · ${t('guestTitle')}`"
-            online
-            @copied="showMessage(t('copied'))"
-            @failed="showMessage(t('copyFailed'))"
-          >
-            <Globe />
-          </DeviceIdChip>
-          <template v-if="directory && me">
-            <div
-              v-for="d in sortedPeers"
-              :key="d.id"
-              class="device-row"
-              :class="{ 'is-offline': !links[d.id] && (!d.online || directory.disconnected) }"
-            >
-              <button
-                type="button"
-                class="device-main"
-                @click="openStageForPeer(d.id, d.name, d.kind)"
-              >
-                <span
-                  class="device-avatar"
-                  :class="{ 'is-online': Boolean(links[d.id]) || (d.online && !directory.disconnected) }"
-                >
-                  <component :is="peerIcon(d.kind)" />
-                </span>
-                <span class="info">
-                  <AppTooltip :content="d.name" only-when-truncated block>
-                    <span class="info-title">{{ d.name }}</span>
-                  </AppTooltip>
-                  <span class="info-sub">{{
-                    links[d.id] ? linkLabel(links[d.id], t) :
-                      t(directory.disconnected ? 'unknownPresence' : d.online ? 'online' : 'offline')
-                  }}</span>
-                </span>
-              </button>
-
-              <AppTooltip v-if="!directory.temporary" :content="t('manage')">
-                <button
-                  type="button"
-                  class="icon-btn device-more"
-                  :aria-label="t('manage')"
-                  @click="
-                    () => {
-                      selected = d
-                      alias = d.name
-                      panel = 'edit'
-                    }
-                  "
-                >
-                  <Ellipsis />
-                </button>
-              </AppTooltip>
-            </div>
-          </template>
-          <div v-else-if="guest" class="device-row">
-            <button
-              type="button"
-              class="device-main"
-              @click="openStageForPeer('', owner, 'desktop')"
-            >
-              <span class="device-avatar is-online">
-                <Monitor />
-              </span>
-              <span class="info">
-                <span class="info-title">{{ owner }}</span>
-                <span class="info-sub">{{ t('until', { n: remaining }) }}</span>
-              </span>
-            </button>
-            <AppTooltip :content="t('disconnect')">
-              <button
-                type="button"
-                class="icon-btn is-danger"
-                :aria-label="t('disconnect')"
-                @click="disconnect"
-              >
-                <X />
-              </button>
-            </AppTooltip>
-          </div>
-        </div>
-
-        <div v-if="directory && me && !sortedPeers.length" class="empty-state">
-          <Artwork />
-          <h2>{{ t('empty') }}</h2>
-          <button
-            v-if="!directory.temporary"
-            type="button"
-            class="btn btn-primary"
-            @click="panel = 'grant'"
-          >
-            <Plus />{{ t('authorize') }}
-          </button>
-        </div>
-
-        <template v-if="receivedDownloads.length">
-          <div class="section-bar">
-            <span class="section-label">{{ t('receivedDirection') }}</span>
-          </div>
-          <div class="group-card">
-            <TransferCard
-              v-for="rec in receivedDownloads"
-              :key="rec.id"
-              :name="rec.name"
-              :peer-name="rec.peerName"
-              :bytes="rec.size"
-              :time-label="fmt(rec.time)"
-              :status="rec.status"
-              :download-url="rec.url"
-              @save="saveReceived(rec.url)"
-              incoming
-              can-delete
-              @remove="removeRecord(rec.id)"
-            />
-          </div>
-        </template>
-      </div>
-
-      <div v-else-if="page === 'clipboard'" class="content-wrap">
-        <ClipboardPanel
-          :items="clipboardItems"
-          :sending="clipboardSending"
-          can-save
-          @send-text="handleSendWebClipboardText"
-          @send-image="handleSendWebClipboardImage"
-          :copy-item="copyWebClipboard"
-          @save-item="saveWebClipboard"
-          @remove-item="removeWebClipboard"
-          @error="error"
-        />
-      </div>
-
-      <div v-else class="content-wrap">
-        <div v-if="!receiving && !records.length" class="empty-state">
-          <div class="empty-icon">
-            <History />
-          </div>
-          <h2>{{ t('webHistoryEmpty') }}</h2>
-        </div>
-
-        <template v-else>
-          <template v-if="receiving">
-            <div class="section-bar">
-              <span class="section-label">{{ t('activeTransfers') }}</span>
-            </div>
-            <div class="group-card">
-              <TransferCard
-                :name="receiving.name"
-                :peer-name="receiving.peerName"
-                :bytes="receiving.size"
-                :done-bytes="receiving.done"
-                :status="receiving.phase"
-                incoming
-                active
-                @cancel="cancelReceive"
-              />
-            </div>
-          </template>
-
-          <template v-for="group in groupedRecords" :key="group.key">
-            <div class="section-bar">
-              <span class="section-label">{{ t(dateGroupLabels[group.key]) }}</span>
-            </div>
-            <div class="group-card">
-              <TransferCard
-                v-for="rec in group.items"
-                :key="rec.id"
-                :name="rec.name"
-                :peer-name="rec.peerName"
-                :bytes="rec.size"
-                :time-label="formatHistoryTime(rec.time, group.key, locale)"
-                :status="rec.status"
-                :incoming="rec.incoming"
-                :download-url="rec.url"
-                @save="saveReceived(rec.url)"
-                can-delete
-                @remove="removeRecord(rec.id)"
-              />
-            </div>
-          </template>
-        </template>
-      </div>
-    </section>
-
-    <div v-if="miniTransfer" class="mini-pill-dock">
-      <button type="button" class="mini-transfer-pill" @click="openMiniStage">
-        <span class="mini-dot" />
-        <span class="mini-name">{{ miniTransfer.name }}</span>
-        <span class="mini-pct">{{ t('status.' + miniTransfer.status) }} · {{ miniTransfer.pct }}%</span>
-      </button>
-    </div>
-
-    <div class="bottom-dock">
-      <footer class="status-foot">
-        <Globe />
-        <span>{{ t(footerHintKey) }} · {{ t('buildVersion') }}</span>
-      </footer>
-    </div>
-  </template>
-
-  <template v-else-if="joinStep">
-    <section class="centered-view">
-      <div class="centered-card is-text-center surface-card">
-        <Artwork />
-        <h1 class="page-title" aria-live="polite">
-          {{ t(code ? 'verify' : 'joinStep.' + joinStep) }}
-        </h1>
-        <strong v-if="code" class="verify-code">{{ code }}</strong>
-        <p v-if="code" class="info-sub">{{ t('wait') }}</p>
-        <button type="button" class="btn btn-secondary btn-block" @click="reload">{{ t('cancel') }}</button>
-      </div>
-    </section>
-    <div class="bottom-dock">
-      <footer class="status-foot">
-        <Globe />
-        <span>{{ t(footerHintKey) }} · {{ t('buildVersion') }}</span>
-      </footer>
-    </div>
-  </template>
-
-  <template v-else>
-    <section class="centered-view">
-      <div class="guest-entry-shell">
-        <form class="centered-card surface-card" @submit.prevent="join">
-          <Scanner
-            v-if="scanning"
-            @result="scanned"
-            @error="
-              () => {
-                scanning = false
-                error('camera')
-              }
-            "
-          />
-          <Artwork v-else-if="!joinError" />
-          <h1 class="page-title guest-heading">{{ t('guestTitle') }}</h1>
-
-          <div v-if="joinError" class="banner is-danger" role="alert">{{ t(joinError) }}</div>
-
-          <label class="field-label">
-            {{ t('myName') }}
-            <input v-model="name" class="text-input" required maxlength="30" />
-          </label>
-
-          <div class="input-with-btn">
-            <input
-              v-model="invitation"
-              class="text-input"
-              :placeholder="t('guestPlaceholder')"
-              maxlength="2048"
-              required
-            />
-            <AppTooltip :content="t('scan')">
-              <button
-                class="icon-btn"
-                type="button"
-                :aria-label="t('scan')"
-                @click="
-                  () => {
-                    scanning = !scanning
-                    joinError = message = ''
-                  }
-                "
-              >
-                <component :is="scanning ? X : QrCode" />
-              </button>
-            </AppTooltip>
-          </div>
-
-          <button
-            type="submit"
-            class="btn btn-primary btn-block"
-            :disabled="!invitation.trim() || !name.trim()"
-          >
-            <LockKeyhole />{{ t(joinError ? 'retry' : 'guestJoin') }}
-          </button>
-        </form>
-
-        <button
-          class="guest-login-link"
-          type="button"
-          @click="
-            () => {
-              stopScan()
-              signing = true
-            }
-          "
-        >
-          <Cloud :size="14" />
-          <span>{{ t('signIn') }}</span>
-        </button>
-      </div>
-    </section>
-
-    <div class="bottom-dock">
-      <footer class="status-foot">
-        <Globe />
-        <span>{{ t(footerHintKey) }} · {{ t('buildVersion') }}</span>
-      </footer>
-    </div>
-  </template>
 
   <GuestModals
     v-model:panel="panel"
@@ -1457,8 +898,4 @@ onUnmounted(() => {
     @confirm-logout="confirmLogout"
     @notify="showMessage"
   />
-
-  <button v-if="message" type="button" role="status" class="toast" @click="message = ''">
-    {{ message }}
-  </button>
 </template>

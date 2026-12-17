@@ -5,7 +5,7 @@ export interface MacShortcutHandlers {
   blocked: Ref<boolean>
   canBack: Ref<boolean>
   settingsOpen: Ref<boolean>
-  onTab: (key: 'home' | 'clipboard' | 'history') => void
+  onTab: (key: 'home' | 'devices' | 'clipboard' | 'history') => void
   onSettings: () => void
   onRefresh: () => void
   onBack: () => void
@@ -28,8 +28,11 @@ export function useMacShortcuts(mac: boolean, handlers: MacShortcutHandlers) {
         handlers.onTab('home')
       } else if (!typing && event.key === '2') {
         event.preventDefault()
-        handlers.onTab('clipboard')
+        handlers.onTab('devices')
       } else if (!typing && event.key === '3') {
+        event.preventDefault()
+        handlers.onTab('clipboard')
+      } else if (!typing && event.key === '4') {
         event.preventDefault()
         handlers.onTab('history')
       } else if (!typing && event.key.toLowerCase() === 'r') {

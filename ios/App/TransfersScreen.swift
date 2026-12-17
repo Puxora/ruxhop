@@ -249,7 +249,7 @@ struct TransfersScreen: View {
     private func activeJobRow(_ job: Transfer) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 11) {
-                directionBadge(incoming: job.incoming, danger: false)
+                directionBadge(incoming: job.incoming)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(job.name)
@@ -304,11 +304,12 @@ struct TransfersScreen: View {
 
     private func recentJobRow(_ job: Transfer, bucket: DateBucket) -> some View {
         let isDanger = job.status == "failed" || job.status == "denied"
+        let isWarning = job.status == "cancelled"
         let isAbnormal = job.status != "done"
         let fileURL = localFileURL(for: job)
 
         return HStack(spacing: 11) {
-            directionBadge(incoming: job.incoming, danger: isDanger, muted: isAbnormal && !isDanger)
+            directionBadge(incoming: job.incoming)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -320,11 +321,17 @@ struct TransfersScreen: View {
                     if isAbnormal {
                         Text(statusText(job.status))
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(isDanger ? Color.red : Color.secondary)
+                            .foregroundStyle(
+                                isDanger
+                                    ? Color.red
+                                    : (isWarning ? Color.orange : Color.secondary)
+                            )
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(
-                                (isDanger ? Color.red.opacity(0.12) : Color(.tertiarySystemFill)),
+                                isDanger
+                                    ? Color.red.opacity(0.12)
+                                    : (isWarning ? Color.orange.opacity(0.14) : Color(.tertiarySystemFill)),
                                 in: Capsule()
                             )
                             .lineLimit(1)
@@ -398,26 +405,14 @@ struct TransfersScreen: View {
         .padding(.vertical, 2)
     }
 
-    private func directionBadge(incoming: Bool, danger: Bool, muted: Bool = false) -> some View {
+    private func directionBadge(incoming: Bool) -> some View {
         RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(
-                danger
-                    ? Color.red.opacity(0.14)
-                    : (muted
-                        ? Color(.tertiarySystemFill)
-                        : (incoming ? Color.accentColor.opacity(0.14) : Color(.tertiarySystemFill)))
-            )
+            .fill(incoming ? Color.accentColor.opacity(0.14) : Color(.tertiarySystemFill))
             .frame(width: 34, height: 34)
             .overlay {
                 Image(systemName: incoming ? "arrow.down.left" : "arrow.up.right")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(
-                        danger
-                            ? Color.red
-                            : (muted
-                                ? Color.secondary
-                                : (incoming ? Color.accentColor : Color.secondary))
-                    )
+                    .foregroundStyle(incoming ? Color.accentColor : Color.secondary)
             }
             .accessibilityHidden(true)
     }

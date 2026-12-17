@@ -1,6 +1,21 @@
 import SwiftUI
 import PhotosUI
 
+private enum ClipboardFilter: String, CaseIterable, Identifiable {
+    case all
+    case text
+    case image
+
+    var id: String { rawValue }
+    var titleKey: String {
+        switch self {
+        case .all: return "clipboardFilterAll"
+        case .text: return "clipboardFilterText"
+        case .image: return "clipboardFilterImage"
+        }
+    }
+}
+
 struct ClipboardScreen: View {
     @ObservedObject var model: DeviceModel
     @State private var text = ""
@@ -12,6 +27,9 @@ struct ClipboardScreen: View {
     @State private var thumbnails: [String: UIImage] = [:]
     @State private var loadingThumbs: Set<String> = []
     @State private var confirmClear = false
+    @State private var searchOpen = false
+    @State private var searchQuery = ""
+    @State private var filterKind: ClipboardFilter = .all
 
     private struct Preview: Identifiable {
         let id: String
@@ -21,6 +39,22 @@ struct ClipboardScreen: View {
 
     private var items: [Clip] {
         model.state?.clipboard ?? []
+    }
+
+    private var filteredItems: [Clip] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return items.filter { item in
+            if filterKind == .text && item.hasImage { return false }
+            if filterKind == .image && !item.hasImage { return false }
+            guard !q.isEmpty else { return true }
+            let source = (item.isIncoming ? item.peerName : t("fromSelf")).lowercased()
+            let body = (item.text ?? "").lowercased()
+            return source.contains(q) || body.contains(q)
+        }
+    }
+
+    private var hasActiveFilter: Bool {
+        filterKind != .all || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private static let timeFormatter: DateFormatter = {
@@ -82,6 +116,34 @@ struct ClipboardScreen: View {
                     }
                 }
 
+                if searchOpen && !items.isEmpty {
+                    Section {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(.secondary)
+                            TextField(t("clipboardSearchPlaceholder"), text: $searchQuery)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            if !searchQuery.isEmpty {
+                                Button {
+                                    searchQuery = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Picker("", selection: $filterKind) {
+                            ForEach(ClipboardFilter.allCases) { kind in
+                                Text(t(kind.titleKey)).tag(kind)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
+                    }
+                }
+
                 // Shared clipboard feed
                 if items.isEmpty {
                     Section {
@@ -91,9 +153,26 @@ struct ClipboardScreen: View {
                             subtitle: t("clipboardEmptyHint")
                         )
                     }
+                } else if filteredItems.isEmpty {
+                    Section {
+                        VStack(spacing: 10) {
+                            Text(t("clipboardNoMatch"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            if hasActiveFilter {
+                                Button(t("clipboardClearSearch")) {
+                                    searchQuery = ""
+                                    filterKind = .all
+                                }
+                                .font(.footnote.weight(.medium))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                    }
                 } else {
                     Section {
-                        ForEach(items) { item in
+                        ForEach(filteredItems) { item in
                             clipRow(item)
                                 .swipeActions(edge: .trailing) {
                                     Button(t("delete"), role: .destructive) {
@@ -111,10 +190,25 @@ struct ClipboardScreen: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if !items.isEmpty {
-                        Button(t("clear")) {
-                            confirmClear = true
+                        HStack(spacing: 14) {
+                            Button {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    searchOpen.toggle()
+                                    if !searchOpen {
+                                        searchQuery = ""
+                                        filterKind = .all
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: searchOpen ? "xmark.circle" : "magnifyingglass")
+                            }
+                            .accessibilityLabel(t("clipboardSearch"))
+
+                            Button(t("clear")) {
+                                confirmClear = true
+                            }
+                            .foregroundStyle(.red)
                         }
-                        .foregroundStyle(.red)
                     }
                 }
             }
@@ -202,8 +296,9 @@ struct ClipboardScreen: View {
                     if let thumb = thumbnails[item.id] {
                         Image(uiImage: thumb)
                             .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: 180)
+                            .scaledToFill()
+                            .frame(width: 224, height: 140)
+                            .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
                         HStack(spacing: 8) {

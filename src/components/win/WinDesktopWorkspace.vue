@@ -6,6 +6,7 @@ import type { Credentials, Grant, LinkProof, Provider } from '../../account'
 import type { Device, Job, UpdateInfo, UpdateState, View } from '../../desktop'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
 import { parseConnectionCode } from '../../utils/connectionCode'
+import { useMacShortcuts } from '../../composables/useMacShortcuts'
 import { useServiceConfig } from '../../composables/useServiceConfig'
 import AppTooltip from '../AppTooltip.vue'
 import Artwork from '../../Artwork.vue'
@@ -22,6 +23,8 @@ import WinShell, { type WinNavKey } from './WinShell.vue'
 const GENERATED_ACCOUNT_RE = /^user-[0-9a-f]{20}$/i
 
 const props = defineProps<{
+  mac?: boolean
+  modalOpen?: boolean
   view?: View
   devices: Device[]
   activeJobs: Job[]
@@ -85,6 +88,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:settingsOpen': [value: boolean]
+  navChange: [nav: WinNavKey]
+  refresh: []
   clearClipboardUnread: []
   openDevice: [device: Device]
   leaveStage: []
@@ -171,10 +176,29 @@ const miniTransfer = computed(() => {
   }
 })
 
-watch(activeNav, (nav) => {
-  if (nav !== 'clipboard' && clipboardSearchOpen.value) {
-    clipboardSearchOpen.value = false
-  }
+watch(
+  activeNav,
+  (nav) => {
+    emit('navChange', nav)
+    if (nav !== 'clipboard' && clipboardSearchOpen.value) {
+      clipboardSearchOpen.value = false
+    }
+  },
+  { immediate: true },
+)
+
+useMacShortcuts(Boolean(props.mac), {
+  enabled: computed(() => Boolean(props.mac && props.view && !props.view.revoked && !props.view.center?.blocked && props.view.joining == null)),
+  blocked: computed(() => Boolean(props.modalOpen)),
+  canBack: computed(() => Boolean(props.stageDevice)),
+  settingsOpen: computed(() => activeNav.value === 'settings'),
+  onTab: (key) => selectNav(key),
+  onSettings: () => selectNav('settings'),
+  onRefresh: () => emit('refresh'),
+  onBack: () => emit('leaveStage'),
+  onCloseSettings: () => {
+    selectNav(props.view?.center || props.devices.length ? 'devices' : 'home')
+  },
 })
 
 // Set smart initial page once view loads
@@ -323,6 +347,7 @@ async function handleBlockedLogout() {
 <template>
   <WinShell
     :active="activeNav"
+    :mac="mac"
     :clipboard-badge="clipboardUnread"
     :history-badge="activeJobs.length"
     :has-update="hasUpdate"

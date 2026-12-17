@@ -998,6 +998,14 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   animation: winCheckDraw 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.win-shell.is-mac .win-sidebar {
+  padding-top: 48px;
+}
+
+.win-top-drag.is-minimal {
+  height: 22px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .win-nav-slider,
   .win-seg-thumb,

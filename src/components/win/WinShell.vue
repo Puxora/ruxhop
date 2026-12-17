@@ -27,6 +27,8 @@ export type WinNavKey =
 
 const props = defineProps<{
   active: WinNavKey
+  mac?: boolean
+  hideWindowControls?: boolean
   clipboardBadge?: number
   historyBadge?: number
   hasUpdate?: boolean
@@ -88,7 +90,7 @@ async function handleWindowAction(action: 'minimize' | 'close') {
 </script>
 
 <template>
-  <div class="win-shell">
+  <div class="win-shell" :class="{ 'is-mac': mac }">
     <!-- Left Sidebar -->
     <aside class="win-sidebar">
       <div>
@@ -152,23 +154,29 @@ async function handleWindowAction(action: 'minimize' | 'close') {
 
     <!-- Right Luminous Canvas -->
     <section class="win-canvas">
-      <header class="win-top-drag window-drag-region" @mousedown="startWindowDrag">
-        <button
-          type="button"
-          class="win-ctrl-btn"
-          :aria-label="t('minimize')"
-          @click="handleWindowAction('minimize')"
-        >
-          <Minus />
-        </button>
-        <button
-          type="button"
-          class="win-ctrl-btn is-close"
-          :aria-label="t('close')"
-          @click="handleWindowAction('close')"
-        >
-          <X />
-        </button>
+      <header
+        class="win-top-drag window-drag-region"
+        :class="{ 'is-minimal': mac || hideWindowControls }"
+        @mousedown="startWindowDrag"
+      >
+        <template v-if="!mac && !hideWindowControls">
+          <button
+            type="button"
+            class="win-ctrl-btn"
+            :aria-label="t('minimize')"
+            @click="handleWindowAction('minimize')"
+          >
+            <Minus />
+          </button>
+          <button
+            type="button"
+            class="win-ctrl-btn is-close"
+            :aria-label="t('close')"
+            @click="handleWindowAction('close')"
+          >
+            <X />
+          </button>
+        </template>
       </header>
 
       <div class="win-body">

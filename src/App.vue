@@ -3,14 +3,13 @@ import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchEffect } fr
 import { useI18n } from 'vue-i18n'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import TitleBar from './components/TitleBar.vue'
 import { provideChrome } from './chrome'
 import { useTheme } from './theme'
 import { preferences } from './preferences'
 
 const { t, locale } = useI18n()
 useTheme()
-const chrome = provideChrome()
+provideChrome()
 
 const desktop = isTauri()
 const query = new URLSearchParams(location.search)
@@ -29,10 +28,6 @@ watchEffect(() => {
   localStorage.setItem(preferences.language, locale.value)
   document.title = t('title')
 })
-
-function handleBack() {
-  chrome.subpage.value?.onBack()
-}
 
 let offOpenSettings: UnlistenFn | undefined
 
@@ -58,15 +53,6 @@ onBeforeUnmount(() => {
 <template>
   <component :is="portal" v-if="portal" />
   <main v-else class="shell" :class="desktop ? 'desktop-shell' : 'web-shell'">
-    <TitleBar
-      v-if="!desktop"
-      :settings-open="settingsOpen"
-      :subpage="chrome.subpage.value"
-      :actions="chrome.actions.value"
-      :has-update="chrome.hasUpdate.value"
-      @back="handleBack"
-      @toggle-settings="settingsOpen = !settingsOpen"
-    />
     <div class="shell-stage">
       <component :is="surface" v-model:settings-open="settingsOpen" />
     </div>

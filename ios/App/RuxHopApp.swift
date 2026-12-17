@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 enum MainTab: Hashable {
+    case home
     case devices
     case clipboard
     case transfers
@@ -20,10 +21,10 @@ final class DeviceModel: ObservableObject {
     @Published var message: String?
     @Published var sending = false
     @Published var reconnecting = false
-    @Published var activeTab: MainTab = .devices
+    @Published var activeTab: MainTab = .home
     @Published var clipboardUnread = 0
-    @Published var choseLocalMode = false
 
+    private var initializedLanding = false
     private var lastClipboardSeq: UInt64?
     private var seenIncomingJobIDs: Set<String> = []
     private var initializedJobs = false
@@ -36,7 +37,25 @@ final class DeviceModel: ObservableObject {
         message = (error as? ClientFailure)?.localizedDescription ?? t("failed")
     }
 
+    func applyExternal(_ next: DeviceState) {
+        apply(next)
+    }
+
     private func apply(_ next: DeviceState) {
+        let prevCount = state?.devices.count ?? 0
+        let hadCenter = state?.center != nil
+
+        if !initializedLanding {
+            initializedLanding = true
+            activeTab = (next.center != nil || !next.devices.isEmpty) ? .devices : .home
+        } else if (!hadCenter && next.center != nil) || (next.devices.count > prevCount && activeTab == .home) {
+            activeTab = .devices
+        }
+
+        if let centerURL = next.center?.url {
+            ServiceConfig.shared.syncFromActiveCenter(centerURL)
+        }
+
         if let seq = next.clipboardSeq {
             if let prev = lastClipboardSeq, seq != prev,
                next.clipboard.first?.isIncoming == true,
@@ -55,9 +74,6 @@ final class DeviceModel: ObservableObject {
             initializedJobs = true
         }
         seenIncomingJobIDs = incomingIDs
-        if state?.center != nil && next.center == nil {
-            choseLocalMode = false
-        }
         state = next
     }
 
@@ -86,19 +102,16 @@ final class DeviceModel: ObservableObject {
         }
     }
 
-    func startLocalOnly() {
-        choseLocalMode = true
-        Task {
-            do {
-                if state?.internet == true {
-                    apply(try await client.start(share: false, network: false))
-                }
-                if state?.me == nil {
-                    apply(try await client.call("create", ["name": t("device"), "kind": "phone"]))
-                }
-            } catch {
-                show(error)
+    func ensureLanCode() async -> Bool {
+        do {
+            if state?.me == nil {
+                apply(try await client.call("create", ["name": t("device"), "kind": "phone"]))
             }
+            apply(try await client.call("invite"))
+            return true
+        } catch {
+            show(error)
+            return false
         }
     }
 
@@ -106,8 +119,8 @@ final class DeviceModel: ObservableObject {
         Task {
             do {
                 let next = try await client.call("leaveGroup")
-                choseLocalMode = false
                 apply(next)
+                activeTab = .home
             } catch {
                 show(error)
             }
@@ -304,12 +317,6 @@ struct DeviceHome: View {
                         .navigationTitle(t("home"))
                         .navigationBarTitleDisplayMode(.inline)
                     }
-                } else if shouldShowRootLogin(s) {
-                    NavigationStack {
-                        CenterLogin(model: model, isRootPage: true) {
-                            model.startLocalOnly()
-                        }
-                    }
                 } else {
                     mainTabs(s)
                 }
@@ -334,9 +341,6 @@ struct DeviceHome: View {
             } else if tab == .devices {
                 Task { await model.silentRefresh() }
             }
-        }
-        .sheet(item: Binding(get: { state?.invite }, set: { if $0 == nil { model.run("cancelInvite") } })) { item in
-            InviteCard(invite: item)
         }
         .alert(
             t(pending?.file == nil ? "compare" : "incoming"),
@@ -364,18 +368,19 @@ struct DeviceHome: View {
         }
     }
 
-    private func shouldShowRootLogin(_ s: DeviceState) -> Bool {
-        if s.me == nil { return true }
-        return s.center == nil && s.devices.isEmpty && !model.choseLocalMode
-    }
-
     private func mainTabs(_ s: DeviceState) -> some View {
         TabView(selection: $model.activeTab) {
+            ConnectScreen(model: model, state: s)
+                .tabItem {
+                    Label(t("tabConnect"), systemImage: "house")
+                }
+                .tag(MainTab.home)
+
             DevicesScreen(model: model, state: s)
-            .tabItem {
-                Label(t("tabDevices"), systemImage: "laptopcomputer.and.iphone")
-            }
-            .tag(MainTab.devices)
+                .tabItem {
+                    Label(t("tabDevices"), systemImage: "laptopcomputer.and.iphone")
+                }
+                .tag(MainTab.devices)
 
             ClipboardScreen(model: model)
                 .tabItem {

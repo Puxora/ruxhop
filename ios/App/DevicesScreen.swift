@@ -6,48 +6,20 @@ struct DevicesScreen: View {
     let state: DeviceState
 
     @AppStorage("showOfflineDevices") private var showOffline = false
-    @State private var grant: Invite?
     @State private var destination: Device?
     @State private var sendTarget: Device?
     @State private var pickingFiles = false
     @State private var pickingMedia = false
     @State private var editing: Device?
     @State private var isRefreshing = false
-    @State private var showingJoin = false
 
     private var sortedDevices: [Device] { state.devices.sortedForDisplay() }
     private var onlineDevices: [Device] { sortedDevices.filter(\.online) }
     private var offlineDevices: [Device] { sortedDevices.filter { !$0.online } }
-    private var canAddDevice: Bool {
-        state.center?.blocked == false || (state.id == state.owner && !state.devices.isEmpty)
-    }
 
     var body: some View {
         NavigationStack {
             List {
-                if state.center == nil {
-                    Section {
-                        NavigationLink {
-                            CenterLogin(model: model)
-                        } label: {
-                            HStack(spacing: 12) {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.accentColor.opacity(0.14))
-                                    .frame(width: 38, height: 38)
-                                    .overlay {
-                                        Image(systemName: "cloud")
-                                            .font(.system(size: 16, weight: .semibold))
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                Text(t("signIn"))
-                                    .font(.body.weight(.medium))
-                                    .foregroundStyle(.primary)
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-                }
-
                 // Local device identity card
                 Section {
                     if let name = state.me {
@@ -69,25 +41,14 @@ struct DevicesScreen: View {
                         EmptyStateCard(
                             icon: "laptopcomputer.and.iphone",
                             title: t("empty"),
-                            actionTitle: state.id == state.owner || state.center?.blocked == false ? t("invite") : nil,
+                            actionTitle: t("invite"),
                             actionIcon: "plus",
-                            action: (state.id == state.owner || state.center?.blocked == false) ? {
-                                if state.center?.blocked == false {
-                                    Task {
-                                        do { grant = try await model.client.grant() }
-                                        catch { model.show(error) }
-                                    }
-                                } else {
-                                    model.run("invite")
-                                }
-                            } : nil,
-                            secondaryActionTitle: state.center == nil ? t("joinDevice") : nil,
-                            secondaryActionIcon: "qrcode.viewfinder",
-                            secondaryAction: state.center == nil ? { showingJoin = true } : nil
+                            action: {
+                                model.activeTab = .home
+                            }
                         )
                     }
                 } else {
-                    // Online devices section (expanded by default)
                     Section {
                         if onlineDevices.isEmpty {
                             HStack(spacing: 10) {
@@ -110,7 +71,6 @@ struct DevicesScreen: View {
                         }
                     }
 
-                    // Collapsible offline devices section (Shadowrocket-inspired)
                     if !offlineDevices.isEmpty {
                         Section {
                             DisclosureGroup(
@@ -142,25 +102,16 @@ struct DevicesScreen: View {
             }
             .listStyle(.insetGrouped)
             .scrollIndicators(.hidden)
-            .navigationTitle(t("home"))
+            .navigationTitle(t("tabDevices"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    if canAddDevice {
-                        Button {
-                            if state.center?.blocked == false {
-                                Task {
-                                    do { grant = try await model.client.grant() }
-                                    catch { model.show(error) }
-                                }
-                            } else {
-                                model.run("invite")
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel(t(state.center?.blocked == false ? "grantTitle" : "invite"))
+                    Button {
+                        model.activeTab = .home
+                    } label: {
+                        Image(systemName: "plus")
                     }
+                    .accessibilityLabel(t("invite"))
                 }
             }
             .refreshable {
@@ -193,11 +144,7 @@ struct DevicesScreen: View {
                     Button(t("cancel"), role: .cancel) { sendTarget = nil }
                 }
             }
-            .sheet(item: $grant) { InviteCard(invite: $0, account: true) }
             .sheet(item: $editing) { DeviceDetails(device: $0, model: model) }
-            .sheet(isPresented: $showingJoin) {
-                JoinGroupSheet(model: model, deviceName: state.me ?? t("device"))
-            }
             .sheet(isPresented: $pickingMedia) {
                 MediaPicker { urls, folder in
                     pickingMedia = false
@@ -273,66 +220,5 @@ struct DevicesScreen: View {
         isRefreshing = true
         defer { isRefreshing = false }
         await model.manualRefresh()
-    }
-}
-
-private struct JoinGroupSheet: View {
-    @ObservedObject var model: DeviceModel
-    let deviceName: String
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var invitation = ""
-    @State private var scanner = false
-
-    private var trimmed: String {
-        invitation.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Button {
-                        scanner = true
-                    } label: {
-                        Label(t("scan"), systemImage: "qrcode.viewfinder")
-                    }
-                    TextField(t("paste"), text: $invitation)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                Section {
-                    Button {
-                        model.run("join", ["name": deviceName, "kind": "phone", "ticket": trimmed])
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Text(t("join"))
-                                .fontWeight(.semibold)
-                            Spacer()
-                        }
-                    }
-                    .disabled(trimmed.isEmpty)
-                }
-            }
-            .navigationTitle(t("join"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(t("cancel")) { dismiss() }
-                }
-            }
-            .sheet(isPresented: $scanner) {
-                ScannerScreen { value in
-                    scanner = false
-                    if let value {
-                        invitation = value
-                    } else {
-                        model.message = t("perm")
-                    }
-                }
-            }
-        }
     }
 }

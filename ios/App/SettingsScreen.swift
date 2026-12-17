@@ -2,10 +2,13 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @ObservedObject var model: DeviceModel
+    @ObservedObject private var service = ServiceConfig.shared
     @State private var confirmClear = false
     @State private var confirmSignOut = false
     @State private var confirmLeaveGroup = false
     @State private var grant: Invite?
+    @State private var testingServer = false
+    @State private var serverProbeOK: Bool?
 
     private var appVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.5.3"
@@ -15,6 +18,8 @@ struct SettingsScreen: View {
         NavigationStack {
             Form {
                 if let s = model.state {
+                    serviceSection
+
                     AccountEntry(
                         model: model,
                         showSignOut: false,
@@ -122,6 +127,56 @@ struct SettingsScreen: View {
         }
     }
 
+    private var serviceSection: some View {
+        Section(t("serviceSection")) {
+            Picker(t("serviceSection"), selection: $service.mode) {
+                Text(t("serviceOfficial")).tag(ServiceMode.official)
+                Text(t("serviceSelfhosted")).tag(ServiceMode.selfhosted)
+            }
+            .pickerStyle(.segmented)
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+
+            if service.mode == .selfhosted {
+                HStack(spacing: 10) {
+                    TextField(
+                        text: $service.customURL,
+                        prompt: Text(verbatim: "https://center.example.com")
+                    ) {
+                        EmptyView()
+                    }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .onChange(of: service.customURL) { _ in
+                        serverProbeOK = nil
+                    }
+
+                    Button {
+                        Task {
+                            testingServer = true
+                            serverProbeOK = await service.testCustomServer()
+                            testingServer = false
+                        }
+                    } label: {
+                        if testingServer {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else if let ok = serverProbeOK {
+                            Text(t(ok ? "serviceConnected" : "serviceFailed"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(ok ? Color.green : Color.red)
+                        } else {
+                            Text(t("serviceTest"))
+                                .font(.subheadline.weight(.medium))
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(testingServer || service.customURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
     private func settingsLabel(_ title: String, icon: String) -> some View {
         Label {
             Text(title)
@@ -190,29 +245,16 @@ struct DeviceDetails: View {
                 }
 
                 if let s = model.state {
-                    if s.owner == s.id || s.center != nil {
-                        Section {
-                            Button(t("remove"), role: .destructive) { removing = true }
-                                .confirmationDialog(t("remove"), isPresented: $removing, titleVisibility: .visible) {
-                                    Button(t("remove"), role: .destructive) {
-                                        if s.center != nil { model.center(["op": "remove", "target": device.id]) }
-                                        else { model.run("revoke", ["id": device.id]) }
-                                        dismiss()
-                                    }
-                                    Button(t("cancel"), role: .cancel) {}
+                    Section {
+                        Button(t("remove"), role: .destructive) { removing = true }
+                            .confirmationDialog(t("remove"), isPresented: $removing, titleVisibility: .visible) {
+                                Button(t("remove"), role: .destructive) {
+                                    if s.center != nil { model.center(["op": "remove", "target": device.id]) }
+                                    else { model.run("revoke", ["id": device.id]) }
+                                    dismiss()
                                 }
-                        }
-                    } else {
-                        Section {
-                            Button(t("leaveGroup"), role: .destructive) { removing = true }
-                                .confirmationDialog(t("leaveGroupConfirm"), isPresented: $removing, titleVisibility: .visible) {
-                                    Button(t("leaveGroup"), role: .destructive) {
-                                        model.leaveLocalGroup()
-                                        dismiss()
-                                    }
-                                    Button(t("cancel"), role: .cancel) {}
-                                }
-                        }
+                                Button(t("cancel"), role: .cancel) {}
+                            }
                     }
                 }
             }

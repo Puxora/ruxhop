@@ -1,50 +1,23 @@
 <script setup lang="ts">
 import { ref, computed, watch, watchEffect, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  Laptop,
-  Smartphone,
-  Plus,
-  RefreshCw,
-  History,
-  Monitor,
-  Clipboard,
-  Cloud,
-  CloudOff,
-  Ellipsis,
-  Globe,
-  X,
-  Files,
-  Trash2,
-  ChevronRight,
-  QrCode,
-  UploadCloud,
-} from 'lucide-vue-next'
+import { UploadCloud } from 'lucide-vue-next'
 import QRCode from 'qrcode'
 import { invoke } from '@tauri-apps/api/core'
-import type { Credentials, Grant } from './account'
-import CenterLogin from './CenterLogin.vue'
-import type { LinkProof } from './account'
-import Artwork from './Artwork.vue'
-import AppTooltip from './components/AppTooltip.vue'
-import ClipboardPanel, { type ClipboardDisplayItem } from './components/ClipboardPanel.vue'
+import type { Credentials, Grant, LinkProof } from './account'
+import type { ClipboardDisplayItem } from './components/ClipboardPanel.vue'
 import DesktopModals from './components/DesktopModals.vue'
-import DeviceIdChip from './components/DeviceIdChip.vue'
-import MacSidebar, { type SidebarNavItem } from './components/MacSidebar.vue'
-import MacToolbar from './components/MacToolbar.vue'
-import TransferCard from './components/TransferCard.vue'
-import TransferStage, { type StageMode } from './components/TransferStage.vue'
-import DesktopSettings from './components/DesktopSettings.vue'
+import type { StageMode } from './components/TransferStage.vue'
 import WinDesktopWorkspace from './components/win/WinDesktopWorkspace.vue'
-import { isMacDesktop, startWindowDrag, useChrome } from './chrome'
+import type { WinNavKey } from './components/win/WinShell.vue'
+import { isMacDesktop, useChrome } from './chrome'
 import { useAutoRefresh } from './composables/useAutoRefresh'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
-import { useMacShortcuts } from './composables/useMacShortcuts'
 import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
 import { linkLabel } from './utils/links'
 import { size } from './i18n'
-import { formatHistoryTime, formatMiddleEllipsis, groupByDate, type DateGroupKey } from './utils/format'
+import { formatMiddleEllipsis, groupByDate } from './utils/format'
 
 const props = defineProps<{ settingsOpen?: boolean }>()
 const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
@@ -77,9 +50,7 @@ const { t, locale, te } = useI18n()
 const { setHasUpdate } = useChrome()
 const mac = isMacDesktop()
 
-const login = ref(false)
-const choseLocalMode = ref(false)
-const page = ref<'home' | 'clipboard' | 'history'>('home')
+const activeNav = ref<WinNavKey>('home')
 const clipboardUnread = ref(0)
 const clipboardSending = ref(false)
 const panel = ref('')
@@ -123,12 +94,6 @@ const groupedRecentJobs = computed(() => groupByDate(recentJobs.value))
 const sendingJob = computed(() => activeJobs.value.find((j) => !j.incoming))
 const incomingJob = computed(() => activeJobs.value.find((j) => j.incoming))
 
-const dateGroupLabels: Record<DateGroupKey, string> = {
-  today: 'dateToday',
-  yesterday: 'dateYesterday',
-  earlier: 'dateEarlier',
-}
-
 const clipboardItems = computed<ClipboardDisplayItem[]>(() =>
   (v.value?.clipboard ?? []).map((item) => ({
     id: item.id,
@@ -148,7 +113,7 @@ watch(
   (next, prev) => {
     if (next === undefined || prev === undefined || next === prev) return
     const latest = v.value?.clipboard?.[0]
-    if (latest?.incoming && page.value !== 'clipboard') {
+    if (latest?.incoming && activeNav.value !== 'clipboard') {
       clipboardUnread.value += 1
     }
   },
@@ -276,130 +241,18 @@ const miniPercent = computed(() => {
   return Math.min(100, Math.round((miniJob.value.done / (miniJob.value.size || 1)) * 100))
 })
 
-// Synchronize unified single-row TitleBar subpage chrome
-const showRootLogin = computed(
-  () =>
-    Boolean(v.value) &&
-    !v.value!.revoked &&
-    !v.value!.center?.blocked &&
-    v.value!.joining == null &&
-    !props.settingsOpen &&
-    (!v.value!.me || (!v.value!.center && devices.value.length === 0 && !choseLocalMode.value)),
-)
-const showLoginScreen = computed(() => login.value || showRootLogin.value)
-
-const showMacSplit = computed(
-  () =>
-    mac &&
-    Boolean(v.value?.me) &&
-    !showRootLogin.value &&
-    !v.value?.revoked &&
-    !v.value?.center?.blocked &&
-    v.value?.joining == null,
-)
-
-const sidebarItems = computed<SidebarNavItem[]>(() => [
-  {
-    key: 'home',
-    label: t('tabDevices'),
-    icon: Monitor,
-    subtleCount: onlineCount.value || undefined,
-  },
-  {
-    key: 'clipboard',
-    label: t('tabClipboard'),
-    icon: Clipboard,
-    badge: clipboardUnread.value || undefined,
-  },
-  {
-    key: 'history',
-    label: t('tabHistory'),
-    icon: History,
-    badge: activeJobs.value.length || undefined,
-  },
-])
-
-const macShowBack = computed(
-  () => login.value || Boolean(stagePeerId.value && stageDevice.value),
-)
-
-const macBackLabel = computed(() => {
-  if (stagePeerId.value && stageDevice.value) return t('tabDevices')
-  return t('back')
-})
-
-const macHeaderTitle = computed(() => {
-  if (login.value) return ''
-  if (props.settingsOpen) return t('settings')
-  if (page.value === 'clipboard') return t('tabClipboard')
-  if (page.value === 'history') return t('history')
-  return t('home')
-})
-
-const macHeaderSubtitle = computed(() => {
-  if (login.value || props.settingsOpen) return ''
-  if (page.value === 'home' && devices.value.length) {
-    const total = t('deviceCount', { n: devices.value.length })
-    return onlineCount.value ? `${total} · ${t('onlineCount', { n: onlineCount.value })}` : total
-  }
-  if (page.value === 'clipboard' && clipboardItems.value.length) {
-    return t('clipboardCount', { n: clipboardItems.value.length })
-  }
-  if (page.value === 'history' && recentJobs.value.length) {
-    return t('recordCount', { n: recentJobs.value.length })
-  }
-  return ''
-})
-
-function handleMacBack() {
-  if (login.value) {
-    login.value = false
-    return
-  }
-  if (stagePeerId.value) leaveStage()
-}
-
-function selectMacTab(key: 'home' | 'clipboard' | 'history') {
-  login.value = false
-  closeSettings()
-  if (stagePeerId.value) leaveStage()
-  page.value = key
-  if (key === 'clipboard') clipboardUnread.value = 0
-}
-
-function openMacSettings() {
-  login.value = false
-  if (stagePeerId.value) leaveStage()
-  emit('update:settingsOpen', true)
-}
-
-useMacShortcuts(mac, {
-  enabled: showMacSplit,
-  blocked: computed(() => Boolean(req.value || panel.value)),
-  canBack: macShowBack,
-  settingsOpen: computed(() => Boolean(props.settingsOpen)),
-  onTab: selectMacTab,
-  onSettings: openMacSettings,
-  onRefresh: () => {
-    void refresh()
-  },
-  onBack: handleMacBack,
-  onCloseSettings: closeSettings,
-})
-
 useAutoRefresh(
   () =>
     Boolean(v.value?.me) &&
     !v.value?.revoked &&
     !v.value?.center?.blocked &&
-    page.value === 'home' &&
-    !props.settingsOpen &&
-    !login.value,
+    activeNav.value === 'devices' &&
+    !props.settingsOpen,
   () => {
     if (v.value?.center) void center({ op: 'list' }).catch(() => {})
     void act('refresh')
   },
-  page,
+  activeNav,
 )
 
 onBeforeUnmount(() => {
@@ -448,27 +301,12 @@ const center = async <T = unknown,>(request: object) => {
   return data
 }
 
-async function useLan() {
-  choseLocalMode.value = true
-  if (v.value?.internet && !(await act('network', { value: false }))) return
-  if (!v.value?.me) {
-    const localName = preferredLoginName.value || t('defaultName')
-    if (!(await act('create', { name: localName, kind: 'desktop' }))) return
-  }
-  login.value = false
-  closeSettings()
-  page.value = 'home'
-}
-
 async function linkIdentity({ proof, provider }: LinkProof) {
   await center({ op: 'link', proof, provider })
 }
 
 async function signIn(data: Credentials) {
   await center(data)
-  choseLocalMode.value = false
-  page.value = 'home'
-  login.value = false
   closeSettings()
   close()
   if (!v.value?.internet) panel.value = 'internet'
@@ -477,9 +315,7 @@ async function signIn(data: Credentials) {
 async function logout() {
   if (v.value?.center?.blocked) await center({ op: 'leave' })
   else await center({ op: 'remove', target: v.value?.id })
-  choseLocalMode.value = false
   stagePeerId.value = ''
-  page.value = 'home'
   closeSettings()
   close()
 }
@@ -494,9 +330,7 @@ async function confirmLogout() {
 
 async function confirmLeaveGroup() {
   if (!(await act('leaveGroup'))) return
-  choseLocalMode.value = false
   stagePeerId.value = ''
-  page.value = 'home'
   closeSettings()
   close()
 }
@@ -594,13 +428,6 @@ function openUpdateDownload() {
   const targetUrl = updateInfo.value?.downloadUrl || updateInfo.value?.url || v.value?.repoUrl
   if (targetUrl) void openExternal(targetUrl)
   close()
-}
-
-function deviceIcon(kind: string) {
-  if (kind === 'phone') return Smartphone
-  if (kind === 'web') return Globe
-  if (kind === 'laptop') return Laptop
-  return Monitor
 }
 
 function deviceMeta(d: Device) {
@@ -719,21 +546,8 @@ function close() {
   panel.value = ''
 }
 
-async function add() {
-  if (v.value?.center) {
-    panel.value = v.value.center.relay && v.value.internet ? 'grant' : 'add'
-    return
-  }
-  await inviteGuest()
-}
-
 async function inviteGuest() {
   if (await act('invite')) panel.value = 'invite'
-}
-
-function openJoinModal() {
-  joinTicket.value = ''
-  panel.value = 'join'
 }
 
 async function submitJoin() {
@@ -904,7 +718,6 @@ watch(dropped, (list) => {
   }
   stagePeerId.value = ''
   stageOutcome.value = undefined
-  page.value = 'home'
   closeSettings()
   close()
 })
@@ -913,7 +726,6 @@ watch(
   () => props.settingsOpen,
   (open) => {
     if (open) {
-      login.value = false
       close()
     }
   },
@@ -922,7 +734,8 @@ watch(
 
 <template>
   <WinDesktopWorkspace
-    v-if="!mac"
+    :mac="mac"
+    :modal-open="Boolean(req || panel)"
     :view="v"
     :devices="devices"
     :active-jobs="activeJobs"
@@ -965,6 +778,8 @@ watch(
     :join-with-ticket="joinWithTicket"
     :copy-clipboard="handleCopyClipboard"
     @update:settings-open="emit('update:settingsOpen', $event)"
+    @nav-change="(nav) => (activeNav = nav)"
+    @refresh="refresh"
     @clear-clipboard-unread="clipboardUnread = 0"
     @open-device="openStage"
     @leave-stage="leaveStage"
@@ -1007,423 +822,6 @@ watch(
     @notify="notify"
   />
 
-  <div v-else :class="showMacSplit ? 'mac-workspace' : 'shell-workspace'">
-    <MacSidebar
-      v-if="showMacSplit"
-      :active-key="page"
-      :items="sidebarItems"
-      :settings-open="settingsOpen"
-      :has-update="Boolean(updateInfo?.available)"
-      :internet="v?.internet"
-      :mini-name="miniJob?.name"
-      :mini-status="miniJob ? `${t('status.' + miniJob.status)} · ${miniPercent}%` : undefined"
-      @select="selectMacTab"
-      @open-settings="openMacSettings"
-      @open-mini-job="openMiniJob"
-    />
-
-    <div :class="showMacSplit ? 'mac-main' : 'shell-workspace'">
-      <header
-        v-if="mac && !showMacSplit"
-        class="mac-standalone-bar window-drag-region"
-        @mousedown="startWindowDrag"
-      >
-        <div class="mac-standalone-brand">
-          <img src="/ruxhop.png" alt="" class="mac-standalone-logo" draggable="false" />
-          <span class="mac-standalone-name">{{ t('title') }}</span>
-        </div>
-      </header>
-
-      <MacToolbar
-        v-else-if="showMacSplit"
-        :title="macHeaderTitle"
-        :subtitle="macHeaderSubtitle"
-        :show-back="macShowBack"
-        :back-label="macBackLabel"
-        :divider="!stagePeerId && !login"
-        @back="handleMacBack"
-      >
-        <template #actions>
-          <template v-if="stagePeerId && stageDevice">
-            <AppTooltip :content="t('manage')" placement="bottom">
-              <button
-                type="button"
-                class="icon-btn"
-                :aria-label="t('manage')"
-                @click="selectEdit(stageDevice)"
-              >
-                <Ellipsis />
-              </button>
-            </AppTooltip>
-          </template>
-          <template v-else-if="!settingsOpen && !login && page === 'home'">
-            <AppTooltip v-if="host && devices.length" :content="t('invite')" placement="bottom">
-              <button
-                type="button"
-                class="icon-btn"
-                :aria-label="t('invite')"
-                @click="add"
-              >
-                <Plus />
-              </button>
-            </AppTooltip>
-          </template>
-          <button
-            v-else-if="!settingsOpen && !login && page === 'clipboard' && clipboardItems.length"
-            type="button"
-            class="toolbar-text-btn is-danger"
-            @click="handleClearClipboard"
-          >
-            <Trash2 />
-            <span>{{ t('clear') }}</span>
-          </button>
-          <button
-            v-else-if="!settingsOpen && !login && page === 'history' && recentJobs.length"
-            type="button"
-            class="toolbar-text-btn is-danger"
-            @click="panel = 'clear'"
-          >
-            <Trash2 />
-            <span>{{ t('clear') }}</span>
-          </button>
-        </template>
-      </MacToolbar>
-
-      <div v-if="!v" class="centered-view">
-        <div class="centered-card is-text-center">
-          <p class="info-sub">{{ t('loading') }}</p>
-        </div>
-      </div>
-
-      <CenterLogin
-        v-else-if="showLoginScreen"
-        desktop
-        :hide-back="!mac || showMacSplit || showRootLogin"
-        :initial-name="preferredLoginName"
-        :submit="signIn"
-        :allow-local="!v.center && !v.revoked"
-        @local="useLan"
-        @back="login = false"
-      />
-
-  <section v-else-if="settingsOpen" class="scroll-area">
-    <DesktopSettings
-      desktop
-      :center="v.center"
-      :update-pool="updatePool"
-      :link-identity="linkIdentity"
-      :me="v.me"
-      :id="v.id"
-      :host="host"
-      :internet="v.internet"
-      :auto-all="v.autoAll ?? true"
-      :clipboard-sync="v.clipboardSync ?? true"
-      :autostart="v.autostart"
-      :context-menu="v.contextMenu"
-      :can-context-menu="v.canContextMenu"
-      :wake-shortcut="v.wakeShortcut"
-      :wake-shortcut-active="v.wakeShortcutActive"
-      :auto-update="v.autoUpdate ?? true"
-      :version="v.version"
-      :update-state="updateState"
-      :update-info="updateInfo"
-      :inbox="v.inbox"
-      :busy="sending"
-      :can-leave-group="!v.center && Boolean(v.me) && devices.length > 0"
-      :issue="issue"
-      :rename="rename"
-      :logout="logout"
-      @login="
-        () => {
-          closeSettings()
-          login = true
-        }
-      "
-      @toggle-network="network"
-      @toggle-auto-all="toggleAutoAll"
-      @toggle-clipboard-sync="toggleClipboardSync"
-      @toggle-autostart="toggleAutostart"
-      @toggle-context-menu="toggleContextMenu"
-      @update-shortcut="updateShortcut"
-      @pause-shortcut="pauseShortcut"
-      @toggle-auto-update="toggleAutoUpdate"
-      @check-update="handleCheckUpdate"
-      @open-update="panel = 'update'"
-      @open-repo="openRepo"
-      @open-inbox="act('inbox')"
-      @authorize="panel = 'grant'"
-      @request-logout="panel = 'logout'"
-      @request-leave-group="panel = 'leaveGroup'"
-    />
-  </section>
-
-  <section v-else-if="v.center?.blocked" class="centered-view">
-    <div class="centered-card is-text-center surface-card">
-      <h1 class="page-title">{{ t('revoked') }}</h1>
-      <div class="btn-row">
-        <button type="button" class="btn btn-secondary" @click="logout().catch(problem)">
-          {{ t('localMode') }}
-        </button>
-        <button type="button" class="btn btn-primary" @click="login = true">
-          {{ t('signIn') }}
-        </button>
-      </div>
-    </div>
-  </section>
-
-  <section v-else-if="v.revoked" class="centered-view">
-    <div class="centered-card is-text-center surface-card">
-      <h1 class="page-title">{{ t('revoked') }}</h1>
-      <div class="btn-row">
-        <button type="button" class="btn btn-secondary" @click="act('reset')">
-          {{ t('reset') }}
-        </button>
-        <button type="button" class="btn btn-primary" @click="login = true">
-          {{ t('signIn') }}
-        </button>
-      </div>
-    </div>
-  </section>
-
-  <section v-else-if="v.joining != null" class="centered-view">
-    <div class="centered-card is-text-center">
-      <Artwork />
-      <h1 class="page-title">{{ v.joining ? t('verify') : t('connecting') }}</h1>
-      <strong v-if="v.joining" class="verify-code">{{ v.joining }}</strong>
-      <p class="info-sub">{{ t('wait') }}</p>
-    </div>
-  </section>
-
-  <!-- Immersive Single-Device Transfer Stage -->
-  <TransferStage
-    v-else-if="stagePeerId && stageDevice"
-    :peer-name="stageDevice.name"
-    :peer-kind="stageDevice.kind"
-    :peer-meta="deviceMeta(stageDevice)"
-    :peer-online="stageDevice.online"
-    :mode="stageMode"
-    :incoming="stageDirection === 'receive'"
-    :phase="
-      stageActiveJob?.status ||
-      (stageDirection === 'receive' && incomingBatch?.waitingNext
-        ? 'receiving'
-        : v.batch?.running
-          ? 'packing'
-          : undefined)
-    "
-    :file-name="
-      stageActiveJob?.name ||
-      (stageDirection === 'receive' && incomingBatch?.waitingNext
-        ? incomingBatch.lastFileName
-        : undefined) ||
-      stageOutcome?.fileName
-    "
-    :done-bytes="stageActiveJob?.done"
-    :total-bytes="stageActiveJob?.size || stageOutcome?.totalBytes"
-    :batch-id="stageBatchMeta.id"
-    :batch-kind="stageBatchMeta.kind"
-    :batch-done-bytes="stageBatchMeta.doneBytes"
-    :batch-total-bytes="stageBatchMeta.totalBytes"
-    :item-index="stageBatchMeta.index"
-    :item-count="stageBatchMeta.count"
-    :outcome-count="stageOutcome?.outcomeCount"
-    :expected-count="stageOutcome?.expectedCount"
-    :outcome-kind="stageOutcome?.outcomeKind"
-    :error-code="stageOutcome?.errorCode"
-    :can-reveal="stageOutcome?.canReveal"
-    :can-retry="stageOutcome?.canRetry"
-    :drag-active="dragging"
-    allow-folder
-    @back="leaveStage"
-    @pick-files="stagePick('pick')"
-    @pick-folder="stagePick('folder')"
-    @cancel="stageCancel"
-    @retry="stageRetry"
-    @reveal="stageReveal"
-    @reset="resetStage"
-  />
-
-  <template v-else>
-    <section :key="page" class="scroll-area">
-      <div v-if="page === 'home'" class="content-wrap" :class="{ 'is-empty-home': !devices.length }">
-        <button v-if="!v.center" type="button" class="center-entry-card" @click="login = true">
-          <span class="center-entry-icon" aria-hidden="true">
-            <Cloud />
-          </span>
-          <span class="info">
-            <span class="info-title">{{ t('signIn') }}</span>
-          </span>
-          <ChevronRight class="center-entry-chevron" />
-        </button>
-
-        <button
-          v-else-if="v.center.disconnected || v.center.expires <= clock"
-          type="button"
-          class="banner is-notice"
-          :class="{ 'is-expired': v.center.expires <= clock }"
-          @click="refresh"
-        >
-          <span class="notice-icon" aria-hidden="true">
-            <CloudOff />
-          </span>
-          <span class="info banner-text">
-            {{ t(v.center.expires <= clock ? 'leaseExpired' : 'cached') }}
-          </span>
-          <span class="notice-action">{{ t('retry') }}</span>
-        </button>
-
-        <div v-if="dropped.length" class="banner is-brand">
-          <Files />
-          <div class="info">
-            <AppTooltip :content="droppedPreview" block>
-              <span class="banner-text">
-                {{ t('files', { n: dropped.length }) }} · {{ t('choose') }}
-              </span>
-            </AppTooltip>
-          </div>
-          <span class="banner-size-label">{{ droppedSizeLabel }}</span>
-          <AppTooltip :content="t('cancel')">
-            <button type="button" class="icon-btn" :aria-label="t('cancel')" @click="discard">
-              <X />
-            </button>
-          </AppTooltip>
-        </div>
-
-        <div v-if="!showMacSplit && devices.length" class="section-bar">
-          <span class="section-label">
-            {{ t('deviceCount', { n: devices.length }) }}
-            <template v-if="onlineCount"> · {{ t('onlineCount', { n: onlineCount }) }}</template>
-          </span>
-        </div>
-
-        <div class="device-list">
-          <DeviceIdChip
-            :key="v.id"
-            :id="v.id"
-            :local-name="v.me"
-            :status-text="`${t('online')} · ${t(v.internet ? 'wan' : 'local')}`"
-            online
-            @copied="notify(t('copied'))"
-            @failed="notify(t('copyFailed'))"
-          >
-            <Monitor />
-          </DeviceIdChip>
-          <div
-            v-for="d in devices"
-            :key="d.id"
-            class="device-row"
-            :class="{ 'is-offline': !d.online }"
-          >
-            <button type="button" class="device-main" @click="openStage(d)">
-              <span class="device-avatar" :class="{ 'is-online': d.online }">
-                <component :is="deviceIcon(d.kind)" />
-              </span>
-              <span class="info">
-                <AppTooltip :content="d.name" only-when-truncated block>
-                  <span class="info-title">{{ d.name }}</span>
-                </AppTooltip>
-                <span class="info-sub">{{ deviceMeta(d) }}</span>
-              </span>
-            </button>
-
-            <AppTooltip :content="t('manage')">
-              <button
-                type="button"
-                class="icon-btn device-more"
-                :aria-label="t('manage')"
-                @click="selectEdit(d)"
-              >
-                <Ellipsis />
-              </button>
-            </AppTooltip>
-          </div>
-        </div>
-
-        <div v-if="!devices.length" class="empty-state">
-          <Artwork />
-          <h2>{{ t('empty') }}</h2>
-          <div class="empty-actions">
-            <button v-if="host" type="button" class="btn btn-primary" @click="add">
-              <Plus />{{ t('invite') }}
-            </button>
-            <button v-if="!v.center" type="button" class="btn btn-secondary" @click="openJoinModal">
-              <QrCode />{{ t('joinDevice') }}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div v-else-if="page === 'clipboard'" class="content-wrap">
-        <ClipboardPanel
-          :items="clipboardItems"
-          :sending="clipboardSending"
-          can-save
-          @send-text="handleSendClipboardText"
-          @send-image="handleSendClipboardImage"
-          :copy-item="handleCopyClipboard"
-          @save-item="handleSaveClipboard"
-          @remove-item="handleRemoveClipboard"
-          @error="problem"
-        />
-      </div>
-
-      <div v-else class="content-wrap">
-        <div v-if="!activeJobs.length && !recentJobs.length" class="empty-state">
-          <div class="empty-icon">
-            <History />
-          </div>
-          <h2>{{ t('emptyHistory') }}</h2>
-        </div>
-
-        <template v-else>
-          <template v-if="activeJobs.length">
-            <div class="section-bar">
-              <span class="section-label">{{ t('activeTransfers') }}</span>
-            </div>
-            <div class="group-card">
-              <TransferCard
-                v-for="job in activeJobs"
-                :key="job.id"
-                :name="job.name"
-                :peer-name="jobPeerName(job)"
-                :bytes="job.size"
-                :status="job.status"
-                :incoming="job.incoming"
-                :done-bytes="job.done"
-                active
-                @cancel="act('cancel', { id: job.id })"
-              />
-            </div>
-          </template>
-
-          <template v-for="group in groupedRecentJobs" :key="group.key">
-            <div class="section-bar">
-              <span class="section-label">{{ t(dateGroupLabels[group.key]) }}</span>
-            </div>
-            <div class="group-card">
-              <TransferCard
-                v-for="job in group.items"
-                :key="job.id"
-                :name="job.name"
-                :peer-name="jobPeerName(job)"
-                :bytes="job.size"
-                :time-label="formatHistoryTime(job.time, group.key, locale)"
-                :status="job.status"
-                :incoming="job.incoming"
-                :can-reveal="canRevealJob(job)"
-                can-delete
-                @reveal="act('reveal', { id: job.id })"
-                @remove="act('removeHistory', { id: job.id })"
-              />
-            </div>
-          </template>
-        </template>
-      </div>
-    </section>
-  </template>
-    </div>
-  </div>
-
   <div v-if="dragging && v?.me && !stagePeerId" class="drop-overlay">
     <UploadCloud />
     <span>{{ t('dropRelease') }}</span>
@@ -1464,6 +862,4 @@ watch(
     @open-update-download="openUpdateDownload"
     @notify="notify"
   />
-
-  <div v-if="mac && message" class="toast" role="status">{{ message }}</div>
 </template>

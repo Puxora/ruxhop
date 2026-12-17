@@ -20,7 +20,15 @@ struct CenterState: Decodable {
     let blocked, disconnected: Bool
     let expires: UInt64
 
+    var isOfficial: Bool {
+        let normalized = url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalized == "https://app.ruxhop.com" || normalized.hasPrefix("https://app.ruxhop.com/")
+    }
+
     var displayHost: String {
+        if isOfficial {
+            return t("serviceOfficial")
+        }
         if let comps = URLComponents(string: url), let host = comps.host {
             if let port = comps.port { return "\(host):\(port)" }
             return host
@@ -127,7 +135,15 @@ struct Request: Decodable, Identifiable {
 
 struct Invite: Decodable, Identifiable {
     let ticket: String
+    let code: String?
+    let until: UInt64?
     var id: String { ticket }
+
+    init(ticket: String, code: String? = nil, until: UInt64? = nil) {
+        self.ticket = ticket
+        self.code = code
+        self.until = until
+    }
 }
 
 struct Transfer: Decodable, Identifiable {
@@ -363,8 +379,15 @@ final class DeviceClient: @unchecked Sendable {
                     guard let center = current.center else { throw ClientFailure("notpaired") }
                     let result = try self.rawLocked("center", ["request": ["op": "grant"]])
                     guard let token = result["token"] as? String else { throw ClientFailure() }
+                    let expires = (result["expires"] as? UInt64)
+                        ?? (result["expires"] as? Int).map(UInt64.init)
+                        ?? UInt64(Date().timeIntervalSince1970) + 120
                     let data = try JSONSerialization.data(withJSONObject: [center.url, token])
-                    continuation.resume(returning: Invite(ticket: "ruxhop:login:1:" + data.base64EncodedString()))
+                    continuation.resume(returning: Invite(
+                        ticket: "ruxhop:login:1:" + data.base64EncodedString(),
+                        code: token,
+                        until: expires
+                    ))
                 } catch {
                     continuation.resume(throwing: error)
                 }
