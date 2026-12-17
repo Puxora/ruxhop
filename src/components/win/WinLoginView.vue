@@ -1,0 +1,277 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-vue-next'
+import type { Credentials, Grant, Provider } from '../../account'
+import { normalizeCenterUrl, useServiceConfig } from '../../composables/useServiceConfig'
+import { loginOptions, providers as ALL_PROVIDERS, useBrowserLogin } from '../../pool/oauth'
+import BrowserLoginWait from '../../pool/BrowserLoginWait.vue'
+import ProviderIcon from '../ProviderIcon.vue'
+
+const props = defineProps<{
+  deviceName: string
+  submit: (data: Credentials) => Promise<void>
+}>()
+
+const emit = defineEmits<{
+  openSettings: []
+}>()
+
+const { t, te } = useI18n()
+const { serviceMode, activeCenterUrl } = useServiceConfig()
+const browser = useBrowserLogin()
+
+const username = ref('')
+const password = ref('')
+const showPassword = ref(false)
+const pending = ref(false)
+const problem = ref('')
+const selfHostedProviders = ref<Provider[]>([])
+
+const isOfficial = computed(() => serviceMode.value === 'official')
+const hasCustomServer = computed(() => Boolean(activeCenterUrl.value.trim()))
+const canSubmitPassword = computed(
+  () =>
+    !pending.value &&
+    hasCustomServer.value &&
+    Boolean(username.value.trim()) &&
+    Boolean(password.value),
+)
+
+let probeSeq = 0
+
+async function probeSelfHostedProviders() {
+  selfHostedProviders.value = []
+  if (isOfficial.value || !hasCustomServer.value) return
+  const seq = ++probeSeq
+  try {
+    const origin = normalizeCenterUrl(activeCenterUrl.value)
+    const enabled = await loginOptions(true, origin)
+    if (seq === probeSeq) {
+      selfHostedProviders.value = enabled
+    }
+  } catch {
+    if (seq === probeSeq) selfHostedProviders.value = []
+  }
+}
+
+watch(
+  () => [serviceMode.value, activeCenterUrl.value] as const,
+  () => {
+    problem.value = ''
+    void probeSelfHostedProviders()
+  },
+  { immediate: true },
+)
+
+function report(e: unknown) {
+  problem.value = t(typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'pool.loginFailed')
+}
+
+async function loginWithProvider(provider: Provider) {
+  if (pending.value) return
+  problem.value = ''
+  if (!hasCustomServer.value) {
+    problem.value = t('service.needServerUrl')
+    return
+  }
+  pending.value = true
+  try {
+    const origin = normalizeCenterUrl(activeCenterUrl.value)
+    const enabled = await loginOptions(true, origin)
+    if (!enabled.includes(provider)) {
+      problem.value = t('auth.notEnabled')
+      return
+    }
+    const result = await browser.authorize<Grant>(origin, provider)
+    await props.submit({
+      op: 'redeem',
+      url: origin,
+      name: props.deviceName,
+      remember: true,
+      token: result.token,
+    })
+  } catch (e) {
+    if (e !== 'cancelled') report(e)
+  } finally {
+    pending.value = false
+  }
+}
+
+async function loginWithPassword() {
+  if (!canSubmitPassword.value) return
+  pending.value = true
+  problem.value = ''
+  try {
+    const origin = normalizeCenterUrl(activeCenterUrl.value)
+    await props.submit({
+      op: 'login',
+      url: origin,
+      name: props.deviceName,
+      remember: true,
+      username: username.value.trim(),
+      password: password.value,
+    })
+    password.value = ''
+  } catch (e) {
+    report(e)
+  } finally {
+    pending.value = false
+  }
+}
+</script>
+
+<template>
+  <section class="win-center-stage">
+    <div class="win-login-inner">
+      <img src="/ruxhop.png" alt="" class="win-hero-logo win-stagger-1" draggable="false" />
+      <h1 class="win-hero-title win-stagger-2">
+        {{ isOfficial ? t('signInOfficialTitle') : t('signInSelfHostedTitle') }}
+      </h1>
+
+      <div v-if="browser.state.waiting" class="win-login-wait win-stagger-3">
+        <BrowserLoginWait :login="browser" />
+      </div>
+
+      <div v-else-if="isOfficial" class="win-login-stack win-stagger-3">
+        <button
+          v-for="provider in ALL_PROVIDERS"
+          :key="provider"
+          type="button"
+          class="win-soft-btn is-oauth"
+          :disabled="pending"
+          @click="loginWithProvider(provider)"
+        >
+          <ProviderIcon :provider="provider" :size="18" />
+          <span>{{ t('continueWithProvider', { name: t(`auth.${provider}`) }) }}</span>
+        </button>
+      </div>
+
+      <div v-else-if="!hasCustomServer" class="win-login-missing win-stagger-3">
+        <p class="win-login-note">{{ t('service.needServerUrl') }}</p>
+        <button type="button" class="win-pill-cta is-ready" @click="emit('openSettings')">
+          {{ t('navSettings') }}
+        </button>
+      </div>
+
+      <form v-else class="win-login-stack win-stagger-3" @submit.prevent="loginWithPassword">
+        <div class="win-soft-input">
+          <User />
+          <input
+            v-model="username"
+            type="text"
+            :placeholder="t('username')"
+            :aria-label="t('username')"
+            autocomplete="username"
+            :disabled="pending"
+          />
+        </div>
+
+        <div class="win-soft-input">
+          <Lock />
+          <input
+            v-model="password"
+            :type="showPassword ? 'text' : 'password'"
+            :placeholder="t('password')"
+            :aria-label="t('password')"
+            autocomplete="current-password"
+            :disabled="pending"
+          />
+          <button
+            type="button"
+            class="win-icon-ghost is-sm"
+            :aria-label="showPassword ? t('hidePassword') : t('showPassword')"
+            @click="showPassword = !showPassword"
+          >
+            <EyeOff v-if="showPassword" />
+            <Eye v-else />
+          </button>
+        </div>
+
+        <button
+          type="submit"
+          class="win-pill-cta is-block"
+          :class="{ 'is-ready': canSubmitPassword }"
+          :disabled="!canSubmitPassword"
+        >
+          <Loader2 v-if="pending" class="win-spin" />
+          <span v-else>{{ t('signIn') }}</span>
+        </button>
+
+        <div v-if="selfHostedProviders.length" class="win-login-oauth-row">
+          <button
+            v-for="provider in selfHostedProviders"
+            :key="provider"
+            type="button"
+            class="win-soft-btn win-login-oauth-mini"
+            :disabled="pending"
+            @click="loginWithProvider(provider)"
+          >
+            <ProviderIcon :provider="provider" :size="16" />
+            <span>{{ t(`auth.${provider}`) }}</span>
+          </button>
+        </div>
+      </form>
+
+      <p v-if="problem" class="win-login-err" role="alert">{{ problem }}</p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.win-login-inner {
+  width: 100%;
+  max-width: 316px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.win-login-stack {
+  width: 100%;
+  margin-top: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.win-login-wait {
+  width: 100%;
+  margin-top: 24px;
+}
+
+.win-login-missing {
+  width: 100%;
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.win-login-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--win-ink-2);
+  text-align: center;
+}
+
+.win-login-oauth-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.win-login-oauth-mini {
+  height: 40px;
+  font-size: 12.5px;
+}
+
+.win-login-err {
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: var(--win-danger);
+  text-align: center;
+}
+</style>

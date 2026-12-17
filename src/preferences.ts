@@ -5,4 +5,5 @@ export const preferences = {
   deviceName: 'ruxhop:webDeviceName',
   autoReceive: 'ruxhop:autoReceive',
   centerUrl: 'ruxhop:centerUrl',
+  serviceMode: 'ruxhop:serviceMode',
 } as const

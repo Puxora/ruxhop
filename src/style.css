@@ -1,5 +1,6 @@
 @import './styles/tokens.css';
 @import './styles/platform.css';
+@import './styles/win-shell.css';
 
 @tailwind base;
 @tailwind components;

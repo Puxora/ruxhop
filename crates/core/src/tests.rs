@@ -39,7 +39,12 @@ async fn pair(a: &Arc<Engine>, b: &Arc<Engine>, name: &str) -> String {
     assert_eq!(req["requests"][0]["code"], b.view()["joining"]);
     a.answer(req["requests"][0]["id"].as_str().unwrap(), true)
         .unwrap();
-    wait(b, |s| s["me"] == name).await;
+    wait(b, |s| {
+        s["devices"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|d| d["id"] == a.id()))
+    })
+    .await;
     assert!(a.view()["invite"].is_null());
     t
 }
@@ -196,10 +201,13 @@ async fn group_sync_unsigned_injection_expiry_replay_and_revocation() {
     let t = pair(&a, &b, "B").await;
     local(&a, &c);
     local(&b, &c);
-    assert!(b.invite().is_err());
-    assert!(b.revoke(&a.id()).is_err());
+    // Peer-to-peer local pairing: both sides own their own local peer list.
+    assert_eq!(a.view()["owner"], a.id());
+    assert_eq!(b.view()["owner"], b.id());
+    // Replaying a consumed ticket is denied.
     c.begin_join(&t, "C", "desktop").unwrap();
     wait(&c, |s| s["error"] == "denied").await;
+    // Expired ticket is denied.
     a.invite().unwrap();
     a.lock().invite.as_mut().unwrap().until = now() - 1;
     let t = a.lock().invite.as_ref().unwrap().ticket.encode().unwrap();
@@ -219,21 +227,33 @@ async fn group_sync_unsigned_injection_expiry_replay_and_revocation() {
         ));
     };
     denied(c.clone(), a.clone()).await;
-    pair(&a, &c, "C").await;
-    wait(&b, |s| s["devices"].as_array().unwrap().len() == 2).await;
+    // Previously invited peer B can invite C directly without needing A's permission.
+    pair(&b, &c, "C").await;
+    assert_eq!(b.view()["devices"].as_array().unwrap().len(), 2);
+    assert_eq!(a.view()["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(c.view()["devices"].as_array().unwrap().len(), 1);
+    // Forged unsigned group injection is still rejected.
     let g = a.lock().disk.group.clone().unwrap();
     let mut fake = g.clone();
     fake.version += 50;
     assert!(b.apply_group(fake).is_err());
-    a.revoke(&c.id()).unwrap();
-    wait(&b, |s| s["devices"].as_array().unwrap().len() == 1).await;
-    b.apply_group(g).unwrap();
-    assert!(!b.lock().trusted(&b.id(), &c.id()));
+    // Revoking B on A removes only A from B on next sync, leaving B<->C intact.
+    a.revoke(&b.id()).unwrap();
+    denied(b.clone(), a.clone()).await;
+    b.wake.notify_one();
+    wait(&b, |s| {
+        s["devices"]
+            .as_array()
+            .is_some_and(|list| list.len() == 1 && list[0]["id"] == c.id())
+    })
+    .await;
+    assert_eq!(b.view()["revoked"], false);
+    // B can also independently revoke C.
+    b.revoke(&c.id()).unwrap();
     denied(c.clone(), b.clone()).await;
     c.wake.notify_one();
-    wait(&c, |s| s["revoked"] == true).await;
-    c.action(json!({"op":"reset"})).unwrap();
-    assert!(c.view()["owner"].is_null());
+    wait(&c, |s| s["devices"].as_array().unwrap().is_empty()).await;
+    assert_eq!(c.view()["revoked"], false);
     a.close().await;
     b.close().await;
     c.close().await;
@@ -393,7 +413,13 @@ async fn lan_locator_requires_matching_channel_confirmation() {
     assert!(verify["owner"].is_null());
     b.answer(verify["requests"][0]["id"].as_str().unwrap(), true)
         .unwrap();
-    wait(&b, |state| state["owner"] == a.id()).await;
+    wait(&b, |state| {
+        state["owner"] == b.id()
+            && state["devices"]
+                .as_array()
+                .is_some_and(|list| list.len() == 1 && list[0]["id"] == a.id())
+    })
+    .await;
     a.close().await;
     b.close().await;
 }
@@ -481,10 +507,9 @@ async fn solo_local_group_can_join_existing_group() {
     a.create("Host", "desktop").unwrap();
     b.create("Solo", "desktop").unwrap();
     pair(&a, &b, "Solo").await;
-    wait(&b, |s| s["owner"] == a.id()).await;
     assert_eq!(a.view()["devices"].as_array().unwrap().len(), 1);
     assert_eq!(b.view()["devices"].as_array().unwrap().len(), 1);
-    assert_eq!(b.view()["owner"], a.id());
+    assert_eq!(b.view()["owner"], b.id());
     a.close().await;
     b.close().await;
 }
@@ -496,7 +521,7 @@ async fn member_can_leave_local_group() {
     let b = app(&root.path().join("b"), new_secret()).await;
     a.create("Host", "desktop").unwrap();
     pair(&a, &b, "GuestPC").await;
-    assert_eq!(b.view()["owner"], a.id());
+    assert_eq!(b.view()["owner"], b.id());
     assert_eq!(b.view()["devices"].as_array().unwrap().len(), 1);
     b.action(json!({"op": "leaveGroup"})).unwrap();
     let view = b.view();
@@ -505,5 +530,49 @@ async fn member_can_leave_local_group() {
     assert!(view["devices"].as_array().unwrap().is_empty());
     assert_eq!(view["revoked"], false);
     a.close().await;
+    b.close().await;
+}
+
+#[tokio::test]
+async fn legacy_member_group_migrates_to_peer_owned_on_open() {
+    let root = TempDir::new().unwrap();
+    let key_a = SecretKey::from_bytes(&new_secret());
+    let seed_b = new_secret();
+    let key_b = SecretKey::from_bytes(&seed_b);
+    let mut legacy = ruxhop_wire::Group {
+        owner: key_a.public().to_string(),
+        version: 0,
+        members: vec![
+            Member {
+                id: key_a.public().to_string(),
+                name: "HostA".into(),
+                kind: "desktop".into(),
+                hints: vec![],
+            },
+            Member {
+                id: key_b.public().to_string(),
+                name: "PeerB".into(),
+                kind: "desktop".into(),
+                hints: vec![],
+            },
+        ],
+        signature: String::new(),
+    };
+    legacy.sign(&key_a).unwrap();
+    let dir_b = root.path().join("b");
+    let data_b = dir_b.join("data");
+    let mut disk = Disk::default();
+    disk.group = Some(legacy);
+    std::fs::create_dir_all(&data_b).unwrap();
+    disk.save(&data_b).unwrap();
+
+    let b = app(&dir_b, seed_b).await;
+    let view = b.view();
+    assert_eq!(view["owner"], key_b.public().to_string());
+    assert_eq!(view["me"], "PeerB");
+    assert_eq!(view["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(view["devices"][0]["id"], key_a.public().to_string());
+    // Migrated peer can immediately generate its own pairing code.
+    assert!(b.invite().is_ok());
     b.close().await;
 }

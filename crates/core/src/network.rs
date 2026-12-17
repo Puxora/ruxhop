@@ -197,11 +197,10 @@ impl Engine {
     }
     async fn sync(self: &Arc<Self>, m: &Member) -> Result<()> {
         let mut c = self.connect_warm(&m.id, &m.hints).await?;
-        let group = {
+        {
             let s = self.lock();
             ensure!(s.trusted(&self.id(), &m.id), "unknown");
-            s.disk.group.clone().filter(|_| s.disk.center.is_none())
-        };
+        }
         let (mut tx, mut rx) = match timeout(Duration::from_secs(6), c.open_bi()).await {
             Ok(Ok(pair)) => pair,
             _ => {
@@ -212,7 +211,7 @@ impl Engine {
                 c.open_bi().await?
             }
         };
-        write(&mut tx, &Request::Sync { group }).await?;
+        write(&mut tx, &Request::Sync { group: None }).await?;
         tx.finish()?;
         let reply = match timeout(Duration::from_secs(8), read::<Reply>(&mut rx)).await {
             Ok(Ok(r)) => r,
@@ -226,30 +225,16 @@ impl Engine {
             }
         };
         match reply {
-            Reply::Group { group } => {
-                self.apply_group(group)?;
-                let mut s = self.lock();
-                if s.trusted(&self.id(), &m.id) {
-                    s.online(&m.id);
-                }
-            }
-            Reply::Pong => {
+            Reply::Group { .. } | Reply::Pong => {
                 let mut s = self.lock();
                 if s.trusted(&self.id(), &m.id) {
                     s.online(&m.id);
                 }
             }
             Reply::Denied { .. } => {
-                // Only the authenticated group owner may withdraw this device's own membership.
-                let mut s = self.lock();
-                if s.disk.center.is_none() && s.disk.group.as_ref().is_some_and(|g| g.owner == m.id)
-                {
-                    s.disk.edit(&self.dir, |d| {
-                        d.revoked = true;
-                        d.auto.clear();
-                        Ok(())
-                    })?;
-                }
+                // In peer-to-peer local mode, a denial from an authenticated peer
+                // removes only that peer while keeping all other local pairings intact.
+                let _ = self.remove_local_peer(&m.id);
             }
             _ => {}
         }
@@ -322,27 +307,13 @@ impl Engine {
                 }
                 r
             }
-            Request::Sync { group } => {
-                let trusted = self.lock().trusted(&self.id(), peer);
-                if !trusted {
+            Request::Sync { .. } => {
+                let mut s = self.lock();
+                if !s.trusted(&self.id(), peer) {
                     Reply::DENIED
                 } else {
-                    if let Some(g) = group {
-                        self.apply_group(g)?
-                    }
-                    let mut s = self.lock();
-                    if !s.trusted(&self.id(), peer) {
-                        Reply::DENIED
-                    } else {
-                        s.online(peer);
-                        if s.disk.center.is_some() || s.guests.contains_key(peer) {
-                            Reply::Pong
-                        } else {
-                            Reply::Group {
-                                group: s.disk.group.clone().context("no_group")?,
-                            }
-                        }
-                    }
+                    s.online(peer);
+                    Reply::Pong
                 }
             }
             Request::Clipboard { item } => {

@@ -14,7 +14,6 @@ import {
   Ellipsis,
   Globe,
   X,
-  LockKeyhole,
   Files,
   Trash2,
   ChevronRight,
@@ -31,13 +30,13 @@ import AppTooltip from './components/AppTooltip.vue'
 import ClipboardPanel, { type ClipboardDisplayItem } from './components/ClipboardPanel.vue'
 import DesktopModals from './components/DesktopModals.vue'
 import DeviceIdChip from './components/DeviceIdChip.vue'
-import TabBar, { type TabItem } from './components/TabBar.vue'
 import MacSidebar, { type SidebarNavItem } from './components/MacSidebar.vue'
 import MacToolbar from './components/MacToolbar.vue'
 import TransferCard from './components/TransferCard.vue'
 import TransferStage, { type StageMode } from './components/TransferStage.vue'
 import DesktopSettings from './components/DesktopSettings.vue'
-import { isMacDesktop, startWindowDrag, useChrome, type TitlebarAction } from './chrome'
+import WinDesktopWorkspace from './components/win/WinDesktopWorkspace.vue'
+import { isMacDesktop, startWindowDrag, useChrome } from './chrome'
 import { useAutoRefresh } from './composables/useAutoRefresh'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
 import { useMacShortcuts } from './composables/useMacShortcuts'
@@ -75,7 +74,7 @@ const {
 } = useDesktop((job) => receipts.accept(job))
 
 const { t, locale, te } = useI18n()
-const { setSubpage, setActions, setHasUpdate } = useChrome()
+const { setHasUpdate } = useChrome()
 const mac = isMacDesktop()
 
 const login = ref(false)
@@ -128,24 +127,6 @@ const dateGroupLabels: Record<DateGroupKey, string> = {
   today: 'dateToday',
   yesterday: 'dateYesterday',
   earlier: 'dateEarlier',
-}
-
-const tabItems = computed<TabItem[]>(() => [
-  { key: 'home', label: t('tabDevices'), icon: Monitor },
-  {
-    key: 'clipboard',
-    label: t('tabClipboard'),
-    icon: Clipboard,
-    badge: clipboardUnread.value || undefined,
-  },
-  { key: 'history', label: t('tabHistory'), icon: History, badge: activeJobs.value.length || undefined },
-])
-
-function switchPage(key: string) {
-  if (key === 'home' || key === 'clipboard' || key === 'history') {
-    page.value = key
-    if (key === 'clipboard') clipboardUnread.value = 0
-  }
 }
 
 const clipboardItems = computed<ClipboardDisplayItem[]>(() =>
@@ -307,41 +288,6 @@ const showRootLogin = computed(
 )
 const showLoginScreen = computed(() => login.value || showRootLogin.value)
 
-watchEffect(() => {
-  if (!v.value) {
-    setSubpage(null)
-    return
-  }
-  if (login.value && !showRootLogin.value) {
-    setSubpage({
-      backLabel: t('back'),
-      hideSettings: true,
-      onBack: () => {
-        login.value = false
-      },
-    })
-    return
-  }
-  if (props.settingsOpen) {
-    setSubpage({
-      title: t('settings'),
-      hideSettings: true,
-      divider: true,
-      onBack: closeSettings,
-    })
-    return
-  }
-  if (stagePeerId.value && stageDevice.value) {
-    setSubpage({
-      backLabel: t('back'),
-      hideSettings: true,
-      onBack: leaveStage,
-    })
-    return
-  }
-  setSubpage(null)
-})
-
 const showMacSplit = computed(
   () =>
     mac &&
@@ -351,28 +297,6 @@ const showMacSplit = computed(
     !v.value?.center?.blocked &&
     v.value?.joining == null,
 )
-
-watchEffect(() => {
-  if (
-    showMacSplit.value ||
-    showLoginScreen.value ||
-    !v.value?.me ||
-    v.value.revoked ||
-    v.value.center?.blocked ||
-    v.value.joining != null ||
-    props.settingsOpen ||
-    (stagePeerId.value && stageDevice.value) ||
-    page.value !== 'home'
-  ) {
-    setActions([])
-    return
-  }
-  const list: TitlebarAction[] = []
-  if (host.value && devices.value.length) {
-    list.push({ key: 'add', label: t('invite'), icon: 'add', onClick: () => void add() })
-  }
-  setActions(list)
-})
 
 const sidebarItems = computed<SidebarNavItem[]>(() => [
   {
@@ -439,7 +363,8 @@ function selectMacTab(key: 'home' | 'clipboard' | 'history') {
   login.value = false
   closeSettings()
   if (stagePeerId.value) leaveStage()
-  switchPage(key)
+  page.value = key
+  if (key === 'clipboard') clipboardUnread.value = 0
 }
 
 function openMacSettings() {
@@ -479,8 +404,6 @@ useAutoRefresh(
 
 onBeforeUnmount(() => {
   resetIncomingBatch()
-  setSubpage(null)
-  setActions([])
   setHasUpdate(false)
 })
 
@@ -771,6 +694,26 @@ function selectEdit(item: Device) {
   panel.value = 'edit'
 }
 
+function selectRemove(item: Device) {
+  selected.value = item
+  panel.value = 'revoke'
+}
+
+async function ensureLanCode(): Promise<boolean> {
+  if (!v.value?.me) {
+    const localName = preferredLoginName.value || t('defaultName')
+    if (!(await act('create', { name: localName, kind: 'desktop' }))) return false
+  }
+  return act('invite')
+}
+
+async function joinWithTicket(ticket: string) {
+  const clean = ticket.trim()
+  if (!clean) return false
+  const localName = v.value?.me?.trim() || preferredLoginName.value || t('defaultName')
+  return act('join', { name: localName, kind: 'desktop', ticket: clean })
+}
+
 function close() {
   if (panel.value === 'invite') void act('cancelInvite')
   panel.value = ''
@@ -978,7 +921,93 @@ watch(
 </script>
 
 <template>
-  <div :class="showMacSplit ? 'mac-workspace' : 'shell-workspace'">
+  <WinDesktopWorkspace
+    v-if="!mac"
+    :view="v"
+    :devices="devices"
+    :active-jobs="activeJobs"
+    :recent-jobs="recentJobs"
+    :grouped-recent-jobs="groupedRecentJobs"
+    :clipboard-items="clipboardItems"
+    :clipboard-unread="clipboardUnread"
+    :clipboard-sending="clipboardSending"
+    :host="host"
+    :sending="sending"
+    :clock="clock"
+    :message="message"
+    :preferred-name="preferredLoginName"
+    :dropped="dropped"
+    :dropped-size-label="droppedSizeLabel"
+    :dropped-preview="droppedPreview"
+    :dragging="dragging"
+    :update-state="updateState"
+    :update-info="updateInfo"
+    :has-update="Boolean(updateInfo?.available)"
+    :settings-open="Boolean(settingsOpen)"
+    :stage-device="stageDevice"
+    :stage-mode="stageMode"
+    :stage-direction="stageDirection"
+    :stage-active-job="stageActiveJob"
+    :stage-batch-meta="stageBatchMeta"
+    :stage-outcome="stageOutcome"
+    :mini-job="miniJob"
+    :mini-percent="miniPercent"
+    :device-meta="deviceMeta"
+    :job-peer-name="jobPeerName"
+    :can-reveal-job="canRevealJob"
+    :ensure-lan-code="ensureLanCode"
+    :issue-grant="issue"
+    :sign-in="signIn"
+    :link-identity="linkIdentity"
+    :update-pool="updatePool"
+    :rename="rename"
+    :logout="logout"
+    :join-with-ticket="joinWithTicket"
+    :copy-clipboard="handleCopyClipboard"
+    @update:settings-open="emit('update:settingsOpen', $event)"
+    @clear-clipboard-unread="clipboardUnread = 0"
+    @open-device="openStage"
+    @leave-stage="leaveStage"
+    @pick-files="stagePick('pick')"
+    @pick-folder="stagePick('folder')"
+    @cancel-transfer="stageCancel"
+    @retry-transfer="stageRetry"
+    @reveal-transfer="stageReveal"
+    @reset-transfer="resetStage"
+    @open-mini-job="openMiniJob"
+    @discard-drop="discard"
+    @edit-device="selectEdit"
+    @remove-device="selectRemove"
+    @send-clipboard-text="handleSendClipboardText"
+    @send-clipboard-image="handleSendClipboardImage"
+    @save-clipboard="handleSaveClipboard"
+    @remove-clipboard="handleRemoveClipboard"
+    @clear-clipboard="handleClearClipboard"
+    @clipboard-error="problem"
+    @cancel-job="(id) => act('cancel', { id })"
+    @reveal-job="(id) => act('reveal', { id })"
+    @delete-job="(id) => act('removeHistory', { id })"
+    @request-clear-history="panel = 'clear'"
+    @toggle-network="network"
+    @toggle-auto-all="toggleAutoAll"
+    @toggle-clipboard-sync="toggleClipboardSync"
+    @toggle-autostart="toggleAutostart"
+    @toggle-context-menu="toggleContextMenu"
+    @update-shortcut="updateShortcut"
+    @pause-shortcut="pauseShortcut"
+    @toggle-auto-update="toggleAutoUpdate"
+    @check-update="handleCheckUpdate"
+    @open-update="panel = 'update'"
+    @open-repo="openRepo"
+    @open-inbox="act('inbox')"
+    @authorize="panel = 'grant'"
+    @request-logout="panel = 'logout'"
+    @request-leave-group="panel = 'leaveGroup'"
+    @reset-local="act('reset')"
+    @notify="notify"
+  />
+
+  <div v-else :class="showMacSplit ? 'mac-workspace' : 'shell-workspace'">
     <MacSidebar
       v-if="showMacSplit"
       :active-key="page"
@@ -1215,42 +1244,6 @@ watch(
   />
 
   <template v-else>
-    <TabBar
-      v-if="!showMacSplit"
-      :model-value="page"
-      :tabs="tabItems"
-      :label="t('title')"
-      @update:model-value="switchPage"
-    />
-
-    <div v-if="!showMacSplit && page === 'clipboard' && clipboardItems.length" class="page-toolbar">
-      <span class="page-toolbar-title">
-        {{ t('clipboardCount', { n: clipboardItems.length }) }}
-      </span>
-      <div class="page-toolbar-actions">
-        <button
-          type="button"
-          class="toolbar-text-btn is-danger"
-          @click="handleClearClipboard"
-        >
-          <Trash2 />
-          <span>{{ t('clear') }}</span>
-        </button>
-      </div>
-    </div>
-
-    <div v-else-if="!showMacSplit && page === 'history' && recentJobs.length" class="page-toolbar">
-      <span class="page-toolbar-title">
-        {{ t('recordCount', { n: recentJobs.length }) }}
-      </span>
-      <div class="page-toolbar-actions">
-        <button type="button" class="toolbar-text-btn is-danger" @click="panel = 'clear'">
-          <Trash2 />
-          <span>{{ t('clear') }}</span>
-        </button>
-      </div>
-    </div>
-
     <section :key="page" class="scroll-area">
       <div v-if="page === 'home'" class="content-wrap" :class="{ 'is-empty-home': !devices.length }">
         <button v-if="!v.center" type="button" class="center-entry-card" @click="login = true">
@@ -1427,21 +1420,6 @@ watch(
         </template>
       </div>
     </section>
-
-    <div v-if="!showMacSplit && miniJob" class="mini-pill-dock">
-      <button type="button" class="mini-transfer-pill" @click="openMiniJob">
-        <span class="mini-dot" />
-        <span class="mini-name">{{ miniJob.name }}</span>
-        <span class="mini-pct">{{ t('status.' + miniJob.status) }} · {{ miniPercent }}%</span>
-      </button>
-    </div>
-
-    <div v-if="!showMacSplit" class="bottom-dock">
-      <footer class="status-foot">
-        <LockKeyhole />
-        <span>{{ t('e2e') }} · {{ t(v.internet ? 'wan' : 'local') }}</span>
-      </footer>
-    </div>
   </template>
     </div>
   </div>
@@ -1487,5 +1465,5 @@ watch(
     @notify="notify"
   />
 
-  <div v-if="message" class="toast" role="status">{{ message }}</div>
+  <div v-if="mac && message" class="toast" role="status">{{ message }}</div>
 </template>

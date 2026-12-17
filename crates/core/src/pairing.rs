@@ -4,12 +4,7 @@ use iroh::endpoint::Connection;
 use ruxhop_wire::{Group, Reply, Request, Ticket, match_code, read, write};
 use tokio::time::{Duration, timeout};
 
-fn can_replace_solo_group(group: Option<&Group>, me: &str) -> bool {
-    match group {
-        None => true,
-        Some(g) => g.owner == me && g.members.len() == 1 && g.members[0].id == me,
-    }
-}
+const MAX_LOCAL_MEMBERS: usize = 48;
 
 impl Engine {
     pub fn begin_join(self: &Arc<Self>, ticket: &str, name: &str, kind: &str) -> Result<()> {
@@ -24,12 +19,15 @@ impl Engine {
             let mut s = self.lock();
             ensure!(
                 s.disk.center.is_none()
-                    && can_replace_solo_group(s.disk.group.as_ref(), &self.id())
                     && s.joining.is_none()
                     && s.jobs.is_empty()
                     && s.pending.is_empty(),
                 "bound"
             );
+            if let Some(g) = &s.disk.group {
+                ensure!(g.member(&t.owner).is_none(), "bound");
+                ensure!(g.members.len() < MAX_LOCAL_MEMBERS, "limit");
+            }
             s.invite = None;
             s.joining = Some(String::new());
             s.error = None;
@@ -58,7 +56,7 @@ impl Engine {
             &mut tx,
             &Request::Join {
                 nonce: t.nonce,
-                member,
+                member: member.clone(),
             },
         )
         .await?;
@@ -69,15 +67,41 @@ impl Engine {
         };
         group.check(&t.owner)?;
         ensure!(group.member(&self.id()).is_some(), "denied");
-        if manual && !self.ask(json!({"type":"verify","name":group.member(&t.owner).context("owner")?.name,"code":code})).await{
+        let peer = group.member(&t.owner).context("owner")?.clone();
+        if manual
+            && !self
+                .ask(json!({"type":"verify","name":peer.name,"code":code}))
+                .await
+        {
             bail!("denied")
         }
         let mut s = self.lock();
         let me = self.id();
+        ensure!(s.disk.center.is_none(), "bound");
         s.disk.edit(&self.dir, |d| {
-            ensure!(can_replace_solo_group(d.group.as_ref(), &me), "bound");
-            d.group = Some(group);
-            Ok(())
+            d.revoked = false;
+            match d.group.as_mut() {
+                Some(g) if g.owner == me => {
+                    if let Some(existing) = g.members.iter_mut().find(|m| m.id == peer.id) {
+                        *existing = peer.clone();
+                    } else {
+                        ensure!(g.members.len() < MAX_LOCAL_MEMBERS, "limit");
+                        g.members.push(peer.clone());
+                    }
+                    g.sign(self.ep().secret_key())
+                }
+                _ => {
+                    let mut g = Group {
+                        owner: me.clone(),
+                        version: 0,
+                        members: vec![member.clone(), peer.clone()],
+                        signature: String::new(),
+                    };
+                    g.sign(self.ep().secret_key())?;
+                    d.group = Some(g);
+                    Ok(())
+                }
+            }
         })?;
         s.online(&t.owner);
         self.wake.notify_one();
@@ -130,14 +154,25 @@ impl Engine {
             s.guests.insert(m.id.clone(), (m, now() + 3600));
             Reply::Guest { owner }
         } else {
+            let me_id = self.id();
+            let self_member = s.member(&me_id).context("no_group")?.clone();
+            let joined = m.clone();
             s.disk.edit(&self.dir, |d| {
                 let g = d.group.as_mut().context("no_group")?;
+                ensure!(g.members.len() < MAX_LOCAL_MEMBERS, "limit");
                 g.members.push(m);
                 g.sign(self.ep().secret_key())
             })?;
-            Reply::Group {
-                group: s.disk.group.clone().context("no_group")?,
-            }
+            // Return a signed 2-member pair view so peer-to-peer pairing stays
+            // wire-compatible with older clients without disclosing unrelated peers.
+            let mut pair_group = Group {
+                owner: me_id,
+                version: 0,
+                members: vec![self_member, joined],
+                signature: String::new(),
+            };
+            pair_group.sign(self.ep().secret_key())?;
+            Reply::Group { group: pair_group }
         };
         s.online(peer);
         self.wake.notify_one();

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Check,
@@ -8,11 +8,14 @@ import {
   Download,
   ImagePlus,
   Loader2,
+  Search,
   SendHorizontal,
   Trash2,
+  X,
 } from 'lucide-vue-next'
 import ClipboardPreview from './ClipboardPreview.vue'
 import AppTooltip from './AppTooltip.vue'
+import SmoothSwitch, { type SwitchOption } from './SmoothSwitch.vue'
 import { isMacDesktop } from '../chrome'
 import { size as formatSize } from '../i18n'
 import { blobToPng } from '../utils/image'
@@ -34,6 +37,8 @@ const props = defineProps<{
   sending?: boolean
   canSave?: boolean
   copyItem: (id: string) => Promise<boolean>
+  externalSearchControl?: boolean
+  searchOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -42,17 +47,108 @@ const emit = defineEmits<{
   saveItem: [id: string]
   removeItem: [id: string]
   error: [code: string]
+  'update:searchOpen': [open: boolean]
 }>()
 
 const { t, locale } = useI18n()
 const mac = isMacDesktop()
 const draft = ref('')
 const imageInput = ref<HTMLInputElement>()
+const searchInput = ref<HTMLInputElement>()
 const copiedId = ref('')
 const expandedIds = ref<Record<string, boolean>>({})
 const previewId = ref('')
+const searchQuery = ref('')
+const filterKind = ref<'all' | 'text' | 'image'>('all')
+const localSearchOpen = ref(false)
 const preview = computed(() => props.items.find(item => item.id === previewId.value))
 let copyTimer = 0
+
+const isSearchOpen = computed({
+  get: () => (props.externalSearchControl ? Boolean(props.searchOpen) : localSearchOpen.value),
+  set: (value: boolean) => {
+    if (props.externalSearchControl) {
+      emit('update:searchOpen', value)
+    } else {
+      localSearchOpen.value = value
+    }
+  },
+})
+
+const filterOptions = computed<SwitchOption<'all' | 'text' | 'image'>[]>(() => [
+  { value: 'all', label: t('clipboardFilterAll') },
+  { value: 'text', label: t('clipboardFilterText') },
+  { value: 'image', label: t('clipboardFilterImage') },
+])
+
+const hasActiveFilter = computed(
+  () => filterKind.value !== 'all' || Boolean(searchQuery.value.trim()),
+)
+
+const filteredItems = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return props.items.filter((item) => {
+    if (filterKind.value === 'text' && item.kind !== 'text/plain') return false
+    if (filterKind.value === 'image' && item.kind !== 'image/png') return false
+    if (!q) return true
+    const peer = (item.incoming ? item.peerName : t('clipboardSelf')).toLowerCase()
+    const body = (item.text || '').toLowerCase()
+    return peer.includes(q) || body.includes(q)
+  })
+})
+
+function onFilterChange(value: string) {
+  if (value === 'all' || value === 'text' || value === 'image') {
+    filterKind.value = value
+  }
+}
+
+function resetFilter() {
+  searchQuery.value = ''
+  filterKind.value = 'all'
+}
+
+function toggleSearch() {
+  isSearchOpen.value = !isSearchOpen.value
+}
+
+function closeSearch() {
+  isSearchOpen.value = false
+}
+
+watch(isSearchOpen, (open) => {
+  if (open) {
+    void nextTick(() => searchInput.value?.focus())
+  } else {
+    resetFilter()
+  }
+})
+
+watch(
+  () => props.items.length,
+  (count) => {
+    if (count === 0) {
+      resetFilter()
+      if (isSearchOpen.value) isSearchOpen.value = false
+    }
+  },
+)
+
+function onGlobalKeydown(event: KeyboardEvent) {
+  if (!props.items.length) return
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    if (!isSearchOpen.value) {
+      isSearchOpen.value = true
+    } else {
+      void nextTick(() => searchInput.value?.focus())
+    }
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown)
+})
 
 function formatTime(secs: number): string {
   return new Date(secs * 1000).toLocaleTimeString(locale.value, {
@@ -132,6 +228,7 @@ function toggleExpand(id: string) {
 onBeforeUnmount(() => {
   attempt += 1
   window.clearTimeout(copyTimer)
+  window.removeEventListener('keydown', onGlobalKeydown)
 })
 </script>
 
@@ -157,17 +254,32 @@ onBeforeUnmount(() => {
         @paste="onPaste"
       />
       <div class="composer-bar">
-        <AppTooltip :content="t('clipboardPickImage')">
-          <button
-            type="button"
-            class="icon-btn"
-            :disabled="sending"
-            :aria-label="t('clipboardPickImage')"
-            @click="pickImage"
-          >
-            <ImagePlus />
-          </button>
-        </AppTooltip>
+        <div class="composer-tools">
+          <AppTooltip :content="t('clipboardPickImage')">
+            <button
+              type="button"
+              class="icon-btn"
+              :disabled="sending"
+              :aria-label="t('clipboardPickImage')"
+              @click="pickImage"
+            >
+              <ImagePlus />
+            </button>
+          </AppTooltip>
+
+          <AppTooltip v-if="!externalSearchControl && items.length" :content="t('clipboardSearch')">
+            <button
+              type="button"
+              class="icon-btn"
+              :class="{ 'is-search-active': isSearchOpen }"
+              :aria-label="t('clipboardSearch')"
+              :aria-pressed="isSearchOpen"
+              @click="toggleSearch"
+            >
+              <Search />
+            </button>
+          </AppTooltip>
+        </div>
 
         <button
           type="button"
@@ -189,9 +301,51 @@ onBeforeUnmount(() => {
       <h2>{{ t('clipboardEmpty') }}</h2>
     </div>
 
-    <!-- Shared Clipboard Feed -->
-    <div v-else class="clipboard-feed">
-      <article v-for="item in items" :key="item.id" class="clip-card">
+    <!-- Filter Toolbar & Feed -->
+    <template v-else>
+      <Transition name="clip-search-slide">
+        <div v-if="isSearchOpen" class="clip-toolbar">
+          <div class="clip-search">
+            <Search class="clip-search-icon" />
+            <input
+              ref="searchInput"
+              v-model="searchQuery"
+              type="text"
+              class="clip-search-input"
+              :placeholder="t('clipboardSearchPlaceholder')"
+              :aria-label="t('clipboardSearchPlaceholder')"
+              autocomplete="off"
+              @keydown.escape="closeSearch"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="clip-search-clear"
+              :aria-label="t('clipboardClearSearch')"
+              @click="searchQuery = ''"
+            >
+              <X />
+            </button>
+          </div>
+
+          <SmoothSwitch
+            :model-value="filterKind"
+            :options="filterOptions"
+            :label="t('tabClipboard')"
+            @update:model-value="onFilterChange"
+          />
+        </div>
+      </Transition>
+
+      <div v-if="!filteredItems.length" class="clip-no-match">
+        <span>{{ t('clipboardNoMatch') }}</span>
+        <button v-if="hasActiveFilter" type="button" class="clip-reset-btn" @click="resetFilter">
+          {{ t('clipboardClearSearch') }}
+        </button>
+      </div>
+
+      <div v-else class="clipboard-feed">
+        <article v-for="item in filteredItems" :key="item.id" class="clip-card">
         <header class="clip-head">
           <div class="clip-source">
             <span class="clip-dot" :class="{ 'is-remote': item.incoming }" />
@@ -267,8 +421,9 @@ onBeforeUnmount(() => {
           <Loader2 class="is-spinning" />
           <span>{{ t('clipboardLoadingImage') }}</span>
         </div>
-      </article>
-    </div>
+        </article>
+      </div>
+    </template>
 
     <ClipboardPreview
       v-if="preview?.imageUrl"
@@ -331,6 +486,17 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   padding: 6px 8px 8px 8px;
   border-top: 1px solid var(--line);
+}
+
+.composer-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.icon-btn.is-search-active {
+  background: var(--surface-active);
+  color: var(--ink);
 }
 
 .composer-send {
@@ -479,26 +645,141 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: unset;
 }
 
+.clip-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.clip-search-slide-enter-active,
+.clip-search-slide-leave-active {
+  transition:
+    opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.clip-search-slide-enter-from,
+.clip-search-slide-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.clip-search {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px 0 11px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.clip-search:focus-within {
+  background: var(--surface-elevated);
+  border-color: var(--line-strong);
+}
+
+.clip-search-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.clip-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.clip-search-input::placeholder {
+  color: var(--muted);
+}
+
+.clip-search-clear {
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.clip-search-clear svg {
+  width: 12px;
+  height: 12px;
+}
+
+.clip-search-clear:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.clip-no-match {
+  padding: 36px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.clip-reset-btn {
+  padding: 5px 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.clip-reset-btn:hover {
+  background: var(--surface-active);
+}
+
 .clip-image-wrap {
   display: block;
-  width: calc(100% - 3px);
+  width: 224px;
+  height: 140px;
+  max-width: 100%;
   padding: 0;
   border-radius: 10px;
   overflow: hidden;
   background: var(--surface-subtle);
   border: 1px solid var(--line);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.clip-image-wrap:hover {
+  box-shadow: var(--shadow-xs);
 }
 
 .clip-image-wrap:active {
-  transform: scale(0.99);
+  transform: scale(0.985);
 }
 
 .clip-image {
   display: block;
   width: 100%;
-  max-height: 172px;
-  object-fit: contain;
-  background: var(--surface-subtle);
+  height: 100%;
+  object-fit: cover;
 }
 
 .clip-image-loading {
@@ -506,8 +787,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: calc(100% - 3px);
-  height: 76px;
+  width: 224px;
+  height: 140px;
+  max-width: 100%;
   border-radius: 10px;
   background: var(--surface-subtle);
   border: 1px solid var(--line);

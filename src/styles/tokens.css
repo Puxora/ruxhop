@@ -51,8 +51,8 @@
   --drop-ring: rgba(var(--brand-rgb), 0.26);
 
   /* Transfer stage precision tokens */
-  --stage-halo-outer: rgba(var(--brand-rgb), 0.045);
-  --stage-halo-mid: rgba(var(--brand-rgb), 0.09);
+  --stage-halo-outer: rgba(var(--brand-rgb), 0.11);
+  --stage-halo-mid: rgba(var(--brand-rgb), 0.34);
   --stage-halo-inner: #ffffff;
   --stage-halo-ring: rgba(17, 24, 39, 0.065);
   --stage-track: rgba(17, 24, 39, 0.075);
@@ -154,8 +154,8 @@
   --qr-light: #ffffff;
   --drop-ring: rgba(var(--brand-rgb), 0.42);
 
-  --stage-halo-outer: rgba(var(--brand-rgb), 0.065);
-  --stage-halo-mid: rgba(var(--brand-rgb), 0.12);
+  --stage-halo-outer: rgba(var(--brand-rgb), 0.14);
+  --stage-halo-mid: rgba(var(--brand-rgb), 0.38);
   --stage-halo-inner: #191d25;
   --stage-halo-ring: rgba(255, 255, 255, 0.075);
   --stage-track: rgba(255, 255, 255, 0.095);

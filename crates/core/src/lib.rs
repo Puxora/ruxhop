@@ -90,7 +90,8 @@ impl Engine {
         options: EngineOptions,
     ) -> Result<Arc<Self>> {
         let key = SecretKey::from_bytes(&seed);
-        let disk = Disk::load(&dir)?;
+        let mut disk = Disk::load(&dir)?;
+        disk.migrate_peer_owned(&dir, &key)?;
         std::fs::create_dir_all(&inbox)?;
         let relay = transport::configured_relay(internet, disk.center.as_ref())?;
         let transport = Transport::bind(key, internet, relay).await?;

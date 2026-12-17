@@ -1,0 +1,1021 @@
+/* =====================================================================
+   RuxHop Windows 2026 Desktop Shell — Crisp Porcelain & Obsidian Glass
+   ===================================================================== */
+
+html.desktop-window:not(.mac-window) .desktop-shell {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 20px;
+}
+
+.win-shell {
+  --win-shell-bg: #f3f5f8;
+  --win-canvas-bg: #ffffff;
+  --win-soft: #f2f4f7;
+  --win-soft-hover: #e7eaef;
+  --win-card: #f7f8fa;
+  --win-card-hover: #f0f2f6;
+  --win-input: #f4f6f9;
+  --win-input-focus: #ffffff;
+
+  --win-ink: #0f1115;
+  --win-ink-2: #5c6473;
+  --win-ink-3: #969fae;
+
+  --win-line: rgba(15, 17, 21, 0.045);
+  --win-line-strong: rgba(15, 17, 21, 0.09);
+
+  --win-cta-bg: #111318;
+  --win-cta-bg-hover: #252932;
+  --win-cta-fg: #ffffff;
+  --win-cta-idle-bg: transparent;
+  --win-cta-idle-fg: #a0a8b6;
+
+  --win-accent: #e04318;
+  --win-accent-soft: rgba(224, 67, 24, 0.1);
+  --win-online: #10b981;
+  --win-danger: #dc2626;
+  --win-danger-soft: rgba(220, 38, 38, 0.09);
+
+  --win-shell-shadow:
+    0 24px 60px -20px rgba(15, 23, 42, 0.22),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
+  --win-canvas-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+  --win-slider-shadow: 0 2px 8px -3px rgba(15, 23, 42, 0.07);
+  --win-menu-shadow:
+    0 20px 44px -12px rgba(15, 23, 42, 0.18),
+    0 0 0 1px rgba(15, 23, 42, 0.05);
+  --win-focus-shadow:
+    0 12px 32px -12px rgba(15, 23, 42, 0.12),
+    0 0 0 3px rgba(15, 23, 42, 0.035);
+  --win-qr-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.1);
+  --win-logo-shadow: 0 12px 28px -8px rgba(224, 67, 24, 0.36);
+
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 20px;
+  background: var(--win-shell-bg);
+  color: var(--win-ink);
+  box-shadow: var(--win-shell-shadow);
+  overflow: hidden;
+  position: relative;
+}
+
+:root[data-theme='dark'] .win-shell {
+  --win-shell-bg: #0a0b0e;
+  --win-canvas-bg: #111318;
+  --win-soft: #1a1d24;
+  --win-soft-hover: #242832;
+  --win-card: #171920;
+  --win-card-hover: #1e212b;
+  --win-input: #181b22;
+  --win-input-focus: #1d2028;
+
+  --win-ink: #f4f6fa;
+  --win-ink-2: #98a0b0;
+  --win-ink-3: #636b7b;
+
+  --win-line: rgba(255, 255, 255, 0.06);
+  --win-line-strong: rgba(255, 255, 255, 0.12);
+
+  --win-cta-bg: #f4f6fa;
+  --win-cta-bg-hover: #ffffff;
+  --win-cta-fg: #0d0f14;
+  --win-cta-idle-bg: transparent;
+  --win-cta-idle-fg: #5c6475;
+
+  --win-accent: #f05528;
+  --win-accent-soft: rgba(240, 85, 40, 0.16);
+  --win-online: #34d399;
+  --win-danger: #f87171;
+  --win-danger-soft: rgba(248, 113, 113, 0.14);
+
+  --win-shell-shadow:
+    0 30px 76px -18px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(255, 255, 255, 0.09);
+  --win-canvas-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --win-slider-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --win-menu-shadow:
+    0 24px 48px -12px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
+  --win-focus-shadow:
+    0 16px 38px -12px rgba(0, 0, 0, 0.55),
+    0 0 0 3px rgba(255, 255, 255, 0.05);
+  --win-qr-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.55);
+  --win-logo-shadow: 0 14px 32px -8px rgba(240, 85, 40, 0.44);
+}
+
+/* Sidebar */
+.win-sidebar {
+  width: 196px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 4px;
+  user-select: none;
+}
+
+.win-brand {
+  height: 40px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.win-brand-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: block;
+}
+
+.win-brand-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--win-ink);
+}
+
+.win-nav-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.win-nav-primary {
+  margin-top: 12px;
+}
+
+.win-nav-slider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--win-canvas-bg);
+  box-shadow: var(--win-slider-shadow);
+  transition:
+    transform 320ms cubic-bezier(0.32, 1.18, 0.42, 1),
+    opacity 160ms ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-theme='dark'] .win-nav-slider {
+  background: var(--win-soft);
+}
+
+.win-nav-btn {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--win-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: color 160ms ease, transform 120ms ease;
+}
+
+.win-nav-btn:hover {
+  color: var(--win-ink);
+}
+
+.win-nav-btn:active {
+  transform: scale(0.975);
+}
+
+.win-nav-btn.is-active {
+  color: var(--win-ink);
+  font-weight: 600;
+}
+
+.win-nav-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.win-nav-lead svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.win-nav-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.win-nav-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--win-accent-soft);
+  color: var(--win-accent);
+  flex-shrink: 0;
+}
+
+.win-nav-divider {
+  height: 9px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.win-nav-divider::after {
+  content: '';
+  width: 100%;
+  height: 1px;
+  background: var(--win-line);
+}
+
+.win-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--win-accent);
+  flex-shrink: 0;
+}
+
+/* Main Luminous Canvas */
+.win-canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 14px;
+  background: var(--win-canvas-bg);
+  box-shadow: var(--win-canvas-shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.win-top-drag {
+  height: 38px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.win-ctrl-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--win-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.win-ctrl-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.win-ctrl-btn:hover {
+  background: var(--win-soft);
+  color: var(--win-ink);
+}
+
+.win-ctrl-btn.is-close:hover {
+  background: var(--win-danger-soft);
+  color: var(--win-danger);
+}
+
+.win-ctrl-btn:active {
+  transform: scale(0.92);
+}
+
+.win-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+.win-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 36px 28px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.win-scroll:hover {
+  scrollbar-color: var(--win-line-strong) transparent;
+}
+
+.win-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.win-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.win-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.win-scroll:hover::-webkit-scrollbar-thumb {
+  background: var(--win-line-strong);
+}
+
+.win-shell input:focus-visible,
+.win-shell textarea:focus-visible {
+  outline: none;
+}
+
+.win-shell button:focus-visible {
+  outline: 2px solid var(--win-line-strong);
+  outline-offset: 2px;
+}
+
+.win-center-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 40px 44px;
+}
+
+/* Typography & Headers */
+.win-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.win-page-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--win-ink);
+}
+
+.win-hero-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  box-shadow: var(--win-logo-shadow);
+  display: block;
+}
+
+.win-hero-title {
+  margin: 20px 0 0;
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--win-ink);
+}
+
+/* Capsule Input */
+.win-capsule {
+  width: 100%;
+  height: 52px;
+  padding: 0 7px 0 20px;
+  border-radius: 999px;
+  background: var(--win-input);
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease,
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.win-capsule:hover {
+  background: var(--win-soft-hover);
+}
+
+.win-capsule:focus-within {
+  background: var(--win-input-focus);
+  border-color: var(--win-line);
+  box-shadow: var(--win-focus-shadow);
+  transform: translateY(-1px);
+}
+
+.win-capsule-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--win-ink-3);
+  flex-shrink: 0;
+  transition: color 180ms ease;
+}
+
+.win-capsule.is-filled .win-capsule-icon {
+  color: var(--win-ink);
+}
+
+.win-capsule-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--win-ink);
+  font-size: 14.5px;
+  outline: none;
+}
+
+.win-capsule-input::placeholder {
+  color: var(--win-ink-3);
+}
+
+.win-capsule.is-filled .win-capsule-input {
+  font-family: var(--mono);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+/* Primary Pill CTA (Transparent at rest inside capsule -> Obsidian on ready) */
+.win-pill-cta {
+  height: 38px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--win-cta-idle-bg);
+  color: var(--win-cta-idle-fg);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  cursor: default;
+  transition:
+    background 200ms ease,
+    color 200ms ease,
+    transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 200ms ease;
+}
+
+.win-pill-cta.is-ready {
+  background: var(--win-cta-bg);
+  color: var(--win-cta-fg);
+  box-shadow: 0 6px 18px -6px rgba(15, 17, 21, 0.42);
+  cursor: pointer;
+}
+
+.win-pill-cta.is-ready:hover {
+  background: var(--win-cta-bg-hover);
+  transform: translateY(-0.5px);
+}
+
+.win-pill-cta.is-ready:active {
+  transform: scale(0.95);
+}
+
+.win-pill-cta svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.win-pill-cta.is-ready:hover .win-arrow {
+  transform: translateX(2.5px);
+}
+
+.win-pill-cta.is-block {
+  width: 100%;
+  height: 46px;
+  font-size: 14px;
+}
+
+.win-pill-cta.is-block:not(.is-ready) {
+  background: var(--win-soft);
+  color: var(--win-ink-3);
+}
+
+/* Soft Borderless Secondary Buttons */
+.win-soft-btn {
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: var(--win-soft);
+  color: var(--win-ink);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    transform 130ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.win-soft-btn:hover {
+  background: var(--win-soft-hover);
+}
+
+.win-soft-btn:active {
+  transform: scale(0.965);
+}
+
+.win-soft-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.win-soft-btn.is-oauth {
+  width: 100%;
+  height: 46px;
+  font-size: 14px;
+}
+
+.win-icon-ghost {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--win-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.win-icon-ghost svg {
+  width: 16px;
+  height: 16px;
+}
+
+.win-icon-ghost:hover {
+  background: var(--win-soft-hover);
+  color: var(--win-ink);
+}
+
+.win-icon-ghost:active {
+  transform: scale(0.92);
+}
+
+.win-icon-ghost.is-sm {
+  width: 24px;
+  height: 24px;
+}
+
+.win-icon-ghost.is-sm svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Soft Pill Input (Login / Settings) */
+.win-soft-input {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px 0 16px;
+  border-radius: 999px;
+  background: var(--win-input);
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: background 180ms ease, border-color 180ms ease, box-shadow 220ms ease;
+}
+
+.win-soft-input:focus-within {
+  background: var(--win-input-focus);
+  border-color: var(--win-line);
+  box-shadow: var(--win-focus-shadow);
+}
+
+.win-soft-input svg {
+  width: 16px;
+  height: 16px;
+  color: var(--win-ink-3);
+  flex-shrink: 0;
+}
+
+.win-soft-input input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--win-ink);
+  font-size: 14px;
+  outline: none;
+}
+
+.win-soft-input input::placeholder {
+  color: var(--win-ink-3);
+}
+
+/* Soft Bento Card (Connection Code / Service Summary) */
+.win-bento {
+  border-radius: 20px;
+  background: var(--win-card);
+  padding: 20px 24px;
+}
+
+/* Borderless Code Typography */
+.win-code-text {
+  border: none;
+  background: transparent;
+  color: var(--win-ink);
+  font-family: var(--mono);
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  padding: 4px 8px;
+  margin-left: -8px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 160ms ease, transform 120ms ease;
+}
+
+.win-code-text:hover {
+  background: var(--win-soft-hover);
+}
+
+.win-code-text:active {
+  transform: scale(0.98);
+}
+
+.win-qr-wrap {
+  width: 112px;
+  height: 112px;
+  padding: 8px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: var(--win-qr-shadow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.win-qr-wrap img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 2-Column Spatial Device Grid */
+.win-device-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.win-tile {
+  border: 1.5px solid transparent;
+  border-radius: 18px;
+  background: var(--win-card);
+  padding: 16px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  min-width: 0;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease;
+}
+
+.win-tile.is-interactive {
+  cursor: pointer;
+}
+
+.win-tile.is-interactive:hover {
+  background: var(--win-card-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -14px rgba(15, 23, 42, 0.14);
+}
+
+.win-tile.is-interactive:active {
+  transform: scale(0.98);
+}
+
+.win-tile.is-offline {
+  opacity: 0.68;
+}
+
+.win-tile-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--win-soft);
+  color: var(--win-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.win-tile-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.win-tile-icon.is-self {
+  background: var(--win-accent-soft);
+  color: var(--win-accent);
+}
+
+.win-self-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--win-accent-soft);
+  color: var(--win-accent);
+}
+
+.win-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--win-ink-3);
+  flex-shrink: 0;
+}
+
+.win-status-dot.is-online {
+  background: var(--win-online);
+}
+
+/* Segmented Spring Switch */
+.win-seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--win-soft);
+}
+
+.win-seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 999px;
+  background: var(--win-canvas-bg);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  transition: transform 300ms cubic-bezier(0.32, 1.22, 0.42, 1);
+  pointer-events: none;
+}
+
+:root[data-theme='dark'] .win-seg-thumb {
+  background: var(--win-soft-hover);
+}
+
+.win-seg-btn {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--win-ink-2);
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+
+.win-seg-btn.is-active {
+  color: var(--win-ink);
+  font-weight: 600;
+}
+
+/* Popover Menu */
+.win-menu {
+  position: absolute;
+  right: 0;
+  top: 40px;
+  min-width: 160px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--win-canvas-bg);
+  box-shadow: var(--win-menu-shadow);
+  z-index: 30;
+  animation: winBlurIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.win-menu-item {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--win-ink);
+  font-size: 13px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.win-menu-item:hover {
+  background: var(--win-soft);
+}
+
+.win-menu-item.is-danger {
+  color: var(--win-danger);
+}
+
+.win-menu-item.is-danger:hover {
+  background: var(--win-danger-soft);
+}
+
+.win-menu-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--win-line);
+}
+
+/* Floating Toast & Mini Transfer Pill */
+.win-toast {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--win-cta-bg);
+  color: var(--win-cta-fg);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--win-menu-shadow);
+  white-space: nowrap;
+  z-index: 40;
+  animation: winBlurIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.win-mini-job {
+  position: absolute;
+  bottom: 18px;
+  right: 24px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 999px;
+  background: var(--win-cta-bg);
+  color: var(--win-cta-fg);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: var(--win-menu-shadow);
+  cursor: pointer;
+  z-index: 25;
+  transition: transform 140ms ease;
+}
+
+.win-mini-job:hover {
+  transform: translateY(-1px);
+}
+
+/* Embedded existing panels inside Windows wide canvas */
+.win-body .content-wrap {
+  max-width: 100%;
+  width: 100%;
+  padding: 0;
+}
+
+.win-body .settings-wrap {
+  padding-bottom: 28px;
+}
+
+.win-body .stage {
+  padding: 0;
+  background: transparent;
+}
+
+/* Animations */
+@keyframes winBlurIn {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes winPushIn {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes winSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes winCheckDraw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.win-stagger-1 {
+  animation: winBlurIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.win-stagger-2 {
+  animation: winBlurIn 300ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+.win-stagger-3 {
+  animation: winBlurIn 320ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+.win-push {
+  animation: winPushIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.win-spin {
+  animation: winSpin 700ms linear infinite;
+}
+
+.win-check-path {
+  stroke-dasharray: 24;
+  animation: winCheckDraw 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .win-nav-slider,
+  .win-seg-thumb,
+  .win-stagger-1,
+  .win-stagger-2,
+  .win-stagger-3,
+  .win-push {
+    animation: none;
+    transition: none;
+  }
+}

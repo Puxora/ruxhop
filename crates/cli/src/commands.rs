@@ -200,12 +200,13 @@ pub async fn group(
         Group::Invite => {
             ensure!(ui::interactive() && !machine, "terminal");
             client.call(Call::Invite).await?;
-            let result = pair(client, true, lang).await;
+            let result = pair(client, true, 0, lang).await;
             let _ = client.call(Call::CancelInvite).await;
             result?
         }
         Group::Join { name: n, stdin } => {
             ensure!(ui::interactive() || stdin, "terminal");
+            let initial_devices = v["devices"].as_array().map_or(0, Vec::len);
             let ticket = secret(
                 stdin,
                 lang.t("邀请或六位码", "Invitation or six-digit code"),
@@ -230,14 +231,19 @@ pub async fn group(
                     }
                 }
             }
-            pair(client, false, lang).await?
+            pair(client, false, initial_devices, lang).await?
         }
     };
     let current = client.call(Call::View).await?;
     Ok(json!({"id":current["id"],"name":current["me"],"owner":current["owner"]}))
 }
 
-async fn pair(client: &Client, owner: bool, lang: Language) -> Result<Value> {
+async fn pair(
+    client: &Client,
+    owner: bool,
+    initial_devices: usize,
+    lang: Language,
+) -> Result<Value> {
     let started = Instant::now();
     let mut displayed = false;
     let mut answered = false;
@@ -253,7 +259,8 @@ async fn pair(client: &Client, owner: bool, lang: Language) -> Result<Value> {
             displayed = true;
         }
         if !owner {
-            if !v["owner"].is_null() {
+            let current_devices = v["devices"].as_array().map_or(0, Vec::len);
+            if current_devices > initial_devices {
                 return Ok(json!({}));
             }
             if v["joining"].is_null() {

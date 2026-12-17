@@ -1,5 +1,6 @@
 use crate::Engine;
 use anyhow::{Context, Result, ensure};
+use iroh::SecretKey;
 use ruxhop_wire::{Group, Member, Ticket, valid_name};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -73,6 +74,50 @@ impl Disk {
         temp.as_file().sync_all()?;
         temp.persist(dir.join("devices.json"))?;
         Ok(())
+    }
+    pub fn migrate_peer_owned(&mut self, dir: &Path, key: &SecretKey) -> Result<()> {
+        if self.center.is_some() {
+            return Ok(());
+        }
+        let me = key.public().to_string();
+        if self.revoked {
+            self.edit(dir, |d| {
+                d.group = None;
+                d.revoked = false;
+                d.auto.clear();
+                d.alias.clear();
+                Ok(())
+            })?;
+            return Ok(());
+        }
+        let Some(existing) = &self.group else {
+            return Ok(());
+        };
+        if existing.owner == me {
+            return Ok(());
+        }
+        if existing.member(&me).is_none() {
+            self.edit(dir, |d| {
+                d.group = None;
+                d.auto.clear();
+                d.alias.clear();
+                Ok(())
+            })?;
+            return Ok(());
+        }
+        let members = existing.members.clone();
+        self.edit(dir, |d| {
+            let mut g = Group {
+                owner: me.clone(),
+                version: 0,
+                members,
+                signature: String::new(),
+            };
+            g.sign(key)?;
+            d.group = Some(g);
+            d.revoked = false;
+            Ok(())
+        })
     }
     pub fn edit(&mut self, dir: &Path, f: impl FnOnce(&mut Disk) -> Result<()>) -> Result<()> {
         let mut copy = self.clone();
@@ -341,6 +386,32 @@ impl Engine {
         }
         self.wake.notify_one();
         Ok(())
+    }
+    pub fn remove_local_peer(&self, peer: &str) -> Result<bool> {
+        let mut s = self.lock();
+        if s.disk.center.is_some() {
+            return Ok(false);
+        }
+        let me = self.id();
+        let present = s
+            .disk
+            .group
+            .as_ref()
+            .is_some_and(|g| g.owner == me && g.member(peer).is_some() && peer != me);
+        if !present {
+            return Ok(false);
+        }
+        s.disk.edit(&self.dir, |d| {
+            let g = d.group.as_mut().context("no_group")?;
+            g.members.retain(|m| m.id != peer);
+            d.auto.remove(peer);
+            d.alias.remove(peer);
+            g.sign(self.ep().secret_key())
+        })?;
+        s.active.remove(peer);
+        drop(s);
+        self.drop_conn(peer);
+        Ok(true)
     }
     pub fn apply_group(&self, g: Group) -> Result<()> {
         let mut s = self.lock();

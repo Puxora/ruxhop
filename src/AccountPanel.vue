@@ -16,6 +16,7 @@ import {
 import QRCode from 'qrcode'
 import AppTooltip from './components/AppTooltip.vue'
 import { encodeGrant, type Center, type Grant } from './account'
+import { isOfficialCenterUrl } from './composables/useServiceConfig'
 import { formatMiddleEllipsis } from './utils/format'
 
 const props = defineProps<{
@@ -69,6 +70,9 @@ const displayAccount = computed(() => {
   return props.center.account
 })
 const displayHost = computed(() => {
+  if (isOfficialCenterUrl(props.center.url)) {
+    return t('service.official')
+  }
   try {
     return new URL(props.center.url).host
   } catch {

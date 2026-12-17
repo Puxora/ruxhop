@@ -54,6 +54,7 @@ const props = defineProps<{
   busy?: boolean
   desktop?: boolean
   modalActions?: boolean
+  hideGuestAccountCard?: boolean
   canLeaveGroup?: boolean
   issue?: () => Promise<Grant>
   rename?: (v: string) => Promise<void>
@@ -180,7 +181,7 @@ async function performLogout() {
       </AccountPanel>
     </template>
 
-    <template v-else-if="desktop && me && id">
+    <template v-else-if="desktop && !hideGuestAccountCard && me && id">
       <div class="section-bar">
         <span class="section-label">{{ t('accountSection') }}</span>
       </div>

@@ -51,6 +51,7 @@ const props = defineProps<{
   downloadUrl?: string
   saveAll?: boolean
   dragActive?: boolean
+  hideHeader?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -301,9 +302,9 @@ function handleConfirmStop() {
 </script>
 
 <template>
-  <section class="stage-root">
+  <section class="stage-root" :class="{ 'is-embedded': hideHeader }">
     <div class="stage-body">
-      <header class="stage-head window-drag-region" @mousedown="startWindowDrag">
+      <header v-if="!hideHeader" class="stage-head window-drag-region" @mousedown="startWindowDrag">
         <AppTooltip :content="peerName" only-when-truncated>
           <h1 class="stage-peer">{{ peerName }}</h1>
         </AppTooltip>
@@ -673,6 +674,27 @@ function handleConfirmStop() {
   overflow-y: auto;
 }
 
+.stage-root.is-embedded {
+  background: transparent;
+}
+
+.stage-root.is-embedded .stage-body {
+  padding: 4px 0 6px;
+  justify-content: center;
+  gap: 18px;
+  overflow-y: hidden;
+}
+
+.stage-root.is-embedded .stage-visual {
+  margin: 0;
+  padding-bottom: 0;
+}
+
+.stage-root.is-embedded .halo-arena {
+  width: clamp(148px, 30vh, 184px);
+  height: clamp(148px, 30vh, 184px);
+}
+
 .stage-head {
   display: flex;
   flex-direction: column;
@@ -739,36 +761,37 @@ function handleConfirmStop() {
 }
 
 .halo-arena.is-drag {
-  transform: scale(1.045);
+  transform: scale(1.03);
 }
 
 .signal-wave {
   position: absolute;
   inset: 14px;
   border-radius: 50%;
-  background: var(--stage-halo-outer);
-  border: 1px solid var(--stage-halo-mid);
+  background: radial-gradient(circle, transparent 58%, var(--stage-halo-outer) 100%);
+  border: 1.5px solid var(--stage-halo-mid);
   pointer-events: none;
-  animation: radar-ripple 3.6s cubic-bezier(0.16, 0.72, 0.32, 1) infinite;
+  animation: radar-ripple 2.6s cubic-bezier(0.2, 0.72, 0.3, 1) infinite;
 }
 
 .signal-wave.is-delayed {
-  animation-delay: 1.8s;
+  animation-delay: 1.3s;
 }
 
 .halo-arena.is-active .signal-wave {
-  animation-duration: 2.4s;
+  animation-duration: 1.8s;
 }
 
 .halo-arena.is-active .signal-wave.is-delayed {
-  animation-delay: 1.2s;
+  animation-delay: 0.9s;
 }
 
 .halo-arena.is-drag .signal-wave {
-  animation: none;
-  inset: 4px;
-  border-color: var(--brand);
-  background: var(--brand-soft);
+  animation-duration: 1.7s;
+}
+
+.halo-arena.is-drag .signal-wave.is-delayed {
+  animation-delay: 0.85s;
 }
 
 .progress-ring {
@@ -824,8 +847,8 @@ function handleConfirmStop() {
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s ease;
 }
 
-.halo-arena.is-drag .halo-core {
-  box-shadow: 0 0 0 2px var(--brand), var(--shadow-halo);
+.halo-arena.is-drag .silhouette-wrap {
+  color: var(--brand-text);
 }
 
 .silhouette-wrap {
@@ -1281,14 +1304,17 @@ function handleConfirmStop() {
 
 @keyframes radar-ripple {
   0% {
-    transform: scale(0.76);
-    opacity: 0.7;
+    transform: scale(0.82);
+    opacity: 0;
   }
-  70% {
-    opacity: 0.16;
+  16% {
+    opacity: 0.95;
+  }
+  65% {
+    opacity: 0.34;
   }
   100% {
-    transform: scale(1.16);
+    transform: scale(1.24);
     opacity: 0;
   }
 }

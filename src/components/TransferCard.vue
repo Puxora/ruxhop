@@ -49,13 +49,16 @@ const isDangerStatus = computed(
   () => props.status === 'failed' || props.status === 'denied',
 )
 
-const isMutedStatus = computed(() => isAbnormal.value && !isDangerStatus.value)
+const isWarningStatus = computed(
+  () => !props.active && props.status === 'cancelled',
+)
 
 const showStatusBadge = computed(() => props.active || isAbnormal.value)
 
 const statusTone = computed(() => {
   if (props.active) return 'is-active'
   if (isDangerStatus.value) return 'is-danger'
+  if (isWarningStatus.value) return 'is-warning'
   return 'is-muted'
 })
 </script>
@@ -63,15 +66,7 @@ const statusTone = computed(() => {
 <template>
   <article class="transfer-row" :class="{ 'is-abnormal': isAbnormal }">
     <div class="transfer-main">
-      <div
-        class="transfer-icon"
-        :class="{
-          'is-in': incoming && !isDangerStatus && !isMutedStatus,
-          'is-out': !incoming && !isDangerStatus && !isMutedStatus,
-          'is-muted': isMutedStatus,
-          'is-danger': isDangerStatus,
-        }"
-      >
+      <div class="transfer-icon" :class="incoming ? 'is-in' : 'is-out'">
         <component :is="incoming ? ArrowDownLeft : ArrowUpRight" />
       </div>
 
@@ -197,16 +192,6 @@ const statusTone = computed(() => {
   color: var(--brand-text);
 }
 
-.transfer-icon.is-muted {
-  background: var(--surface-subtle);
-  color: var(--muted);
-}
-
-.transfer-icon.is-danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
 .transfer-info {
   gap: 3px;
 }
@@ -290,6 +275,11 @@ const statusTone = computed(() => {
 .status-tag.is-active {
   background: var(--brand-soft);
   color: var(--brand-text);
+}
+
+.status-tag.is-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 
 .status-tag.is-danger {

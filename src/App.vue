@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import TitleBar from './components/TitleBar.vue'
-import { isMacDesktop, provideChrome } from './chrome'
+import { provideChrome } from './chrome'
 import { useTheme } from './theme'
 import { preferences } from './preferences'
 
@@ -19,7 +19,6 @@ const portal = !desktop && query.has('pool')
   : !desktop && query.has('login') && !['web', 'link'].includes(query.get('login') || '')
     ? defineAsyncComponent(() => import('./pool/LoginPortal.vue'))
     : null
-const macDesktop = desktop && isMacDesktop()
 const settingsOpen = ref(false)
 const surface = desktop
   ? defineAsyncComponent(() => import('./Desktop.vue'))
@@ -60,7 +59,7 @@ onBeforeUnmount(() => {
   <component :is="portal" v-if="portal" />
   <main v-else class="shell" :class="desktop ? 'desktop-shell' : 'web-shell'">
     <TitleBar
-      v-if="!macDesktop"
+      v-if="!desktop"
       :settings-open="settingsOpen"
       :subpage="chrome.subpage.value"
       :actions="chrome.actions.value"
