@@ -9,6 +9,7 @@ import {
   Ellipsis,
   Monitor,
   Clipboard,
+  Cloud,
   CloudOff,
   Laptop,
   Smartphone,
@@ -1405,7 +1406,7 @@ onUnmounted(() => {
             }
           "
         >
-          <Globe :size="14" />
+          <Cloud :size="14" />
           <span>{{ t('signIn') }}</span>
         </button>
       </div>

@@ -9,6 +9,7 @@ import {
   History,
   Monitor,
   Clipboard,
+  Cloud,
   CloudOff,
   Ellipsis,
   Globe,
@@ -1241,7 +1242,7 @@ watch(
       <div v-if="page === 'home'" class="content-wrap" :class="{ 'is-empty-home': !devices.length }">
         <button v-if="!v.center" type="button" class="center-entry-card" @click="login = true">
           <span class="center-entry-icon" aria-hidden="true">
-            <Globe />
+            <Cloud />
           </span>
           <span class="info">
             <span class="info-title">{{ t('signIn') }}</span>

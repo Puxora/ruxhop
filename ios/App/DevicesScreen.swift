@@ -35,7 +35,7 @@ struct DevicesScreen: View {
                                     .fill(Color.accentColor.opacity(0.14))
                                     .frame(width: 38, height: 38)
                                     .overlay {
-                                        Image(systemName: "globe")
+                                        Image(systemName: "cloud")
                                             .font(.system(size: 16, weight: .semibold))
                                             .foregroundStyle(Color.accentColor)
                                     }
