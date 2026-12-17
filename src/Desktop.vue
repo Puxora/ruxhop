@@ -53,6 +53,7 @@ const mac = isMacDesktop()
 const activeNav = ref<WinNavKey>('home')
 const clipboardUnread = ref(0)
 const clipboardSending = ref(false)
+const loggingOut = ref(false)
 const panel = ref('')
 const selected = ref<Device>()
 const alias = ref('')
@@ -321,10 +322,14 @@ async function logout() {
 }
 
 async function confirmLogout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
   try {
     await logout()
   } catch (e) {
     problem(e)
+  } finally {
+    loggingOut.value = false
   }
 }
 
@@ -526,12 +531,12 @@ function selectRemove(item: Device) {
   panel.value = 'revoke'
 }
 
-async function ensureLanCode(): Promise<boolean> {
+async function ensureLanCode(fresh = false): Promise<boolean> {
   if (!v.value?.me) {
     const localName = preferredLoginName.value || t('defaultName')
     if (!(await act('create', { name: localName, kind: 'desktop' }))) return false
   }
-  return act('invite')
+  return act(fresh ? 'invite' : 'keepInvite')
 }
 
 async function joinWithTicket(ticket: string) {
@@ -542,6 +547,7 @@ async function joinWithTicket(ticket: string) {
 }
 
 function close() {
+  if (panel.value === 'logout' && loggingOut.value) return
   if (panel.value === 'invite') void act('cancelInvite')
   panel.value = ''
 }
@@ -839,6 +845,7 @@ watch(
     v-model:join-ticket="joinTicket"
     :host="host"
     :sending="sending"
+    :logging-out="loggingOut"
     :qr="qr"
     :clock="clock"
     :update-info="updateInfo"

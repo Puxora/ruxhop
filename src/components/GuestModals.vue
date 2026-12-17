@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { Loader2 } from 'lucide-vue-next'
 import type { BatchInfo, Center, Grant } from '../account'
 import type { Member } from '../web/directory'
 import type { LinkInfo } from '../utils/links'
@@ -26,6 +27,7 @@ defineProps<{
   alias: string
   links: Record<string, LinkInfo>
   busy: boolean
+  loggingOut?: boolean
   grant: () => Promise<Grant>
   rename: (name: string) => Promise<void>
   logout: () => Promise<void>
@@ -49,7 +51,7 @@ const { t } = useI18n()
   <ModalSheet
     v-if="panel || offer"
     :title="modalTitle"
-    :dismissible="!offer"
+    :dismissible="!offer && !(panel === 'logout' && loggingOut)"
     @close="emit('close')"
   >
     <template v-if="offer">
@@ -165,16 +167,22 @@ const { t } = useI18n()
       </div>
 
       <div v-else-if="panel === 'logout'" class="btn-row">
-        <button type="button" class="btn btn-secondary" :disabled="busy" @click="emit('close')">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          :disabled="busy || loggingOut"
+          @click="emit('close')"
+        >
           {{ t('cancel') }}
         </button>
         <button
           type="button"
           class="btn btn-danger"
-          :disabled="busy"
+          :disabled="busy || loggingOut"
           @click="emit('confirmLogout')"
         >
-          {{ t('signOut') }}
+          <Loader2 v-if="loggingOut" class="btn-spin" />
+          <span>{{ t(loggingOut ? 'signingOut' : 'signOut') }}</span>
         </button>
       </div>
     </template>
@@ -195,5 +203,17 @@ const { t } = useI18n()
   font-size: 13.5px;
   color: var(--ink-secondary);
   text-align: center;
+}
+
+.btn-spin {
+  width: 15px;
+  height: 15px;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

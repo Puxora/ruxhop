@@ -198,6 +198,7 @@
   "fromCode": "Use a sign-in code",
   "grantPaste": "Paste sign-in code",
   "signOut": "Sign out",
+  "signingOut": "Signing out…",
   "signOutConfirm": "Sign out and remove this device?",
   "leaveGroup": "Leave group",
   "leaveGroupConfirm": "Leave this local group and unpair?",

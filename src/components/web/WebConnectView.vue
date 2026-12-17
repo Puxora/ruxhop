@@ -27,31 +27,18 @@ const copied = ref(false)
 const loading = ref(false)
 const errorText = ref('')
 const qrUrl = ref('')
-const nowSec = ref(Math.floor(Date.now() / 1000))
 
 const grantFull = ref('')
 const grantToken = ref('')
 const grantExpires = ref(0)
 
 let copyTimer = 0
-let clockTimer = 0
+let grantRefreshTimer = 0
 let grantRequestSeq = 0
+let unmounted = false
 
 const isLoggedIn = computed(() => Boolean(props.center))
 const isTemporary = computed(() => Boolean(props.center?.temporary))
-
-const secondsLeft = computed(() => {
-  if (!isLoggedIn.value || !grantExpires.value) return 0
-  return Math.max(0, Math.ceil(grantExpires.value - nowSec.value))
-})
-
-const countdownText = computed(() => {
-  const s = secondsLeft.value
-  if (!s) return ''
-  const mm = String(Math.floor(s / 60)).padStart(2, '0')
-  const ss = String(s % 60).padStart(2, '0')
-  return `${mm}:${ss}`
-})
 
 const displayCode = computed(() => (grantToken.value ? formatGrantPreview(grantToken.value) : ''))
 const ready = computed(() => Boolean(partnerCode.value.trim()) && !props.busy)
@@ -64,59 +51,101 @@ async function renderQr(payload: string) {
   const style = getComputedStyle(document.documentElement)
   const dark = style.getPropertyValue('--qr-dark').trim() || '#0f1115'
   const light = style.getPropertyValue('--qr-light').trim() || '#ffffff'
-  qrUrl.value = await QRCode.toDataURL(payload, {
+  const url = await QRCode.toDataURL(payload, {
     width: 320,
     margin: 2,
     color: { dark, light },
   })
+  if (!unmounted) qrUrl.value = url
 }
 
-async function generateCode() {
-  errorText.value = ''
+function clearGrantTimer() {
+  window.clearTimeout(grantRefreshTimer)
+  grantRefreshTimer = 0
+}
+
+function scheduleGrantRefresh(expires: number) {
+  clearGrantTimer()
+  if (!expires || !isLoggedIn.value || isTemporary.value) return
+  const nowSec = Math.floor(Date.now() / 1000)
+  const delayMs = Math.max(5_000, (expires - nowSec - 10) * 1000)
+  grantRefreshTimer = window.setTimeout(() => {
+    if (unmounted || !isLoggedIn.value || isTemporary.value) return
+    if (document.visibilityState === 'hidden') return
+    void generateCode({ silent: true })
+  }, delayMs)
+}
+
+async function generateCode(options: { silent?: boolean } = {}) {
+  const silent = options.silent ?? false
+  clearGrantTimer()
   if (!isLoggedIn.value || isTemporary.value || !props.center) {
     grantFull.value = ''
     grantToken.value = ''
     grantExpires.value = 0
     qrUrl.value = ''
+    errorText.value = ''
     return
   }
   const seq = ++grantRequestSeq
-  loading.value = true
+  if (!silent) {
+    errorText.value = ''
+    loading.value = true
+  }
   try {
     const g = await props.issueGrant()
-    if (seq !== grantRequestSeq) return
+    if (unmounted || seq !== grantRequestSeq) return
     const encoded = encodeGrant(props.center.url, g.token)
     grantFull.value = encoded
     grantToken.value = g.token
     grantExpires.value = g.expires
+    errorText.value = ''
     await renderQr(encoded)
+    scheduleGrantRefresh(g.expires)
   } catch (e) {
-    if (seq !== grantRequestSeq) return
-    errorText.value = t(typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'error.failed')
+    if (unmounted || seq !== grantRequestSeq) return
+    const expiredNow = !grantExpires.value || grantExpires.value <= Math.floor(Date.now() / 1000)
+    if (!silent || expiredNow) {
+      if (expiredNow) {
+        grantFull.value = ''
+        grantToken.value = ''
+        grantExpires.value = 0
+        qrUrl.value = ''
+      }
+      errorText.value = t(typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'error.failed')
+    }
   } finally {
     if (seq === grantRequestSeq) loading.value = false
+  }
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState !== 'visible' || !isLoggedIn.value || isTemporary.value) return
+  const nowSec = Math.floor(Date.now() / 1000)
+  if (!grantToken.value || grantExpires.value <= nowSec + 10) {
+    void generateCode({ silent: Boolean(grantToken.value) })
   }
 }
 
 watch(
   () => [props.center?.url, props.center?.account, props.center?.temporary] as const,
   () => {
-    void generateCode()
+    void generateCode({ silent: false })
   },
 )
 
 onMounted(() => {
-  clockTimer = window.setInterval(() => {
-    nowSec.value = Math.floor(Date.now() / 1000)
-  }, 1000)
   if (isLoggedIn.value) {
-    void generateCode()
+    void generateCode({ silent: false })
   }
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onBeforeUnmount(() => {
+  unmounted = true
   window.clearTimeout(copyTimer)
-  window.clearInterval(clockTimer)
+  clearGrantTimer()
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 
 async function handleCopy() {
@@ -153,14 +182,13 @@ function onScanned(value: string) {
     <div class="win-page-head win-stagger-1">
       <h1 class="win-page-title">{{ t('connectHeading') }}</h1>
       <div v-if="isLoggedIn && !isTemporary" class="win-code-head-right">
-        <span v-if="countdownText" class="win-code-ttl">{{ countdownText }}</span>
         <button
           type="button"
           class="win-icon-ghost is-sm"
           :title="t('refreshCode')"
           :aria-label="t('refreshCode')"
           :disabled="loading"
-          @click="generateCode"
+          @click="generateCode({ silent: false })"
         >
           <RefreshCw :class="{ 'win-spin': loading }" />
         </button>
@@ -264,13 +292,6 @@ function onScanned(value: string) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-.win-code-ttl {
-  font-size: 12.5px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--win-ink-3);
 }
 
 .win-code-bento {

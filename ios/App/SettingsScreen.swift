@@ -5,6 +5,7 @@ struct SettingsScreen: View {
     @ObservedObject private var service = ServiceConfig.shared
     @State private var confirmClear = false
     @State private var confirmSignOut = false
+    @State private var signingOut = false
     @State private var confirmLeaveGroup = false
     @State private var grant: Invite?
     @State private var testingServer = false
@@ -88,11 +89,32 @@ struct SettingsScreen: View {
                             Button(role: .destructive) {
                                 confirmSignOut = true
                             } label: {
-                                Label(t("signOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                                HStack(spacing: 10) {
+                                    if signingOut {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                        Text(t("signingOut"))
+                                    } else {
+                                        Label(t("signOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                                    }
+                                }
                             }
+                            .disabled(signingOut)
                             .confirmationDialog(t("signOutConfirm"), isPresented: $confirmSignOut, titleVisibility: .visible) {
                                 Button(t("signOut"), role: .destructive) {
-                                    model.center(center.blocked ? ["op": "leave"] : ["op": "remove", "target": s.id])
+                                    guard !signingOut else { return }
+                                    signingOut = true
+                                    Task {
+                                        defer { signingOut = false }
+                                        do {
+                                            let next = try await model.client.account(
+                                                center.blocked ? ["op": "leave"] : ["op": "remove", "target": s.id]
+                                            )
+                                            model.applyExternal(next)
+                                        } catch {
+                                            model.show(error)
+                                        }
+                                    }
                                 }
                                 Button(t("cancel"), role: .cancel) {}
                             }

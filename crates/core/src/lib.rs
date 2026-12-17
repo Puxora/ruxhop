@@ -61,6 +61,7 @@ pub struct Engine {
     internet: bool,
     data: Mutex<State>,
     wake: Notify,
+    heartbeat_cancel: tokio::sync::watch::Sender<u64>,
     management: tokio::sync::Mutex<()>,
     http: tokio::sync::OnceCell<reqwest::Client>,
     limit: Arc<Semaphore>,
@@ -106,6 +107,7 @@ impl Engine {
             inbox,
             internet,
             wake: Notify::new(),
+            heartbeat_cancel: tokio::sync::watch::channel(0).0,
             management: Default::default(),
             http: Default::default(),
             limit: Arc::new(Semaphore::new(24)),
@@ -135,6 +137,8 @@ impl Engine {
         Ok(member)
     }
     pub async fn close(&self) {
+        self.heartbeat_cancel
+            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
         let _guard = self.management.lock().await;
         self.ep().close().await;
         let _ = self.lock().disk.save(&self.dir);
@@ -147,6 +151,7 @@ impl Engine {
             "view" => {}
             "create" => self.create(name, arg("kind"))?,
             "invite" => self.invite()?,
+            "keepInvite" => self.keep_invite()?,
             "cancelInvite" => self.lock().invite = None,
             "join" => self.begin_join(arg("ticket"), name, arg("kind"))?,
             "answer" => self.answer(id, args["yes"] == true)?,

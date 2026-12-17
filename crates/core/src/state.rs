@@ -323,6 +323,23 @@ impl Engine {
         });
         Ok(())
     }
+    pub fn keep_invite(&self) -> Result<()> {
+        {
+            let mut s = self.lock();
+            if s.invite.as_ref().is_some_and(|invite| invite.until > now()) {
+                ensure!(s.can_invite(&self.id()), "owner");
+                ensure!(
+                    s.disk.center.as_ref().is_none_or(|c| c.relay.is_none()),
+                    "denied"
+                );
+                if let Some(invite) = s.invite.as_mut() {
+                    invite.until = now() + 300;
+                }
+                return Ok(());
+            }
+        }
+        self.invite()
+    }
     pub fn answer(&self, id: &str, yes: bool) -> Result<()> {
         let p = self.lock().pending.remove(id).context("expired")?;
         p.answer.send(yes).map_err(|_| anyhow::anyhow!("expired"))

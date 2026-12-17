@@ -69,10 +69,21 @@ impl Engine {
         }
         let next = Transport::bind(self.ep().secret_key().clone(), self.internet, relay).await?;
         let old = self.transport.send_replace(next);
-        self.conns.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        let stale: Vec<_> = self
+            .conns
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .drain()
+            .map(|(_, conn)| conn)
+            .collect();
+        for conn in stale {
+            conn.close(0u32.into(), b"transport");
+        }
         self.lock().active.clear();
         self.wake.notify_one();
-        old.ep.close().await;
+        tokio::spawn(async move {
+            old.ep.close().await;
+        });
         Ok(())
     }
 

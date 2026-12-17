@@ -82,6 +82,7 @@ const selected = ref<Member>()
 const alias = ref('')
 const target = ref('')
 const activeNav = ref<WinNavKey>('home')
+const loggingOut = ref(false)
 
 // Immersive Transfer Stage state
 const stageOpen = ref(false)
@@ -760,12 +761,16 @@ async function retry() {
 }
 
 async function confirmLogout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
   try {
     await logout()
     panel.value = ''
     closeSettings()
   } catch (e) {
     error(e)
+  } finally {
+    loggingOut.value = false
   }
 }
 
@@ -888,10 +893,11 @@ onUnmounted(() => {
     :selected="selected"
     :links="links"
     :busy="busy"
+    :logging-out="loggingOut"
     :grant="grant"
     :rename="rename"
     :logout="logout"
-    @close="panel = ''"
+    @close="if (!(panel === 'logout' && loggingOut)) panel = ''"
     @answer="answer"
     @edit="edit"
     @clear-records="clearRecords"

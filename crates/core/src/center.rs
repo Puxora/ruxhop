@@ -40,7 +40,21 @@ async fn post(client: &Client, url: String, packet: Value) -> Result<Value> {
 
 impl Engine {
     pub async fn directory_action(&self, args: Value) -> Result<Value> {
-        let _guard = self.management.lock().await;
+        self.directory_action_inner(args, false).await
+    }
+
+    async fn directory_action_inner(&self, args: Value, background: bool) -> Result<Value> {
+        let mut cancel = background.then(|| self.heartbeat_cancel.subscribe());
+        let _guard = if background {
+            match self.management.try_lock() {
+                Ok(guard) => guard,
+                Err(_) => return Ok(json!({})),
+            }
+        } else {
+            self.heartbeat_cancel
+                .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
+            self.management.lock().await
+        };
         ensure!(!self.ep().is_closed(), "busy");
         let op = args["op"].as_str().context("invalid")?;
         let current = self.lock().disk.center.clone();
@@ -131,7 +145,15 @@ impl Engine {
                     .build()
             })
             .await?;
-        let result = post(client, format!("{url}{path}"), packet).await;
+        let result = if let Some(rx) = cancel.as_mut() {
+            tokio::select! {
+                res = post(client, format!("{url}{path}"), packet) => res,
+                _ = rx.changed() => return Ok(json!({})),
+                _ = self.closed() => return Ok(json!({})),
+            }
+        } else {
+            post(client, format!("{url}{path}"), packet).await
+        };
         ensure!(!self.ep().is_closed(), "busy");
         let response = result.map_err(|_| {
             if !login {
@@ -190,7 +212,9 @@ impl Engine {
         tokio::spawn(async move {
             loop {
                 if app.lock().disk.center.as_ref().is_some_and(|c| !c.blocked) {
-                    let _ = app.directory_action(json!({"op":"list"})).await;
+                    let _ = app
+                        .directory_action_inner(json!({"op":"list"}), true)
+                        .await;
                 }
                 tokio::select! {
                     _=app.closed()=>break,

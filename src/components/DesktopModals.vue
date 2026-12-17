@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ChevronRight, Copy } from 'lucide-vue-next'
+import { ChevronRight, Copy, Loader2 } from 'lucide-vue-next'
 import type { Grant } from '../account'
 import type { Device, PendingRequest, UpdateInfo, View } from '../desktop'
 import AccountPanel from '../AccountPanel.vue'
@@ -21,6 +21,7 @@ const props = defineProps<{
   joinTicket: string
   host: boolean
   sending: boolean
+  loggingOut?: boolean
   qr: string
   clock: number
   updateInfo?: UpdateInfo
@@ -52,7 +53,12 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
 </script>
 
 <template>
-  <ModalSheet v-if="req || panel" :title="modalTitle" :dismissible="!req" @close="emit('close')">
+  <ModalSheet
+    v-if="req || panel"
+    :title="modalTitle"
+    :dismissible="!req && !(panel === 'logout' && loggingOut)"
+    @close="emit('close')"
+  >
     <template v-if="req">
       <div class="modal-center">
         <strong class="break">{{ req.name }}</strong>
@@ -276,11 +282,22 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
       </div>
 
       <div v-else-if="panel === 'logout'" class="btn-row">
-        <button type="button" class="btn btn-secondary" :disabled="sending" @click="emit('close')">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          :disabled="sending || loggingOut"
+          @click="emit('close')"
+        >
           {{ t('cancel') }}
         </button>
-        <button type="button" class="btn btn-danger" :disabled="sending" @click="emit('confirmLogout')">
-          {{ t('signOut') }}
+        <button
+          type="button"
+          class="btn btn-danger"
+          :disabled="sending || loggingOut"
+          @click="emit('confirmLogout')"
+        >
+          <Loader2 v-if="loggingOut" class="btn-spin" />
+          <span>{{ t(loggingOut ? 'signingOut' : 'signOut') }}</span>
         </button>
       </div>
 
@@ -373,5 +390,17 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
   white-space: pre-wrap;
   max-height: 180px;
   overflow-y: auto;
+}
+
+.btn-spin {
+  width: 15px;
+  height: 15px;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

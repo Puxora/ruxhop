@@ -102,12 +102,12 @@ final class DeviceModel: ObservableObject {
         }
     }
 
-    func ensureLanCode() async -> Bool {
+    func ensureLanCode(fresh: Bool = false) async -> Bool {
         do {
             if state?.me == nil {
                 apply(try await client.call("create", ["name": t("device"), "kind": "phone"]))
             }
-            apply(try await client.call("invite"))
+            apply(try await client.call(fresh ? "invite" : "keepInvite"))
             return true
         } catch {
             show(error)

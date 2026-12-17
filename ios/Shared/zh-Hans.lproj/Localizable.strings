@@ -69,6 +69,7 @@
 "password" = "密码";
 "signIn" = "登录设备中心";
 "signOut" = "退出登录";
+"signingOut" = "正在退出…";
 "passwordLogin" = "账号密码";
 "codeLogin" = "授权码";
 "pasteGrant" = "粘贴登录授权码";

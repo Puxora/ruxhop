@@ -473,7 +473,7 @@ async function performLogout() {
             :disabled="loggingOut || busy"
             @click="performLogout"
           >
-            {{ t('signOut') }}
+            {{ t(loggingOut ? 'signingOut' : 'signOut') }}
           </button>
         </div>
         <p v-if="logoutError" class="banner is-danger" role="alert">{{ logoutError }}</p>

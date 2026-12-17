@@ -198,6 +198,7 @@
   "fromCode": "使用授权码登录",
   "grantPaste": "粘贴登录授权码",
   "signOut": "退出登录",
+  "signingOut": "正在退出…",
   "signOutConfirm": "退出并移除这台设备？",
   "leaveGroup": "退出设备组",
   "leaveGroupConfirm": "退出当前本地设备组并解除配对？",

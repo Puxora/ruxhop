@@ -69,6 +69,7 @@
 "password" = "Password";
 "signIn" = "Sign in to device center";
 "signOut" = "Sign out";
+"signingOut" = "Signing out…";
 "passwordLogin" = "Password";
 "codeLogin" = "Code";
 "pasteGrant" = "Paste sign-in code";

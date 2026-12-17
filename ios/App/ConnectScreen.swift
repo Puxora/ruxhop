@@ -1,33 +1,27 @@
 import SwiftUI
 import CoreImage.CIFilterBuiltins
-import Combine
 
 struct ConnectScreen: View {
+    private static let qrContext = CIContext()
+
     @ObservedObject var model: DeviceModel
     let state: DeviceState
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var partnerCode = ""
     @State private var scanning = false
     @State private var connecting = false
     @State private var loadingCode = false
+    @State private var requestingCode = false
     @State private var copied = false
     @State private var grantInvite: Invite?
     @State private var codeError: String?
-    @State private var nowSec = UInt64(Date().timeIntervalSince1970)
+    @State private var cachedQRTicket = ""
+    @State private var cachedQRImage: UIImage?
 
-    private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var isLoggedIn: Bool { state.center != nil }
     private var activeInvite: Invite? { isLoggedIn ? grantInvite : state.invite }
-
-    private var secondsLeft: Int {
-        guard let until = activeInvite?.until, until > nowSec else { return 0 }
-        return Int(until - nowSec)
-    }
-
-    private var countdownText: String {
-        guard secondsLeft > 0 else { return "" }
-        return String(format: "%02d:%02d", secondsLeft / 60, secondsLeft % 60)
-    }
 
     private var displayCode: String {
         if isLoggedIn {
@@ -47,88 +41,50 @@ struct ConnectScreen: View {
         return state.invite?.code ?? state.invite?.ticket ?? ""
     }
 
-    private var qrImage: UIImage? {
-        guard let ticket = activeInvite?.ticket, !ticket.isEmpty else { return nil }
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(ticket.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage,
-              let cg = CIContext().createCGImage(output, from: output.extent) else { return nil }
-        return UIImage(cgImage: cg)
-    }
-
     private var canSubmitCode: Bool {
         !partnerCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !connecting
+    }
+
+    private var cardBorderColor: Color {
+        Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    codeBentoCard
+                VStack(spacing: 16) {
+                    headerRow
+
+                    codeHeroCard
 
                     unifiedCodeInput
 
                     if state.center == nil {
-                        NavigationLink {
-                            CenterLogin(model: model)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "cloud")
-                                    .font(.subheadline.weight(.semibold))
-                                Text(t("signIn"))
-                                    .font(.subheadline.weight(.medium))
-                            }
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
-                        }
-                        .padding(.top, 8)
+                        signInCardRow
                     }
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
                 .padding(.bottom, 28)
             }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(t("connectHeading"))
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 8) {
-                        if !countdownText.isEmpty {
-                            Text(countdownText)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        Button {
-                            Task { await regenerateCode() }
-                        } label: {
-                            if loadingCode {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                        }
-                        .disabled(loadingCode)
-                        .accessibilityLabel(t("refreshCode"))
-                    }
-                }
-            }
-            .onReceive(ticker) { date in
-                nowSec = UInt64(date.timeIntervalSince1970)
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .task(id: "\(state.center?.url ?? "")|\(state.center?.account ?? "")|\(state.invite?.ticket ?? "")") {
-                await ensureInitialCode()
+                updateCachedQR(for: activeInvite?.ticket)
+                await ensureCodeReady()
             }
-            .onChange(of: secondsLeft) { remaining in
-                if remaining == 0 {
-                    Task { await regenerateCode() }
-                }
+            .task(id: "\(isLoggedIn)|\(grantInvite?.until ?? 0)|\(scenePhase == .active)") {
+                guard scenePhase == .active else { return }
+                await runKeepAliveLoop()
+            }
+            .onChange(of: grantInvite?.ticket ?? "") { ticket in
+                updateCachedQR(for: ticket.isEmpty ? activeInvite?.ticket : ticket)
+            }
+            .onChange(of: scenePhase) { nextPhase in
+                guard nextPhase == .active else { return }
+                Task { await refreshOnReturn() }
             }
             .task(id: copied) {
                 guard copied else { return }
@@ -148,61 +104,117 @@ struct ConnectScreen: View {
         }
     }
 
-    private var codeBentoCard: some View {
-        HStack(alignment: .center, spacing: 18) {
-            VStack(alignment: .leading, spacing: 10) {
-                if let codeError {
+    private var headerRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(t("connectHeading"))
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 8)
+
+            Button {
+                Task { await regenerateCode(fresh: true, silent: false) }
+            } label: {
+                Group {
+                    if loadingCode {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                }
+                .foregroundStyle(.primary)
+                .frame(width: 36, height: 36)
+                .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                .overlay(Circle().strokeBorder(cardBorderColor, lineWidth: 0.75))
+            }
+            .buttonStyle(.plain)
+            .disabled(loadingCode)
+            .accessibilityLabel(t("refreshCode"))
+        }
+        .padding(.bottom, 2)
+    }
+
+    private var codeHeroCard: some View {
+        VStack(spacing: 22) {
+            if let codeError, displayCode.isEmpty {
+                VStack(spacing: 14) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(.orange)
                     Text(codeError)
                         .font(.subheadline)
-                        .foregroundStyle(.red)
-                } else if !displayCode.isEmpty {
-                    HStack(spacing: 8) {
-                        Button {
-                            copyCurrentCode()
-                        } label: {
-                            Text(displayCode)
-                                .font(.system(size: 28, weight: .semibold, design: .monospaced))
-                                .tracking(1.5)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            copyCurrentCode()
-                        } label: {
-                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(copied ? Color.green : Color.secondary)
-                                .frame(width: 32, height: 32)
-                                .background(Color(.tertiarySystemFill), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(t("copy"))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button(t("retry")) {
+                        Task { await regenerateCode(fresh: true, silent: false) }
                     }
-                } else {
-                    ProgressView()
-                        .frame(height: 36)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                 }
-            }
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 236)
+            } else if !displayCode.isEmpty {
+                if let qr = cachedQRImage {
+                    Image(uiImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 176, height: 176)
+                        .padding(14)
+                        .background(
+                            Color.white,
+                            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        )
+                        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+                }
 
-            Spacer(minLength: 4)
+                HStack(spacing: 12) {
+                    Button {
+                        copyCurrentCode()
+                    } label: {
+                        Text(displayCode)
+                            .font(.system(size: 32, weight: .semibold, design: .monospaced))
+                            .tracking(2.5)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                    }
+                    .buttonStyle(.plain)
 
-            if let qr = qrImage {
-                Image(uiImage: qr)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 96, height: 96)
-                    .padding(8)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+                    Button {
+                        copyCurrentCode()
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(copied ? Color.green : Color.primary)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                copied ? Color.green.opacity(0.14) : Color(.tertiarySystemFill),
+                                in: Circle()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(t("copy"))
+                }
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 236)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 22)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 26)
+        .background(
+            Color(.secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(cardBorderColor, lineWidth: 0.75)
+        )
     }
 
     private var unifiedCodeInput: some View {
@@ -212,6 +224,7 @@ struct ConnectScreen: View {
                 .foregroundStyle(.secondary)
 
             TextField(t("connectPlaceholder"), text: $partnerCode)
+                .font(.body)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
@@ -229,8 +242,9 @@ struct ConnectScreen: View {
             } label: {
                 Image(systemName: "qrcode.viewfinder")
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .background(Color(.tertiarySystemFill), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(t("scan"))
@@ -250,10 +264,10 @@ struct ConnectScreen: View {
                             .font(.system(size: 14, weight: .semibold))
                     }
                 }
-                .foregroundStyle(canSubmitCode ? Color.white : Color.secondary)
-                .frame(width: 34, height: 34)
+                .foregroundStyle(canSubmitCode ? Color.white : Color(.tertiaryLabel))
+                .frame(width: 36, height: 36)
                 .background(
-                    canSubmitCode ? Color.primary : Color(.tertiarySystemFill),
+                    canSubmitCode ? Color.accentColor : Color(.tertiarySystemFill),
                     in: Circle()
                 )
             }
@@ -263,35 +277,151 @@ struct ConnectScreen: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+        .padding(.vertical, 9)
+        .background(
+            Color(.secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(cardBorderColor, lineWidth: 0.75)
+        )
     }
 
-    private func ensureInitialCode() async {
-        if isLoggedIn {
-            if grantInvite == nil || secondsLeft == 0 {
-                await regenerateCode()
+    private var signInCardRow: some View {
+        NavigationLink {
+            CenterLogin(model: model)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "cloud.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Color.accentColor.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+
+                Text(t("signIn"))
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(.tertiaryLabel))
             }
-        } else if state.invite == nil || secondsLeft == 0 {
-            await regenerateCode()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(cardBorderColor, lineWidth: 0.75)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func updateCachedQR(for ticket: String?) {
+        let value = ticket ?? ""
+        guard value != cachedQRTicket else { return }
+        cachedQRTicket = value
+        guard !value.isEmpty else {
+            cachedQRImage = nil
+            return
+        }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(value.utf8)
+        filter.correctionLevel = "M"
+        if let output = filter.outputImage,
+           let cg = Self.qrContext.createCGImage(output, from: output.extent) {
+            cachedQRImage = UIImage(cgImage: cg)
+        } else {
+            cachedQRImage = nil
         }
     }
 
-    private func regenerateCode() async {
-        guard !loadingCode else { return }
-        loadingCode = true
-        codeError = nil
-        defer { loadingCode = false }
+    private func ensureCodeReady() async {
+        if isLoggedIn {
+            if grantInvite == nil {
+                await regenerateCode(fresh: true, silent: false)
+            }
+        } else {
+            grantInvite = nil
+            if state.invite == nil && codeError == nil {
+                await regenerateCode(fresh: false, silent: false)
+            }
+        }
+    }
+
+    private func runKeepAliveLoop() async {
+        if isLoggedIn {
+            guard let until = grantInvite?.until else { return }
+            let nowSec = Int(Date().timeIntervalSince1970)
+            let waitSecs = max(5, Int(until) - nowSec - 10)
+            try? await Task.sleep(nanoseconds: UInt64(waitSecs) * 1_000_000_000)
+            guard !Task.isCancelled, isLoggedIn else { return }
+            await regenerateCode(fresh: true, silent: true)
+            return
+        }
+
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 120_000_000_000)
+            guard !Task.isCancelled, !isLoggedIn else { break }
+            await regenerateCode(fresh: false, silent: true)
+        }
+    }
+
+    private func refreshOnReturn() async {
+        if isLoggedIn {
+            let nowSec = Int(Date().timeIntervalSince1970)
+            if let until = grantInvite?.until, Int(until) > nowSec + 10 {
+                return
+            }
+            await regenerateCode(fresh: true, silent: grantInvite != nil)
+        } else {
+            await regenerateCode(fresh: false, silent: state.invite != nil)
+        }
+    }
+
+    private func regenerateCode(fresh: Bool, silent: Bool) async {
+        guard !requestingCode else { return }
+        requestingCode = true
+        if !silent {
+            loadingCode = true
+            codeError = nil
+        }
+        defer {
+            requestingCode = false
+            if !silent { loadingCode = false }
+        }
 
         if isLoggedIn {
             do {
-                grantInvite = try await model.client.grant()
+                let next = try await model.client.grant()
+                grantInvite = next
+                codeError = nil
+                updateCachedQR(for: next.ticket)
             } catch {
-                codeError = (error as? ClientFailure)?.localizedDescription ?? t("failed")
+                let nowSec = UInt64(Date().timeIntervalSince1970)
+                let expiredNow = (grantInvite?.until ?? 0) <= nowSec
+                if !silent || expiredNow {
+                    if expiredNow {
+                        grantInvite = nil
+                        updateCachedQR(for: nil)
+                    }
+                    codeError = (error as? ClientFailure)?.localizedDescription ?? t("failed")
+                }
             }
         } else {
-            let ok = await model.ensureLanCode()
-            if !ok {
+            let ok = await model.ensureLanCode(fresh: fresh)
+            if ok {
+                codeError = nil
+            } else if !silent || state.invite == nil {
                 codeError = t("failed")
             }
         }

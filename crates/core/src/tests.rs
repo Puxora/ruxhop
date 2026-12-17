@@ -297,6 +297,7 @@ async fn relay_only_invite_and_transfer() {
             internet: true,
             data: Mutex::new(State::default()),
             wake: Notify::new(),
+            heartbeat_cancel: tokio::sync::watch::channel(0).0,
             management: Default::default(),
             http: Default::default(),
             limit: Arc::new(Semaphore::new(10)),
@@ -575,4 +576,35 @@ async fn legacy_member_group_migrates_to_peer_owned_on_open() {
     // Migrated peer can immediately generate its own pairing code.
     assert!(b.invite().is_ok());
     b.close().await;
+}
+
+#[tokio::test]
+async fn keep_invite_extends_active_code_and_regenerates_when_expired() {
+    let root = TempDir::new().unwrap();
+    let a = app(&root.path().join("a"), new_secret()).await;
+    a.create("Host", "desktop").unwrap();
+    let first = a.action(json!({"op": "keepInvite"})).unwrap();
+    let first_code = first["invite"]["code"].as_str().unwrap().to_owned();
+    let first_ticket = first["invite"]["ticket"].as_str().unwrap().to_owned();
+
+    // Shorten expiry slightly and verify keepInvite extends until without changing the code.
+    let shortened = now() + 30;
+    a.lock().invite.as_mut().unwrap().until = shortened;
+    let kept = a.action(json!({"op": "keepInvite"})).unwrap();
+    assert_eq!(kept["invite"]["code"].as_str(), Some(first_code.as_str()));
+    assert_eq!(
+        kept["invite"]["ticket"].as_str(),
+        Some(first_ticket.as_str())
+    );
+    assert!(kept["invite"]["until"].as_u64().unwrap() > shortened);
+
+    // Once expired, keepInvite transparently generates a fresh ticket.
+    a.lock().invite.as_mut().unwrap().until = now().saturating_sub(1);
+    let fresh = a.action(json!({"op": "keepInvite"})).unwrap();
+    assert_ne!(
+        fresh["invite"]["ticket"].as_str(),
+        Some(first_ticket.as_str())
+    );
+    assert!(fresh["invite"]["until"].as_u64().unwrap() > now());
+    a.close().await;
 }

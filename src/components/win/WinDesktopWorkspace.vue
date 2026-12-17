@@ -75,7 +75,7 @@ const props = defineProps<{
   deviceMeta: (d: Device) => string
   jobPeerName: (job: Job) => string
   canRevealJob: (job: Job) => boolean
-  ensureLanCode: () => Promise<boolean>
+  ensureLanCode: (fresh?: boolean) => Promise<boolean>
   issueGrant: () => Promise<Grant>
   signIn: (data: Credentials) => Promise<void>
   linkIdentity: (proof: LinkProof) => Promise<void>
@@ -405,7 +405,6 @@ async function handleBlockedLogout() {
       v-else-if="activeNav === 'home'"
       :center="view.center"
       :invite="view.invite"
-      :clock="clock"
       :busy="connecting"
       :ensure-lan-code="ensureLanCode"
       :issue-grant="issueGrant"
