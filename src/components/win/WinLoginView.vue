@@ -1,8 +1,14 @@
+<script lang="ts">
+import type { Provider } from '../../account'
+
+const selfHostedProviderCache = new Map<string, Provider[]>()
+</script>
+
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-vue-next'
-import type { Credentials, Grant, Provider } from '../../account'
+import type { Credentials, Grant } from '../../account'
 import { normalizeCenterUrl, useServiceConfig } from '../../composables/useServiceConfig'
 import { loginOptions, providers as ALL_PROVIDERS, useBrowserLogin } from '../../pool/oauth'
 import BrowserLoginWait from '../../pool/BrowserLoginWait.vue'
@@ -41,17 +47,24 @@ const canSubmitPassword = computed(
 let probeSeq = 0
 
 async function probeSelfHostedProviders() {
-  selfHostedProviders.value = []
-  if (isOfficial.value || !hasCustomServer.value) return
+  if (isOfficial.value || !hasCustomServer.value) {
+    selfHostedProviders.value = []
+    return
+  }
+  const origin = normalizeCenterUrl(activeCenterUrl.value)
+  const cached = selfHostedProviderCache.get(origin)
+  selfHostedProviders.value = cached ? [...cached] : []
   const seq = ++probeSeq
   try {
-    const origin = normalizeCenterUrl(activeCenterUrl.value)
     const enabled = await loginOptions(true, origin)
+    selfHostedProviderCache.set(origin, [...enabled])
     if (seq === probeSeq) {
       selfHostedProviders.value = enabled
     }
   } catch {
-    if (seq === probeSeq) selfHostedProviders.value = []
+    if (seq === probeSeq && !cached) {
+      selfHostedProviders.value = []
+    }
   }
 }
 
@@ -123,17 +136,17 @@ async function loginWithPassword() {
 
 <template>
   <section class="win-center-stage">
-    <div class="win-login-inner">
-      <img src="/ruxhop.png" alt="" class="win-hero-logo win-stagger-1" draggable="false" />
-      <h1 class="win-hero-title win-stagger-2">
+    <div class="win-login-inner win-stagger-1">
+      <img src="/ruxhop.png" alt="" class="win-hero-logo" draggable="false" />
+      <h1 class="win-hero-title">
         {{ isOfficial ? t('signInOfficialTitle') : t('signInSelfHostedTitle') }}
       </h1>
 
-      <div v-if="browser.state.waiting" class="win-login-wait win-stagger-3">
+      <div v-if="browser.state.waiting" class="win-login-wait">
         <BrowserLoginWait :login="browser" />
       </div>
 
-      <div v-else-if="isOfficial" class="win-login-stack win-stagger-3">
+      <div v-else-if="isOfficial" class="win-login-stack">
         <button
           v-for="provider in ALL_PROVIDERS"
           :key="provider"
@@ -147,14 +160,14 @@ async function loginWithPassword() {
         </button>
       </div>
 
-      <div v-else-if="!hasCustomServer" class="win-login-missing win-stagger-3">
+      <div v-else-if="!hasCustomServer" class="win-login-missing">
         <p class="win-login-note">{{ t('service.needServerUrl') }}</p>
         <button type="button" class="win-pill-cta is-ready" @click="emit('openSettings')">
           {{ t('navSettings') }}
         </button>
       </div>
 
-      <form v-else class="win-login-stack win-stagger-3" @submit.prevent="loginWithPassword">
+      <form v-else class="win-login-stack" @submit.prevent="loginWithPassword">
         <div class="win-soft-input">
           <User />
           <input
@@ -198,18 +211,22 @@ async function loginWithPassword() {
           <span v-else>{{ t('signIn') }}</span>
         </button>
 
-        <div v-if="selfHostedProviders.length" class="win-login-oauth-row">
-          <button
-            v-for="provider in selfHostedProviders"
-            :key="provider"
-            type="button"
-            class="win-soft-btn win-login-oauth-mini"
-            :disabled="pending"
-            @click="loginWithProvider(provider)"
-          >
-            <ProviderIcon :provider="provider" :size="16" />
-            <span>{{ t(`auth.${provider}`) }}</span>
-          </button>
+        <div class="win-login-oauth-slot">
+          <Transition name="win-oauth-fade">
+            <div v-if="selfHostedProviders.length" class="win-login-oauth-row">
+              <button
+                v-for="provider in selfHostedProviders"
+                :key="provider"
+                type="button"
+                class="win-soft-btn win-login-oauth-mini"
+                :disabled="pending"
+                @click="loginWithProvider(provider)"
+              >
+                <ProviderIcon :provider="provider" :size="16" />
+                <span>{{ t(`auth.${provider}`) }}</span>
+              </button>
+            </div>
+          </Transition>
         </div>
       </form>
 
@@ -256,11 +273,25 @@ async function loginWithPassword() {
   text-align: center;
 }
 
+.win-login-oauth-slot {
+  min-height: 46px;
+  padding-top: 6px;
+}
+
 .win-login-oauth-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 6px;
+}
+
+.win-oauth-fade-enter-active,
+.win-oauth-fade-leave-active {
+  transition: opacity 150ms ease;
+}
+
+.win-oauth-fade-enter-from,
+.win-oauth-fade-leave-to {
+  opacity: 0;
 }
 
 .win-login-oauth-mini {
