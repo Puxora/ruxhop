@@ -77,6 +77,7 @@ const { setSubpage, setActions, setHasUpdate } = useChrome()
 const mac = isMacDesktop()
 
 const login = ref(false)
+const choseLocalMode = ref(false)
 const page = ref<'home' | 'clipboard' | 'history'>('home')
 const clipboardUnread = ref(0)
 const clipboardSending = ref(false)
@@ -84,6 +85,7 @@ const panel = ref('')
 const selected = ref<Device>()
 const alias = ref('')
 const auto = ref(false)
+const joinTicket = ref('')
 const qr = ref('')
 
 // Immersive transfer stage state
@@ -292,12 +294,23 @@ const miniPercent = computed(() => {
 })
 
 // Synchronize unified single-row TitleBar subpage chrome
+const showRootLogin = computed(
+  () =>
+    Boolean(v.value) &&
+    !v.value!.revoked &&
+    !v.value!.center?.blocked &&
+    v.value!.joining == null &&
+    !props.settingsOpen &&
+    (!v.value!.me || (!v.value!.center && devices.value.length === 0 && !choseLocalMode.value)),
+)
+const showLoginScreen = computed(() => login.value || showRootLogin.value)
+
 watchEffect(() => {
   if (!v.value) {
     setSubpage(null)
     return
   }
-  if (login.value) {
+  if (login.value && !showRootLogin.value) {
     setSubpage({
       backLabel: t('back'),
       hideSettings: true,
@@ -331,6 +344,7 @@ const showMacSplit = computed(
   () =>
     mac &&
     Boolean(v.value?.me) &&
+    !showRootLogin.value &&
     !v.value?.revoked &&
     !v.value?.center?.blocked &&
     v.value?.joining == null,
@@ -339,11 +353,11 @@ const showMacSplit = computed(
 watchEffect(() => {
   if (
     showMacSplit.value ||
+    showLoginScreen.value ||
     !v.value?.me ||
     v.value.revoked ||
     v.value.center?.blocked ||
     v.value.joining != null ||
-    login.value ||
     props.settingsOpen ||
     (stagePeerId.value && stageDevice.value) ||
     page.value !== 'home'
@@ -509,6 +523,7 @@ const center = async <T = unknown,>(request: object) => {
 }
 
 async function useLan() {
+  choseLocalMode.value = true
   if (v.value?.internet && !(await act('network', { value: false }))) return
   if (!v.value?.me) {
     const localName = preferredLoginName.value || t('defaultName')
@@ -525,6 +540,7 @@ async function linkIdentity({ proof, provider }: LinkProof) {
 
 async function signIn(data: Credentials) {
   await center(data)
+  choseLocalMode.value = false
   page.value = 'home'
   login.value = false
   closeSettings()
@@ -535,6 +551,7 @@ async function signIn(data: Credentials) {
 async function logout() {
   if (v.value?.center?.blocked) await center({ op: 'leave' })
   else await center({ op: 'remove', target: v.value?.id })
+  choseLocalMode.value = false
   stagePeerId.value = ''
   page.value = 'home'
   closeSettings()
@@ -759,6 +776,21 @@ async function inviteGuest() {
   if (await act('invite')) panel.value = 'invite'
 }
 
+function openJoinModal() {
+  joinTicket.value = ''
+  panel.value = 'join'
+}
+
+async function submitJoin() {
+  const ticket = joinTicket.value.trim()
+  if (!ticket) return
+  const localName = v.value?.me?.trim() || preferredLoginName.value || t('defaultName')
+  if (await act('join', { name: localName, kind: 'desktop', ticket })) {
+    joinTicket.value = ''
+    panel.value = ''
+  }
+}
+
 async function copy() {
   try {
     await navigator.clipboard.writeText(v.value?.invite?.ticket ?? '')
@@ -802,6 +834,7 @@ const modalTitle = computed(() => {
   if (panel.value === 'add') return t('invite')
   if (panel.value === 'grant') return t('authorize')
   if (panel.value === 'invite') return t('qr')
+  if (panel.value === 'join') return t('join')
   if (panel.value === 'clear') return t('clear')
   if (panel.value === 'revoke') return t('remove')
   if (panel.value === 'logout') return t('signOut')
@@ -1021,9 +1054,9 @@ watch(
       </div>
 
       <CenterLogin
-        v-else-if="login || (!v.me && !v.revoked && !v.center?.blocked && v.joining == null && !settingsOpen)"
+        v-else-if="showLoginScreen"
         desktop
-        :hide-back="!mac || showMacSplit || !v.me"
+        :hide-back="!mac || showMacSplit || showRootLogin"
         :initial-name="preferredLoginName"
         :submit="signIn"
         :allow-local="!v.center && !v.revoked"
@@ -1304,6 +1337,9 @@ watch(
           <button v-if="host" type="button" class="btn btn-primary" @click="add">
             <Plus />{{ t('invite') }}
           </button>
+          <button v-if="!v.center" type="button" class="btn btn-ghost" @click="openJoinModal">
+            {{ t('join') }}
+          </button>
         </div>
       </div>
 
@@ -1407,6 +1443,7 @@ watch(
     :selected="selected"
     v-model:alias="alias"
     v-model:auto="auto"
+    v-model:join-ticket="joinTicket"
     :host="host"
     :sending="sending"
     :qr="qr"
@@ -1425,6 +1462,7 @@ watch(
     "
     @invite-guest="inviteGuest"
     @copy-invite="copy"
+    @submit-join="submitJoin"
     @commit="commit"
     @confirm-logout="confirmLogout"
     @open-update-download="openUpdateDownload"
@@ -1433,58 +1471,3 @@ watch(
 
   <div v-if="message" class="toast" role="status">{{ message }}</div>
 </template>
-
-<style scoped>
-.shell-workspace {
-  display: contents;
-}
-
-.mac-workspace {
-  flex: 1 1 0;
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  overflow: hidden;
-  background: var(--surface);
-}
-
-.mac-main {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--surface);
-}
-
-.mac-standalone-bar {
-  height: 52px;
-  flex-shrink: 0;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-inline: var(--mac-controls);
-  background: var(--surface);
-  user-select: none;
-}
-
-.mac-standalone-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.mac-standalone-logo {
-  width: 20px;
-  height: 20px;
-}
-
-.mac-standalone-name {
-  font-size: 13.5px;
-  font-weight: 620;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-}
-</style>

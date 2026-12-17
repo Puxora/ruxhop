@@ -106,7 +106,7 @@ const input = ref<HTMLInputElement>()
 const scanning = ref(false)
 const offer = ref<IncomingOffer>()
 const receiving = ref<ActiveReceive>()
-const signing = ref(new URLSearchParams(location.search).get('login') === 'web')
+const signing = ref(true)
 const panel = ref('')
 const selected = ref<Member>()
 const alias = ref('')
@@ -378,13 +378,13 @@ const miniTransfer = computed(() => {
 
 // Synchronize unified TitleBar subpage chrome
 watchEffect(() => {
-  if (signing.value) {
+  if (!signing.value && !directory.value && !localDevice.value && !joinStep.value && !props.settingsOpen) {
     setSubpage({
       backLabel: t('back'),
       hideSettings: true,
       onBack: () => {
-        signing.value = false
-        grantText.value = ''
+        stopScan()
+        signing.value = true
       },
     })
     return
@@ -574,21 +574,15 @@ function stageCancel() {
 
 watch(
   () => directory.value?.account,
-  () => {
+  (_next, prev) => {
     panel.value = ''
     page.value = 'home'
     stageOpen.value = false
     if (directory.value) signing.value = false
+    else if (prev) signing.value = true
     if (directory.value && new URLSearchParams(location.search).get('login') === 'link')
       emit('update:settingsOpen', true)
     else closeSettings()
-  },
-)
-
-watch(
-  () => props.settingsOpen,
-  (open) => {
-    if (open) signing.value = false
   },
 )
 
@@ -961,11 +955,18 @@ onUnmounted(() => {
   </div>
 
   <CenterLogin
-    v-else-if="signing && !directory"
+    v-else-if="signing && !directory && !localDevice && !joinStep && !settingsOpen"
     hide-back
+    allow-guest
     :initial-name="name"
     :initial-code="grantText"
     :submit="signIn"
+    @guest="
+      () => {
+        signing = false
+        grantText = ''
+      }
+    "
     @back="
       () => {
         signing = false

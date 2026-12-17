@@ -183,6 +183,10 @@
     "shortcutInvalid": "Use a modifier key (Ctrl/Alt/Shift/Cmd) with a key"
   },
   "signIn": "Sign in to device center",
+  "tagline": "Files in a hop.",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "clearInput": "Clear",
   "passwordLogin": "Use password",
   "server": "Device center URL",
   "serverExample": "https://example.com",

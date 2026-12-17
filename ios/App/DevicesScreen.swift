@@ -13,6 +13,7 @@ struct DevicesScreen: View {
     @State private var pickingMedia = false
     @State private var editing: Device?
     @State private var isRefreshing = false
+    @State private var showingJoin = false
 
     private var sortedDevices: [Device] { state.devices.sortedForDisplay() }
     private var onlineDevices: [Device] { sortedDevices.filter(\.online) }
@@ -79,7 +80,10 @@ struct DevicesScreen: View {
                                 } else {
                                     model.run("invite")
                                 }
-                            } : nil
+                            } : nil,
+                            secondaryActionTitle: state.center == nil ? t("join") : nil,
+                            secondaryActionIcon: "qrcode.viewfinder",
+                            secondaryAction: state.center == nil ? { showingJoin = true } : nil
                         )
                     }
                 } else {
@@ -191,6 +195,9 @@ struct DevicesScreen: View {
             }
             .sheet(item: $grant) { InviteCard(invite: $0, account: true) }
             .sheet(item: $editing) { DeviceDetails(device: $0, model: model) }
+            .sheet(isPresented: $showingJoin) {
+                JoinGroupSheet(model: model, deviceName: state.me ?? t("device"))
+            }
             .sheet(isPresented: $pickingMedia) {
                 MediaPicker { urls, folder in
                     pickingMedia = false
@@ -266,5 +273,66 @@ struct DevicesScreen: View {
         isRefreshing = true
         defer { isRefreshing = false }
         await model.manualRefresh()
+    }
+}
+
+private struct JoinGroupSheet: View {
+    @ObservedObject var model: DeviceModel
+    let deviceName: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var invitation = ""
+    @State private var scanner = false
+
+    private var trimmed: String {
+        invitation.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button {
+                        scanner = true
+                    } label: {
+                        Label(t("scan"), systemImage: "qrcode.viewfinder")
+                    }
+                    TextField(t("paste"), text: $invitation)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                Section {
+                    Button {
+                        model.run("join", ["name": deviceName, "kind": "phone", "ticket": trimmed])
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Text(t("join"))
+                                .fontWeight(.semibold)
+                            Spacer()
+                        }
+                    }
+                    .disabled(trimmed.isEmpty)
+                }
+            }
+            .navigationTitle(t("join"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(t("cancel")) { dismiss() }
+                }
+            }
+            .sheet(isPresented: $scanner) {
+                ScannerScreen { value in
+                    scanner = false
+                    if let value {
+                        invitation = value
+                    } else {
+                        model.message = t("perm")
+                    }
+                }
+            }
+        }
     }
 }

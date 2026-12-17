@@ -1,8 +1,15 @@
 use super::*;
 use anyhow::bail;
 use iroh::endpoint::Connection;
-use ruxhop_wire::{Reply, Request, Ticket, match_code, read, write};
+use ruxhop_wire::{Group, Reply, Request, Ticket, match_code, read, write};
 use tokio::time::{Duration, timeout};
+
+fn can_replace_solo_group(group: Option<&Group>, me: &str) -> bool {
+    match group {
+        None => true,
+        Some(g) => g.owner == me && g.members.len() == 1 && g.members[0].id == me,
+    }
+}
 
 impl Engine {
     pub fn begin_join(self: &Arc<Self>, ticket: &str, name: &str, kind: &str) -> Result<()> {
@@ -16,9 +23,14 @@ impl Engine {
         {
             let mut s = self.lock();
             ensure!(
-                s.disk.center.is_none() && s.disk.group.is_none() && s.joining.is_none(),
+                s.disk.center.is_none()
+                    && can_replace_solo_group(s.disk.group.as_ref(), &self.id())
+                    && s.joining.is_none()
+                    && s.jobs.is_empty()
+                    && s.pending.is_empty(),
                 "bound"
             );
+            s.invite = None;
             s.joining = Some(String::new());
             s.error = None;
         }
@@ -61,8 +73,9 @@ impl Engine {
             bail!("denied")
         }
         let mut s = self.lock();
+        let me = self.id();
         s.disk.edit(&self.dir, |d| {
-            ensure!(d.group.is_none(), "bound");
+            ensure!(can_replace_solo_group(d.group.as_ref(), &me), "bound");
             d.group = Some(group);
             Ok(())
         })?;

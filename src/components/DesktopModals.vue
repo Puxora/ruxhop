@@ -18,6 +18,7 @@ const props = defineProps<{
   selected?: Device
   alias: string
   auto: boolean
+  joinTicket: string
   host: boolean
   sending: boolean
   qr: string
@@ -32,11 +33,13 @@ const emit = defineEmits<{
   'update:panel': [value: string]
   'update:alias': [value: string]
   'update:auto': [value: boolean]
+  'update:joinTicket': [value: string]
   close: []
   answer: [id: string, yes: boolean]
   enableNetwork: []
   inviteGuest: []
   copyInvite: []
+  submitJoin: []
   commit: [action: string]
   confirmLogout: []
   openUpdateDownload: []
@@ -120,6 +123,21 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
       </div>
     </template>
 
+    <template v-else-if="panel === 'join'">
+      <form class="stack" @submit.prevent="emit('submitJoin')">
+        <input
+          :value="joinTicket"
+          class="text-input"
+          :placeholder="t('ticket')"
+          :aria-label="t('ticket')"
+          autocomplete="off"
+          maxlength="2048"
+          autofocus
+          @input="emit('update:joinTicket', ($event.target as HTMLInputElement).value)"
+        />
+      </form>
+    </template>
+
     <template v-else-if="panel === 'clear' || panel === 'revoke' || panel === 'logout'">
       <p class="modal-copy break">
         {{
@@ -186,6 +204,7 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         req ||
         panel === 'internet' ||
         (panel === 'invite' && view?.invite) ||
+        panel === 'join' ||
         panel === 'clear' ||
         panel === 'revoke' ||
         panel === 'logout' ||
@@ -228,6 +247,20 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
       >
         <Copy />{{ t('copy') }}
       </button>
+
+      <div v-else-if="panel === 'join'" class="btn-row">
+        <button type="button" class="btn btn-secondary" @click="emit('close')">
+          {{ t('cancel') }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="!joinTicket.trim()"
+          @click="emit('submitJoin')"
+        >
+          {{ t('joinShort') }}
+        </button>
+      </div>
 
       <div v-else-if="panel === 'logout'" class="btn-row">
         <button type="button" class="btn btn-secondary" :disabled="sending" @click="emit('close')">

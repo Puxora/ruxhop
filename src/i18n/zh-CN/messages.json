@@ -183,6 +183,10 @@
     "shortcutInvalid": "请输入包含修饰键（Ctrl/Alt/Shift）的组合键"
   },
   "signIn": "登录设备中心",
+  "tagline": "Files in a hop.",
+  "showPassword": "显示密码",
+  "hidePassword": "隐藏密码",
+  "clearInput": "清空输入",
   "passwordLogin": "使用账号密码",
   "server": "设备中心地址",
   "serverExample": "https://example.com",

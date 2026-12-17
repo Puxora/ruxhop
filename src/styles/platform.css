@@ -195,3 +195,56 @@ html:not(.mac-window) .centered-view::-webkit-scrollbar-thumb:hover {
   background: var(--danger-soft);
   color: var(--danger);
 }
+
+.shell-workspace {
+  display: contents;
+}
+
+.mac-workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.mac-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.mac-standalone-bar {
+  height: 52px;
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--mac-controls);
+  background: var(--surface);
+  user-select: none;
+}
+
+.mac-standalone-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mac-standalone-logo {
+  width: 20px;
+  height: 20px;
+}
+
+.mac-standalone-name {
+  font-size: 13.5px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}

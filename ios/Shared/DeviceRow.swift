@@ -85,6 +85,9 @@ struct EmptyStateCard: View {
     var actionTitle: String? = nil
     var actionIcon: String? = nil
     var action: (() -> Void)? = nil
+    var secondaryActionTitle: String? = nil
+    var secondaryActionIcon: String? = nil
+    var secondaryAction: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 12) {
@@ -117,6 +120,22 @@ struct EmptyStateCard: View {
                 .buttonStyle(.borderedProminent)
                 .clipShape(Capsule())
                 .padding(.top, 4)
+            }
+            if let secondaryActionTitle, let secondaryAction {
+                Button(action: secondaryAction) {
+                    HStack(spacing: 6) {
+                        if let secondaryActionIcon {
+                            Image(systemName: secondaryActionIcon)
+                                .font(.footnote.weight(.medium))
+                        }
+                        Text(secondaryActionTitle)
+                            .font(.footnote.weight(.medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity)

@@ -472,3 +472,19 @@ async fn presence_without_selected_path_does_not_claim_internet() {
     assert!(view["devices"][0]["link"].is_null());
     a.close().await;
 }
+
+#[tokio::test]
+async fn solo_local_group_can_join_existing_group() {
+    let root = TempDir::new().unwrap();
+    let a = app(&root.path().join("a"), new_secret()).await;
+    let b = app(&root.path().join("b"), new_secret()).await;
+    a.create("Host", "desktop").unwrap();
+    b.create("Solo", "desktop").unwrap();
+    pair(&a, &b, "Solo").await;
+    wait(&b, |s| s["owner"] == a.id()).await;
+    assert_eq!(a.view()["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(b.view()["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(b.view()["owner"], a.id());
+    a.close().await;
+    b.close().await;
+}
