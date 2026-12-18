@@ -1,22 +1,29 @@
 package app.ruxhop.android.data
 
-import android.content.ClipboardManager
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.Bundle
+import android.os.PersistableBundle
 import android.util.Base64
 import androidx.core.net.toUri
 import app.ruxhop.android.R
 import app.ruxhop.android.core.Clip
+import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.DeviceState
 import app.ruxhop.android.core.Invite
 import app.ruxhop.android.core.LoginGrant
+import app.ruxhop.android.core.ParsedConnectionCode
 import app.ruxhop.android.core.RuxHopFailure
+import app.ruxhop.android.core.ServiceMode
 import app.ruxhop.android.core.Transfer
 import app.ruxhop.android.core.centerOrigin
-import app.ruxhop.android.core.wireJson
+import app.ruxhop.android.core.normalizeOriginOrNull
+import app.ruxhop.android.core.parseConnectionCode
 import app.ruxhop.android.platform.DeviceFiles
 import app.ruxhop.android.platform.TransferService
 import kotlinx.coroutines.CancellationException
@@ -37,13 +44,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
 import java.io.File
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+internal enum class MainTab {
+    Home,
+    Devices,
+    Clipboard,
+    Transfers,
+    Settings,
+}
 
 internal class DeviceController(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -51,16 +66,42 @@ internal class DeviceController(private val context: Context) {
     private val files = DeviceFiles(context, repository.inbox)
     private val refreshLock = Mutex()
     private val lifecycleLock = Mutex()
+
     private val snapshot = MutableStateFlow<DeviceState?>(null)
-    private val notices = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+    private val notices = MutableSharedFlow<Int>(extraBufferCapacity = 16)
     private val foreground = MutableStateFlow(false)
     private val outgoing = MutableStateFlow(false)
     private val changing = MutableStateFlow(false)
     private val providers = MutableStateFlow<List<String>>(emptyList())
     private val incomingShare = MutableStateFlow<List<Uri>>(emptyList())
     private val invitation = MutableStateFlow<Invite?>(null)
+    private val heroGrant = MutableStateFlow<Invite?>(null)
+    private val heroCodeLoading = MutableStateFlow(false)
+    private val heroCodeError = MutableStateFlow<Int?>(null)
     private val name = MutableStateFlow(repository.deviceName)
     private val starting = MutableStateFlow(false)
+    private val startError = MutableStateFlow<Int?>(null)
+    private val currentTab = MutableStateFlow(MainTab.Home)
+    private val unreadClips = MutableStateFlow(0)
+    private val mode = MutableStateFlow(repository.serviceMode)
+    private val customUrl = MutableStateFlow(repository.customCenterUrl)
+    private val showOffline = MutableStateFlow(repository.showOfflineDevices)
+    private val testingUrl = MutableStateFlow(false)
+    private val probeOk = MutableStateFlow<Boolean?>(null)
+    private val oauthLoading = MutableStateFlow<String?>(null)
+    private val loginError = MutableStateFlow<Int?>(null)
+    private val thumbMap = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    private val loadingThumbIds = MutableStateFlow<Set<String>>(emptySet())
+
+    private val providerCache = ConcurrentHashMap<String, List<String>>()
+
+    private var initializedLanding = false
+    private var lastClipboardSeq: Long? = null
+    private var seenIncomingJobIds = emptySet<String>()
+    private var initializedJobs = false
+    private var lastSilentRefreshMs = 0L
+    private var requestingCode = false
+
     private var poll: Job? = null
     private var idleClose: Job? = null
     private var activeSend: Job? = null
@@ -76,11 +117,73 @@ internal class DeviceController(private val context: Context) {
     val busy = changing.asStateFlow()
     val isSending = outgoing.asStateFlow()
     val isStarting = starting.asStateFlow()
+    val startupError = startError.asStateFlow()
+    val activeTab = currentTab.asStateFlow()
+    val clipboardUnread = unreadClips.asStateFlow()
     val loginProviders = providers.asStateFlow()
     val shared = incomingShare.asStateFlow()
     val grant = invitation.asStateFlow()
+    val grantInvite = heroGrant.asStateFlow()
+    val loadingCode = heroCodeLoading.asStateFlow()
+    val codeError = heroCodeError.asStateFlow()
     val deviceName = name.asStateFlow()
-    val lastCenter: String get() = repository.lastCenter
+    val serviceMode = mode.asStateFlow()
+    val customCenterUrl = customUrl.asStateFlow()
+    val showOfflineDevices = showOffline.asStateFlow()
+    val testingServer = testingUrl.asStateFlow()
+    val serverProbeOK = probeOk.asStateFlow()
+    val oauthLoadingProvider = oauthLoading.asStateFlow()
+    val authError = loginError.asStateFlow()
+    val thumbnails = thumbMap.asStateFlow()
+    val loadingThumbs = loadingThumbIds.asStateFlow()
+    val activeCenterUrl: String
+        get() = if (mode.value == ServiceMode.Official) repository.activeCenterUrl else customUrl.value.trim()
+
+    fun selectTab(tab: MainTab) {
+        currentTab.value = tab
+        if (tab == MainTab.Clipboard) {
+            unreadClips.value = 0
+        } else if (tab == MainTab.Devices) {
+            scope.launch { silentRefresh() }
+        }
+    }
+
+    fun setServiceMode(next: ServiceMode) {
+        repository.serviceMode = next
+        mode.value = next
+        probeOk.value = null
+        loginError.value = null
+    }
+
+    fun setCustomCenterUrl(value: String) {
+        repository.customCenterUrl = value
+        customUrl.value = value
+        probeOk.value = null
+        loginError.value = null
+    }
+
+    fun testCustomServer() {
+        if (testingUrl.value) return
+        val raw = customUrl.value.trim()
+        if (raw.isEmpty()) return
+        testingUrl.value = true
+        scope.launch {
+            try {
+                probeOk.value = repository.testCustomServer(raw)
+            } finally {
+                testingUrl.value = false
+            }
+        }
+    }
+
+    fun setShowOfflineDevices(value: Boolean) {
+        repository.showOfflineDevices = value
+        showOffline.value = value
+    }
+
+    fun clearAuthError() {
+        loginError.value = null
+    }
 
     fun setForeground(value: Boolean) {
         foreground.value = value
@@ -95,12 +198,17 @@ internal class DeviceController(private val context: Context) {
     fun start() {
         if (starting.value || poll?.isActive == true) return
         starting.value = true
+        startError.value = null
         scope.launch {
             try {
                 ensureStarted()
                 refreshSnapshot()
             } catch (failure: Exception) {
-                report(failure, R.string.start_failed)
+                if (snapshot.value == null) {
+                    startError.value = errorStringRes(failure, R.string.start_failed)
+                } else {
+                    report(failure, R.string.start_failed)
+                }
             } finally {
                 starting.value = false
             }
@@ -121,17 +229,15 @@ internal class DeviceController(private val context: Context) {
     private fun runPoll() {
         if (poll?.isActive == true) return
         poll = scope.launch {
-            var lastReported: String? = null
             var lastNotificationSecond = -1L
             while (isActive && opened) {
-                delay(if (isTransferring()) 300 else 650)
+                delay(if (isTransferring()) 300 else 800)
                 try {
                     val next = refreshSnapshot()
-                    if (next.error != null && next.error != lastReported) {
-                        lastReported = next.error
-                        report(RuxHopFailure(next.error))
-                    } else if (next.error == null) {
-                        lastReported = null
+                    val err = next.error
+                    if (err != null) {
+                        report(RuxHopFailure(err))
+                        runCatching { repository.action("dismiss") }
                     }
                     if (notifying) {
                         val current = next.jobs.firstOrNull { it.status in activeStatuses }
@@ -157,7 +263,7 @@ internal class DeviceController(private val context: Context) {
     private fun closeWhenIdle() {
         if (idleClose?.isActive == true || foreground.value || isTransferring() || changing.value) return
         idleClose = scope.launch {
-            delay(15_000)
+            delay(20_000)
             lifecycleLock.withLock {
                 if (!foreground.value && !isTransferring() && !changing.value && opened) {
                     poll?.cancel()
@@ -184,21 +290,253 @@ internal class DeviceController(private val context: Context) {
         }.getOrNull()
     }
 
+    private fun applyState(next: DeviceState) {
+        val prevCount = snapshot.value?.devices?.size ?: 0
+        val hadCenter = snapshot.value?.center != null
+
+        if (!initializedLanding) {
+            initializedLanding = true
+            currentTab.value = if (next.center != null || next.devices.isNotEmpty()) {
+                MainTab.Devices
+            } else {
+                MainTab.Home
+            }
+        } else if ((!hadCenter && next.center != null) ||
+            (next.devices.size > prevCount && currentTab.value == MainTab.Home)
+        ) {
+            currentTab.value = MainTab.Devices
+        }
+
+        val centerUrl = next.center?.url
+        if (centerUrl != null) {
+            repository.syncFromActiveCenter(centerUrl)
+            mode.value = repository.serviceMode
+            customUrl.value = repository.customCenterUrl
+        } else {
+            heroGrant.value = null
+        }
+
+        val seq = next.clipboardSeq
+        if (seq != null) {
+            val prev = lastClipboardSeq
+            if (prev != null && seq != prev && next.clipboard.firstOrNull()?.incoming == true &&
+                currentTab.value != MainTab.Clipboard
+            ) {
+                unreadClips.value += 1
+            }
+            lastClipboardSeq = seq
+        }
+
+        val incomingIds = next.jobs.filter { it.incoming }.map { it.id }.toSet()
+        if (initializedJobs) {
+            val newIncoming = incomingIds - seenIncomingJobIds
+            if (newIncoming.isNotEmpty() && currentTab.value != MainTab.Transfers) {
+                currentTab.value = MainTab.Transfers
+            }
+        } else {
+            initializedJobs = true
+        }
+        seenIncomingJobIds = incomingIds
+        snapshot.value = next
+    }
+
     private suspend fun refreshSnapshot(): DeviceState = refreshLock.withLock {
-        repository.snapshot().also { snapshot.value = it }
+        repository.snapshot().also(::applyState)
+    }
+
+    suspend fun manualRefresh() {
+        runCatching {
+            ensureStarted()
+            if (snapshot.value?.center != null) {
+                repository.center("list")
+            }
+            repository.action("refresh")
+            delay(850)
+            refreshSnapshot()
+        }.onFailure { failure ->
+            if (failure !is CancellationException && failure is Exception) {
+                report(failure)
+            }
+        }
+    }
+
+    private suspend fun silentRefresh() {
+        val now = System.currentTimeMillis()
+        if (now - lastSilentRefreshMs < 3_000) return
+        lastSilentRefreshMs = now
+        runCatching {
+            ensureStarted()
+            if (snapshot.value?.center != null) {
+                repository.center("list")
+            }
+            repository.action("refresh")
+            refreshSnapshot()
+        }
     }
 
     fun refresh() = task {
+        if (snapshot.value?.center != null) repository.center("list")
         repository.action("refresh")
-        if (snapshot.value?.center != null) repository.action("refreshDirectory")
     }
 
-    fun createLocal(label: String) = exclusive {
-        repository.action("create") {
-            put("name", label.trim())
-            put("kind", "phone")
+    suspend fun ensureCodeReady() {
+        val current = snapshot.value ?: return
+        if (current.center != null) {
+            if (heroGrant.value == null && heroCodeError.value == null) {
+                regenerateHeroCode(fresh = true, silent = false)
+            }
+        } else {
+            heroGrant.value = null
+            if (current.invite == null && heroCodeError.value == null) {
+                regenerateHeroCode(fresh = false, silent = false)
+            }
         }
-        setDeviceName(label)
+    }
+
+    suspend fun refreshCodeOnReturn() {
+        val current = snapshot.value ?: return
+        if (current.center != null) {
+            val nowSec = System.currentTimeMillis() / 1000L
+            val until = heroGrant.value?.until ?: 0L
+            if (until > nowSec + 10L) return
+            regenerateHeroCode(fresh = true, silent = heroGrant.value != null)
+        } else {
+            regenerateHeroCode(fresh = false, silent = current.invite != null)
+        }
+    }
+
+    suspend fun regenerateHeroCode(fresh: Boolean, silent: Boolean) {
+        if (requestingCode) return
+        val current = snapshot.value ?: return
+        requestingCode = true
+        if (!silent) {
+            heroCodeLoading.value = true
+            heroCodeError.value = null
+        }
+        try {
+            ensureStarted()
+            val center = current.center
+            if (center != null) {
+                try {
+                    val next = repository.grant(center)
+                    heroGrant.value = next
+                    heroCodeError.value = null
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    val nowSec = System.currentTimeMillis() / 1000L
+                    val expired = (heroGrant.value?.until ?: 0L) <= nowSec
+                    if (!silent || expired) {
+                        if (expired) heroGrant.value = null
+                        heroCodeError.value = errorStringRes(failure)
+                    }
+                }
+            } else {
+                try {
+                    if (snapshot.value?.me == null) {
+                        repository.action("create") {
+                            put("name", repository.deviceName)
+                            put("kind", "phone")
+                        }
+                    }
+                    repository.action(if (fresh) "invite" else "keepInvite")
+                    refreshSnapshot()
+                    heroCodeError.value = null
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    if (!silent || snapshot.value?.invite == null) {
+                        heroCodeError.value = errorStringRes(failure)
+                    }
+                }
+            }
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            if (!silent) heroCodeError.value = errorStringRes(failure)
+        } finally {
+            requestingCode = false
+            if (!silent) heroCodeLoading.value = false
+        }
+    }
+
+    suspend fun submitConnectionCode(raw: String): Boolean {
+        val parsed = parseConnectionCode(raw)
+        if (parsed == null) {
+            notices.tryEmit(R.string.error_pairing)
+            return false
+        }
+        val current = snapshot.value
+        if (current?.center != null) {
+            notices.tryEmit(R.string.already_bound)
+            return false
+        }
+        val devName = current?.me?.trim()?.takeIf { it.isNotEmpty() } ?: repository.deviceName
+        return when (parsed) {
+            is ParsedConnectionCode.Grant -> {
+                if (changing.value) return false
+                changing.value = true
+                try {
+                    ensureStarted()
+                    repository.redeem(LoginGrant(parsed.url, parsed.token))
+                    refreshSnapshot()
+                    currentTab.value = MainTab.Devices
+                    true
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    report(failure)
+                    false
+                } finally {
+                    changing.value = false
+                }
+            }
+            is ParsedConnectionCode.Lan -> {
+                try {
+                    ensureStarted()
+                    repository.action("join") {
+                        put("name", devName)
+                        put("kind", "phone")
+                        put("ticket", parsed.code)
+                    }
+                    refreshSnapshot()
+                    true
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    report(failure)
+                    false
+                }
+            }
+            is ParsedConnectionCode.Ticket -> {
+                try {
+                    ensureStarted()
+                    repository.action("join") {
+                        put("name", devName)
+                        put("kind", "phone")
+                        put("ticket", parsed.ticket)
+                    }
+                    refreshSnapshot()
+                    true
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    report(failure)
+                    false
+                }
+            }
+        }
+    }
+
+    fun copySensitiveText(label: String, text: String) {
+        if (text.isEmpty()) return
+        val clipboard = ClipData.newPlainText(label, text).apply {
+            description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clipboard)
+    }
+
+    fun copyPlainText(label: String, text: String, notify: Boolean = false) {
+        if (text.isEmpty()) return
+        context.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText(label, text))
+        if (notify) notices.tryEmit(R.string.copied)
     }
 
     fun setDeviceName(value: String) {
@@ -209,57 +547,137 @@ internal class DeviceController(private val context: Context) {
         }
     }
 
-    fun discoverProviders(address: String) {
-        providersLookup?.cancel()
-        providers.value = emptyList()
-        if (!opened) return
-        providersLookup = scope.launch {
-            val available = runCatching {
-                val result = repository.authorize("options") { put("url", centerOrigin(address)) }
-                listOf("linuxdo", "github").filter { result[it]?.jsonPrimitive?.booleanOrNull == true }
-            }.getOrDefault(emptyList())
-            if (isActive) providers.value = available
+    fun renameLocalDevice(newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty() || trimmed.toByteArray().size > 96) return
+        setDeviceName(trimmed)
+        val current = snapshot.value ?: return
+        if (current.center != null && !current.center.blocked) {
+            exclusive {
+                repository.center("rename") {
+                    put("target", current.id)
+                    put("name", trimmed)
+                }
+            }
         }
     }
 
-    fun login(url: String, user: String, password: String) = exclusive {
-        repository.login(url, user, password)
+    fun discoverProviders(address: String) {
+        providersLookup?.cancel()
+        loginError.value = null
+        val origin = normalizeOriginOrNull(address)
+        if (origin == null || !origin.startsWith("https://", ignoreCase = true)) {
+            providers.value = emptyList()
+            return
+        }
+        providers.value = providerCache[origin].orEmpty()
+        providersLookup = scope.launch {
+            val available = runCatching {
+                ensureStarted()
+                val result = repository.authorize("options") { put("url", origin) }
+                listOf("linuxdo", "github").filter { result[it]?.jsonPrimitive?.booleanOrNull == true }
+            }.getOrDefault(providerCache[origin].orEmpty())
+            if (isActive) {
+                providerCache[origin] = available
+                providers.value = available
+            }
+        }
     }
 
-    fun redeem(grant: LoginGrant) = exclusive { repository.redeem(grant) }
+    fun login(url: String, user: String, password: String, onSuccess: () -> Unit = {}) {
+        if (changing.value) return
+        loginError.value = null
+        changing.value = true
+        scope.launch {
+            try {
+                ensureStarted()
+                repository.login(url, user, password)
+                refreshSnapshot()
+                currentTab.value = MainTab.Devices
+                onSuccess()
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                loginError.value = errorStringRes(failure)
+            } finally {
+                changing.value = false
+            }
+        }
+    }
 
-    fun authorize(address: String, provider: String, browser: (Uri) -> Unit) {
+    fun authorize(address: String, provider: String, onSuccess: () -> Unit = {}) {
         if (changing.value || oauthJob?.isActive == true) return
+        val origin = normalizeOriginOrNull(address)
+        if (origin == null) {
+            loginError.value = R.string.service_need_url
+            return
+        }
+        if (!origin.startsWith("https://", ignoreCase = true)) {
+            loginError.value = R.string.oauth_https_only
+            return
+        }
         val id = ByteArray(32).also(SecureRandom()::nextBytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         oauthRequestId = id
+        loginError.value = null
         changing.value = true
+        oauthLoading.value = provider
         oauthJob = scope.launch {
             try {
                 ensureStarted()
-                val url = centerOrigin(address)
+                val optionsResult = repository.authorize("options") { put("url", origin) }
+                val enabled = listOf("linuxdo", "github")
+                    .filter { optionsResult[it]?.jsonPrimitive?.booleanOrNull == true }
+                providerCache[origin] = enabled
+                if (mode.value == ServiceMode.SelfHosted) providers.value = enabled
+                if (provider !in enabled) {
+                    loginError.value = R.string.oauth_not_enabled
+                    return@launch
+                }
+
                 val begin = repository.authorize("begin") {
                     put("id", id)
-                    put("url", url)
+                    put("url", origin)
                     put("provider", provider)
                 }
-                browser(begin.getValue("url").jsonPrimitive.content.toUri())
+                openBrowserTab(begin.getValue("url").jsonPrimitive.content.toUri())
                 val result = repository.authorize("wait") { put("id", id) }
                 val token = result.getValue("token").jsonPrimitive.content
-                repository.redeem(LoginGrant(url, token))
+                repository.redeem(LoginGrant(origin, token))
                 refreshSnapshot()
+                currentTab.value = MainTab.Devices
+                onSuccess()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                report(failure)
+                loginError.value = errorStringRes(failure)
             } finally {
                 withContext(NonCancellable) {
                     cancelBrowserRequest(id)
                     oauthRequestId = null
+                    oauthLoading.value = null
                     changing.value = false
                 }
             }
         }
+    }
+
+    private fun openBrowserTab(uri: Uri) {
+        val customTabs = Intent(Intent.ACTION_VIEW, uri).apply {
+            putExtras(Bundle().apply {
+                putBinder("android.support.customtabs.extra.SESSION", null)
+            })
+            putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val serviceIntent = Intent("android.support.customtabs.action.CustomTabsService")
+        val resolved = context.packageManager.queryIntentServices(serviceIntent, 0)
+            .firstOrNull()?.serviceInfo?.packageName
+        if (resolved != null) {
+            customTabs.setPackage(resolved)
+            val launched = runCatching { context.startActivity(customTabs) }.isSuccess
+            if (launched) return
+        }
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun cancelAuthorization() {
@@ -272,21 +690,13 @@ internal class DeviceController(private val context: Context) {
         runCatching { repository.authorize("cancel") { put("id", id) } }
     }
 
-    fun invite() = task {
-        val current = snapshot.value?.center
-        invitation.value = if (current != null) Invite(repository.grant(current).encode())
-        else wireJson.decodeFromJsonElement<DeviceState>(repository.action("invite")).invite
+    fun requestGrantInvite() = task {
+        val current = snapshot.value?.center ?: throw RuxHopFailure("notpaired")
+        invitation.value = repository.grant(current)
     }
 
     fun dismissInvite() {
         invitation.value = null
-        if (snapshot.value?.center == null) action("cancelInvite")
-    }
-
-    fun join(ticket: String) = action("join") {
-        put("ticket", ticket.trim())
-        put("name", repository.deviceName)
-        put("kind", "phone")
     }
 
     fun answer(id: String, yes: Boolean) = task {
@@ -307,6 +717,35 @@ internal class DeviceController(private val context: Context) {
         repository.action(op, fields)
     }
 
+    fun setAutoReceiveAll(enabled: Boolean) = action("autoAll") {
+        put("value", enabled)
+    }
+
+    fun setCommunityPool(community: Boolean, region: String) = exclusive {
+        repository.center("pool") {
+            put("community", community)
+            put("region", region)
+        }
+    }
+
+    fun saveDeviceDetails(device: Device, newName: String, auto: Boolean) = exclusive {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return@exclusive
+        if (snapshot.value?.center != null && trimmed != device.name) {
+            repository.center("rename") {
+                put("target", device.id)
+                put("name", trimmed)
+            }
+        }
+        if (device.kind != "web") {
+            repository.action("preference") {
+                put("id", device.id)
+                put("auto", auto)
+                put("name", trimmed)
+            }
+        }
+    }
+
     fun removeDevice(id: String) = exclusive {
         if (snapshot.value?.center != null) repository.center("remove") { put("target", id) }
         else repository.action("revoke") { put("id", id) }
@@ -317,7 +756,18 @@ internal class DeviceController(private val context: Context) {
         if (isTransferring()) throw RuxHopFailure("busy")
         if (state.center?.blocked == true) repository.center("leave")
         else repository.center("remove") { put("target", state.id) }
-        repository.setInternet(false)
+        lifecycleLock.withLock { repository.setInternet(false) }
+    }
+
+    fun leaveLocalGroup() = exclusive {
+        if (isTransferring()) throw RuxHopFailure("busy")
+        repository.action("leaveGroup")
+        currentTab.value = MainTab.Home
+    }
+
+    fun resetRevoked() = exclusive {
+        repository.action("reset")
+        currentTab.value = MainTab.Home
     }
 
     fun setInternet(value: Boolean) = exclusive {
@@ -336,6 +786,7 @@ internal class DeviceController(private val context: Context) {
     fun send(peer: String, selection: List<Uri>) {
         if (selection.isEmpty() || activeSend?.isActive == true) return
         outgoing.value = true
+        currentTab.value = MainTab.Transfers
         startNotifications()
         activeSend = scope.launch {
             var batch: File? = null
@@ -346,6 +797,7 @@ internal class DeviceController(private val context: Context) {
                 val staged = files.stage(selection, stage)
                 val total = staged.sumOf { it.size }
                 val batchId = UUID.randomUUID().toString()
+                val batchKind = if (staged.all { it.isImage }) "image" else "file"
                 var offset = 0L
                 for ((index, item) in staged.withIndex()) {
                     repository.action("send") {
@@ -358,7 +810,7 @@ internal class DeviceController(private val context: Context) {
                             put("count", staged.size)
                             put("total_bytes", total)
                             put("offset_bytes", offset)
-                            put("kind", "file")
+                            put("kind", batchKind)
                         })
                     }
                     offset += item.size
@@ -382,13 +834,44 @@ internal class DeviceController(private val context: Context) {
         put("id", job.id)
     }
 
+    fun removeHistory(id: String) = action("removeHistory") {
+        put("id", id)
+    }
+
+    fun clearHistory() = action("clear")
+
+    fun listInboxFiles(): List<File> = files.listInboxFiles(snapshot.value?.inbox)
+
+    fun resolveInboxFile(item: Transfer): File? = files.resolveInboxFile(item, snapshot.value?.inbox)
+
+    fun isMediaFile(file: File): Boolean = files.isMediaFile(file)
+
     fun export(item: Transfer, destination: Uri) = task {
         files.export(item, destination)
         notices.tryEmit(R.string.file_saved)
     }
 
+    fun exportFile(file: File, destination: Uri) = task {
+        files.exportFile(file, destination)
+        notices.tryEmit(R.string.file_saved)
+    }
+
     fun share(item: Transfer, open: (Intent) -> Unit) = task {
         open(files.share(item, context.getString(R.string.share_file)))
+    }
+
+    fun shareFile(file: File, open: (Intent) -> Unit) = task {
+        open(files.shareFile(file, context.getString(R.string.share_file)))
+    }
+
+    fun saveToGallery(file: File) = task {
+        files.saveToGallery(file)
+        notices.tryEmit(R.string.file_saved)
+    }
+
+    fun saveClipboardPngToGallery(png: ByteArray) = task {
+        files.savePngToGallery(png)
+        notices.tryEmit(R.string.file_saved)
     }
 
     fun sendText(text: String) = action("clipboardSend") {
@@ -406,17 +889,60 @@ internal class DeviceController(private val context: Context) {
         }
     }
 
-    fun copy(clip: Clip) = task {
+    fun removeClip(id: String) = action("clipboardRemove") {
+        put("id", id)
+    }
+
+    fun clearClipboard() = action("clipboardClear")
+
+    fun loadThumbnailIfNeeded(clip: Clip) {
+        if (!clip.isImage || thumbMap.value.containsKey(clip.id) || clip.id in loadingThumbIds.value) return
+        loadingThumbIds.value = loadingThumbIds.value + clip.id
+        scope.launch {
+            try {
+                ensureStarted()
+                val bytes = repository.loadClipboardImage(clip.id)
+                val bitmap = withContext(Dispatchers.IO) { files.decodeSampledBitmap(bytes, 720) }
+                if (bitmap != null) {
+                    thumbMap.value = thumbMap.value + (clip.id to bitmap)
+                }
+            } catch (_: Exception) {
+                // Keep placeholder when thumbnail fails to decode.
+            } finally {
+                loadingThumbIds.value = loadingThumbIds.value - clip.id
+            }
+        }
+    }
+
+    suspend fun loadClipboardImageForPreview(clip: Clip): Pair<ByteArray, Bitmap>? {
+        return try {
+            ensureStarted()
+            val bytes = repository.loadClipboardImage(clip.id)
+            val bitmap = withContext(Dispatchers.IO) { files.decodeSampledBitmap(bytes, 2048) }
+                ?: throw RuxHopFailure("unsupported")
+            thumbMap.value = thumbMap.value + (clip.id to bitmap)
+            bytes to bitmap
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            report(failure)
+            null
+        }
+    }
+
+    fun copy(clip: Clip, onCopied: () -> Unit = {}) = task {
         if (clip.isImage) {
-            val result = repository.action("clipboardImage") { put("id", clip.id) }
-            val data = (result as? kotlinx.serialization.json.JsonObject)?.get("data")?.jsonPrimitive?.content
-                ?: throw RuxHopFailure("file")
-            files.copyImage(Base64.decode(data, Base64.NO_WRAP), context.getString(R.string.clip_image))
+            val bytes = repository.loadClipboardImage(clip.id)
+            files.copyImage(bytes, context.getString(R.string.clip_image))
         } else {
             context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText(context.getString(R.string.tab_clipboard), clip.text.orEmpty()))
         }
+        onCopied()
         notices.tryEmit(R.string.copied)
+    }
+
+    fun emitNotice(stringRes: Int) {
+        notices.tryEmit(stringRes)
     }
 
     private fun startNotifications() {
@@ -456,7 +982,12 @@ internal class DeviceController(private val context: Context) {
     }
 
     private fun report(error: Exception, fallback: Int = R.string.error_generic) {
-        notices.tryEmit(when ((error as? RuxHopFailure)?.key) {
+        val res = errorStringRes(error, fallback)
+        if (res != null) notices.tryEmit(res)
+    }
+
+    private fun errorStringRes(error: Exception, fallback: Int = R.string.error_generic): Int? =
+        when ((error as? RuxHopFailure)?.key) {
             "address" -> R.string.error_address
             "invalid", "name", "invite", "expired", "clock" -> R.string.error_pairing
             "credentials", "oauthFailed" -> R.string.error_login
@@ -466,11 +997,16 @@ internal class DeviceController(private val context: Context) {
             "busy", "bound" -> R.string.error_busy
             "limit" -> R.string.error_limit
             "file" -> R.string.error_file
+            "saveError" -> R.string.error_save
             "identityFailed" -> R.string.error_identity
-            "cancelled" -> return
+            "unsupported" -> R.string.error_unsupported
+            "missing" -> R.string.error_missing
+            "rate" -> R.string.error_rate
+            "conflict" -> R.string.error_conflict
+            "notpaired" -> R.string.error_not_paired
+            "cancelled" -> null
             else -> fallback
-        })
-    }
+        }
 
     private companion object {
         val activeStatuses = setOf("offered", "waiting", "sending", "receiving", "verifying")

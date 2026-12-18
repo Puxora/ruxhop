@@ -1,55 +1,65 @@
 package app.ruxhop.android.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.os.PersistableBundle
+import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.ruxhop.android.R
+import app.ruxhop.android.core.Center
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.DeviceRequest
 import app.ruxhop.android.core.Invite
-import app.ruxhop.android.ui.theme.Spacing
-import app.ruxhop.android.ui.theme.qrSurface
+import app.ruxhop.android.core.sortedForDisplay
+import app.ruxhop.android.ui.theme.RuxHopUi
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import kotlinx.coroutines.delay
@@ -59,186 +69,242 @@ internal fun ConfirmDialog(
     @StringRes title: Int,
     body: String,
     @StringRes confirm: Int,
+    @StringRes cancel: Int = R.string.cancel,
+    destructive: Boolean = false,
     dismiss: () -> Unit,
     accept: () -> Unit,
 ) {
+    val palette = RuxHopUi.palette
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(title)) },
-        text = { Text(body) },
-        confirmButton = { TextButton(onClick = accept) { Text(stringResource(confirm)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
-@Composable
-internal fun LoginDialog(
-    lastCenter: String,
-    providers: List<String>,
-    busy: Boolean,
-    onAddress: (String) -> Unit,
-    onLogin: (String, String, String) -> Unit,
-    onOAuth: (String, String) -> Unit,
-    onScan: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    var url by rememberSaveable { mutableStateOf(lastCenter) }
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    LaunchedEffect(url) {
-        delay(350)
-        onAddress(url)
-    }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.login_center)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.small), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(url, { url = it }, label = { Text(stringResource(R.string.center_address)) },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                providers.forEach { provider ->
-                    val label = if (provider == "github") R.string.login_github else R.string.login_linuxdo
-                    OutlinedButton(onClick = { onOAuth(url, provider) }, enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(label))
-                    }
-                }
-                OutlinedTextField(username, { username = it }, label = { Text(stringResource(R.string.username)) },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.password)) },
-                    singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                TextButton(onClick = onScan, enabled = !busy) { Text(stringResource(R.string.scan_login)) }
-                if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-        },
+        containerColor = palette.cardBackground,
+        title = { Text(stringResource(title), fontWeight = FontWeight.SemiBold) },
+        text = { Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         confirmButton = {
-            Button(onClick = { onLogin(url, username, password) },
-                enabled = !busy && username.isNotBlank() && password.isNotEmpty() && url.isNotBlank()) {
-                Text(stringResource(R.string.login))
+            TextButton(onClick = accept) {
+                Text(
+                    stringResource(confirm),
+                    color = if (destructive) palette.red else MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
-@Composable
-internal fun JoinDialog(dismiss: () -> Unit, onJoin: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.join_device)) },
-        text = {
-            OutlinedTextField(text, { text = it }, label = { Text(stringResource(R.string.pairing_code)) },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
-        },
-        confirmButton = {
-            Button(enabled = text.isNotBlank(), onClick = { onJoin(text.trim()) }) {
-                Text(stringResource(R.string.join_device))
-            }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
-@Composable
-internal fun InviteDialog(grant: Invite, dismiss: () -> Unit) {
-    val context = LocalContext.current
-    val title = stringResource(R.string.invite_device)
-    val ticket = grant.ticket ?: return
-    val bitmap = remember(ticket) {
-        runCatching { BarcodeEncoder().encodeBitmap(ticket, BarcodeFormat.QR_CODE, 480, 480) }.getOrNull()
-    }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(title) },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(Spacing.content)) {
-                if (bitmap != null) {
-                    Image(bitmap.asImageBitmap(), title,
-                        Modifier.size(224.dp).background(qrSurface, MaterialTheme.shapes.medium).padding(Spacing.small))
-                }
-                grant.code?.takeIf { it.length == 6 }?.let {
-                    Text(it, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) } },
         dismissButton = {
-            TextButton(onClick = {
-                val clipboard = ClipData.newPlainText(title, ticket)
-                clipboard.description.extras = PersistableBundle().apply {
-                    putBoolean("android.content.extra.IS_SENSITIVE", true)
-                }
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clipboard)
-            }) { Text(stringResource(R.string.copy)) }
-        },
-    )
-}
-
-@Composable
-internal fun DeviceDialog(
-    device: Device,
-    canRemove: Boolean,
-    dismiss: () -> Unit,
-    send: () -> Unit,
-    auto: (Boolean) -> Unit,
-    remove: () -> Unit,
-) {
-    var confirming by remember { mutableStateOf(false) }
-    if (confirming) {
-        ConfirmDialog(R.string.remove_device, stringResource(R.string.remove_device_body, device.name),
-            R.string.remove, { confirming = false }, remove)
-        return
-    }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(device.name) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                Text(routeSummary(device), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.auto_receive), modifier = Modifier.weight(1f))
-                    Switch(checked = device.auto, onCheckedChange = auto)
-                }
-                if (canRemove) TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.remove_device)) }
+            TextButton(onClick = dismiss) {
+                Text(stringResource(cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { Button(onClick = send) { Text(stringResource(R.string.send_file)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) } },
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChooseRecipientDialog(devices: List<Device>, dismiss: () -> Unit, choose: (Device) -> Unit) {
-    AlertDialog(
+internal fun InviteCardSheet(
+    invite: Invite,
+    onCopy: (String) -> Unit,
+    dismiss: () -> Unit,
+) {
+    val palette = RuxHopUi.palette
+    val ticket = invite.ticket ?: return
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var copied by remember { mutableStateOf(false) }
+
+    val bitmap = remember(ticket) {
+        runCatching { BarcodeEncoder().encodeBitmap(ticket, BarcodeFormat.QR_CODE, 640, 640) }.getOrNull()
+    }
+
+    LaunchedEffect(copied) {
+        if (!copied) return@LaunchedEffect
+        delay(1_800)
+        copied = false
+    }
+
+    ModalBottomSheet(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.select_recipient)) },
-        text = {
-            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                if (devices.isEmpty()) Text(stringResource(R.string.no_devices_description))
-                devices.sortedByDescending(Device::hasPresence).forEach { device ->
-                    Row(Modifier.fillMaxWidth().clickable { choose(device) }.padding(vertical = Spacing.medium)) {
-                        ActionRow(Icons.Outlined.Computer, device.name, routeSummary(device))
+        sheetState = sheetState,
+        containerColor = palette.groupedBackground,
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .padding(horizontal = 8.dp),
+            ) {
+                TextButton(
+                    onClick = dismiss,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
+                    Text(stringResource(R.string.close), fontSize = 16.sp)
+                }
+                Text(
+                    text = stringResource(R.string.grant_title),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            InsetDivider(0.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                if (bitmap != null) {
+                    Box(
+                        modifier = Modifier
+                            .shadow(10.dp, RoundedCornerShape(20.dp))
+                            .background(Color.White, RoundedCornerShape(20.dp))
+                            .padding(18.dp),
+                    ) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = stringResource(R.string.grant_title),
+                            modifier = Modifier.size(216.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.grant_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Button(
+                    onClick = {
+                        onCopy(ticket)
+                        copied = true
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(if (copied) R.string.copied else R.string.copy),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ChooseRecipientSheet(
+    devices: List<Device>,
+    center: Center?,
+    dismiss: () -> Unit,
+    choose: (Device) -> Unit,
+) {
+    val palette = RuxHopUi.palette
+    val sorted = remember(devices) { devices.sortedForDisplay() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = sheetState,
+        containerColor = palette.groupedBackground,
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .padding(horizontal = 8.dp),
+            ) {
+                TextButton(
+                    onClick = dismiss,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
+                    Text(stringResource(R.string.cancel), fontSize = 16.sp)
+                }
+                Text(
+                    text = stringResource(R.string.select_recipient),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            InsetDivider(0.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            ) {
+                GroupedCard {
+                    if (sorted.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.no_devices_description),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    } else {
+                        sorted.forEachIndexed { index, device ->
+                            if (index > 0) InsetDivider(66.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { choose(device) }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                DeviceRowView(device = device, center = center, showChevron = true)
+                            }
+                        }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
-    )
+        }
+    }
 }
 
 @Composable
 internal fun RequestDialog(request: DeviceRequest, answer: (Boolean) -> Unit) {
-    val title = if (request.type == "offer") R.string.receive_request else R.string.pair_request
-    val description = if (request.type == "offer") {
-        stringResource(R.string.receive_description, request.name.orEmpty(), request.file.orEmpty(), sizeLabel(request.size ?: 0))
-    } else {
-        stringResource(R.string.pair_description, request.name.orEmpty(), request.code.orEmpty())
+    val context = LocalContext.current
+    val isOffer = request.type == "offer" || request.file != null
+    val title = if (isOffer) R.string.receive_request else R.string.pair_request
+    val confirm = if (isOffer) R.string.receive_action else R.string.approve_action
+    val lines = buildList {
+        request.name?.takeIf { it.isNotBlank() }?.let(::add)
+        if (request.kind == "web") add(context.getString(R.string.guest_hour))
+        request.code?.takeIf { it.isNotBlank() }?.let(::add)
+        request.file?.takeIf { it.isNotBlank() }?.let(::add)
+        request.size?.takeIf { it > 0L }?.let { add(Formatter.formatShortFileSize(context, it)) }
     }
-    ConfirmDialog(title, description, R.string.accept, { answer(false) }, { answer(true) })
+    ConfirmDialog(
+        title = title,
+        body = lines.joinToString("\n"),
+        confirm = confirm,
+        cancel = R.string.decline,
+        dismiss = { answer(false) },
+        accept = { answer(true) },
+    )
 }

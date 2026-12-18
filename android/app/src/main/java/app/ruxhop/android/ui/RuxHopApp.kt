@@ -1,37 +1,54 @@
 package app.ruxhop.android.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,249 +56,588 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ruxhop.android.R
-import app.ruxhop.android.core.LOGIN_PREFIX
-import app.ruxhop.android.core.LoginGrant
+import app.ruxhop.android.core.Device
+import app.ruxhop.android.core.Transfer
 import app.ruxhop.android.data.DeviceController
+import app.ruxhop.android.data.MainTab
 import app.ruxhop.android.ui.screen.ClipboardScreen
+import app.ruxhop.android.ui.screen.ConnectScreen
+import app.ruxhop.android.ui.screen.DeviceDetailSheet
 import app.ruxhop.android.ui.screen.DevicesScreen
-import app.ruxhop.android.ui.screen.HomeScreen
+import app.ruxhop.android.ui.screen.LoginScreen
 import app.ruxhop.android.ui.screen.SettingsScreen
+import app.ruxhop.android.ui.screen.StartupScreen
 import app.ruxhop.android.ui.screen.TransfersScreen
+import app.ruxhop.android.ui.theme.RuxHopUi
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.put
+import java.io.File
 
-private enum class Destination(@param:StringRes val label: Int, val icon: ImageVector) {
-    Home(R.string.tab_home, Icons.Outlined.Home),
-    Devices(R.string.tab_devices, Icons.Outlined.Devices),
-    Clipboard(R.string.tab_clipboard, Icons.Outlined.ContentPaste),
-    Transfers(R.string.tab_transfers, Icons.Outlined.SwapVert),
-    Settings(R.string.tab_settings, Icons.Outlined.Settings),
+private enum class TabDestination(
+    val tab: MainTab,
+    @param:StringRes val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    Home(MainTab.Home, R.string.tab_home, Icons.Rounded.Home, Icons.Outlined.Home),
+    Devices(MainTab.Devices, R.string.tab_devices, Icons.Rounded.Devices, Icons.Outlined.Devices),
+    Clipboard(MainTab.Clipboard, R.string.tab_clipboard, Icons.Rounded.ContentPaste, Icons.Outlined.ContentPaste),
+    Transfers(MainTab.Transfers, R.string.tab_transfers, Icons.Rounded.SwapHoriz, Icons.Outlined.SwapHoriz),
+    Settings(MainTab.Settings, R.string.tab_settings, Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RuxHopApp(model: DeviceController) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val palette = RuxHopUi.palette
+    val scope = rememberCoroutineScope()
+    val snackbars = remember { SnackbarHostState() }
+
     val state by model.state.collectAsStateWithLifecycle()
-    val starting by model.isStarting.collectAsStateWithLifecycle()
+    val startupError by model.startupError.collectAsStateWithLifecycle()
+    val activeTab by model.activeTab.collectAsStateWithLifecycle()
+    val clipboardUnread by model.clipboardUnread.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val sending by model.isSending.collectAsStateWithLifecycle()
     val providers by model.loginProviders.collectAsStateWithLifecycle()
     val shared by model.shared.collectAsStateWithLifecycle()
     val grant by model.grant.collectAsStateWithLifecycle()
+    val grantInvite by model.grantInvite.collectAsStateWithLifecycle()
+    val loadingCode by model.loadingCode.collectAsStateWithLifecycle()
+    val codeError by model.codeError.collectAsStateWithLifecycle()
     val deviceName by model.deviceName.collectAsStateWithLifecycle()
+    val serviceMode by model.serviceMode.collectAsStateWithLifecycle()
+    val customCenterUrl by model.customCenterUrl.collectAsStateWithLifecycle()
+    val showOfflineDevices by model.showOfflineDevices.collectAsStateWithLifecycle()
+    val testingServer by model.testingServer.collectAsStateWithLifecycle()
+    val serverProbeOK by model.serverProbeOK.collectAsStateWithLifecycle()
+    val oauthLoadingProvider by model.oauthLoadingProvider.collectAsStateWithLifecycle()
+    val authError by model.authError.collectAsStateWithLifecycle()
+    val thumbnails by model.thumbnails.collectAsStateWithLifecycle()
+    val loadingThumbs by model.loadingThumbs.collectAsStateWithLifecycle()
 
-    val snackbars = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    var active by rememberSaveable { mutableStateOf(Destination.Home) }
     var loginOpen by rememberSaveable { mutableStateOf(false) }
-    var joinOpen by rememberSaveable { mutableStateOf(false) }
-    var selectedPeer by rememberSaveable { mutableStateOf<String?>(null) }
-    var exportId by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingLogin by remember { mutableStateOf<LoginGrant?>(null) }
-    var initialized by rememberSaveable { mutableStateOf(false) }
+    var destinationPeerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingDeviceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportTransferId by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportInboxFilePath by rememberSaveable { mutableStateOf<String?>(null) }
 
-    fun useCode(text: String) {
-        if (text.startsWith(LOGIN_PREFIX)) {
-            val decoded = runCatching { LoginGrant.decode(text) }.getOrNull()
-            if (decoded == null) {
-                scope.launch { snackbars.showSnackbar(context.getString(R.string.error_pairing)) }
-            } else {
-                pendingLogin = decoded
-            }
-        } else {
-            model.join(text)
-            active = Destination.Devices
-        }
-        joinOpen = false
-    }
-
-    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.let(::useCode)
-    }
-    fun scan() {
-        scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("").setBeepEnabled(false).setOrientationLocked(false))
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     fun notifyForTransfer() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
-        selectedPeer?.let { peer ->
-            if (files.isNotEmpty()) {
-                notifyForTransfer()
-                model.send(peer, files)
-                selectedPeer = null
-                active = Destination.Transfers
-            }
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            model.submitConnectionCode(contents)
         }
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    fun launchScanner() {
+        scanLauncher.launch(
+            ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt("")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false),
+        )
+    }
+
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        val peer = destinationPeerId
+        destinationPeerId = null
+        if (peer != null && uris.isNotEmpty()) {
+            notifyForTransfer()
+            model.send(peer, uris)
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val peer = destinationPeerId
+        destinationPeerId = null
+        if (peer != null && uris.isNotEmpty()) {
+            notifyForTransfer()
+            model.send(peer, uris)
+        }
+    }
+
+    val clipImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(model::sendImage)
     }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val item = state?.recent?.firstOrNull { it.id == exportId }
-        if (item != null && uri != null) model.export(item, uri)
-        exportId = null
-    }
 
-    LaunchedEffect(model) { model.messages.collect { snackbars.showSnackbar(context.getString(it)) } }
-    LaunchedEffect(state?.me) {
-        if (!initialized && state != null) {
-            initialized = true
-            if (state?.me != null) active = Destination.Devices
-        }
-    }
-    LaunchedEffect(state?.center?.url) {
-        if (state?.center != null && loginOpen) {
-            loginOpen = false
-            active = Destination.Devices
-        }
-    }
-    LaunchedEffect(active) {
-        if (active == Destination.Devices) model.refresh()
-    }
-    BackHandler(enabled = active != Destination.Home && selectedPeer == null && !loginOpen && !joinOpen) {
-        active = Destination.Home
-    }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbars) },
-        topBar = {
-            if (active != Destination.Home) {
-                CenterAlignedTopAppBar(
-                    title = { Text(stringResource(active.label)) },
-                    actions = {
-                        if (active == Destination.Devices) {
-                            IconButton(onClick = model::refresh) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.refresh))
-                            }
-                        }
-                    },
-                )
+    val exportDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { destUri ->
+        val transfer = state?.recent?.firstOrNull { it.id == exportTransferId }
+        val inboxFile = exportInboxFilePath?.let(::File)
+        if (destUri != null) {
+            when {
+                transfer != null -> model.export(transfer, destUri)
+                inboxFile != null -> model.exportFile(inboxFile, destUri)
             }
-        },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                Destination.entries.forEach { destination ->
-                    NavigationBarItem(
-                        selected = active == destination,
-                        onClick = { active = destination },
-                        icon = { Icon(destination.icon, contentDescription = null) },
-                        label = { Text(stringResource(destination.label), maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        }
+        exportTransferId = null
+        exportInboxFilePath = null
+    }
+
+    LaunchedEffect(model) {
+        model.messages.collect { resId ->
+            snackbars.showSnackbar(context.getString(resId))
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && activeTab == MainTab.Home) {
+                scope.launch { model.refreshCodeOnReturn() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    BackHandler(enabled = loginOpen || editingDeviceId != null || (activeTab != MainTab.Home && activeTab != MainTab.Devices)) {
+        when {
+            editingDeviceId != null -> editingDeviceId = null
+            loginOpen -> {
+                model.cancelAuthorization()
+                model.clearAuthError()
+                loginOpen = false
+            }
+            else -> model.selectTab(MainTab.Devices)
+        }
+    }
+
+    val current = state
+    if (current == null) {
+        StartupScreen(
+            errorRes = startupError,
+            onRetry = model::start,
+        )
+        return
+    }
+
+    if (current.center?.blocked == true) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LoginScreen(
+                serviceMode = serviceMode,
+                activeCenterUrl = model.activeCenterUrl,
+                providers = providers,
+                busy = busy,
+                oauthLoadingProvider = oauthLoadingProvider,
+                errorRes = authError,
+                isRootPage = true,
+                onProbeProviders = model::discoverProviders,
+                onLogin = { url, user, pass -> model.login(url, user, pass) },
+                onOAuth = { url, provider -> model.authorize(url, provider) },
+                onOpenSettings = {},
+                onBack = {},
+            )
+            SnackbarHost(
+                hostState = snackbars,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
+        }
+        return
+    }
+
+    if (current.revoked) {
+        Scaffold(
+            containerColor = palette.groupedBackground,
+            snackbarHost = { SnackbarHost(snackbars) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { padding ->
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                InlineTopBar(title = stringResource(R.string.app_name))
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GroupedCard {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.Shield,
+                            title = stringResource(R.string.revoked),
+                            actionTitle = stringResource(R.string.reset_pairing),
+                            onAction = model::resetRevoked,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val joiningCode = current.joining
+    if (joiningCode != null) {
+        Scaffold(
+            containerColor = palette.groupedBackground,
+            snackbarHost = { SnackbarHost(snackbars) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { padding ->
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                InlineTopBar(title = stringResource(R.string.app_name))
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+                ) {
+                    CircularProgressIndicator(strokeWidth = 3.dp)
+                    Text(
+                        text = stringResource(
+                            if (joiningCode.isEmpty()) R.string.connecting else R.string.pairing_waiting,
                         ),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                }
-            }
-        },
-    ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val current = state
-            if (current == null) {
-                HomeScreen(null, deviceName, starting, true, model::start, {}, {}, {}, {})
-            } else {
-                when (active) {
-                    Destination.Home -> HomeScreen(
-                        current, deviceName, starting, busy,
-                        { loginOpen = true }, { model.createLocal(deviceName) }, { joinOpen = true },
-                        ::scan, { active = Destination.Devices },
-                    )
-                    Destination.Devices -> DevicesScreen(
-                        current, sending, { selectedPeer = it.id }, model::invite,
-                        { joinOpen = true }, ::scan, { loginOpen = true },
-                    )
-                    Destination.Clipboard -> ClipboardScreen(current.clipboard, current.me != null,
-                        model::sendText, { imagePicker.launch(arrayOf("image/*")) }, model::copy,
-                    )
-                    Destination.Transfers -> TransfersScreen(
-                        current.jobs, current.recent, sending, model::cancelTransfer,
-                        save = { exportId = it.id; export.launch(it.name) },
-                        share = { item -> model.share(item, context::startActivity) },
-                        clear = { model.action("clear") },
-                    )
-                    Destination.Settings -> SettingsScreen(
-                        current, deviceName, busy || sending, { loginOpen = true },
-                        model::setDeviceName, model::setInternet, model::signOut,
-                        { model.action("leaveGroup") },
-                        { enabled -> model.action("autoAll") { put("value", enabled) } },
-                    )
+                    if (joiningCode.isNotEmpty()) {
+                        Text(
+                            text = joiningCode,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 4.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }
+        return
     }
 
     if (loginOpen) {
-        LoginDialog(
-            lastCenter = model.lastCenter,
-            providers = providers,
-            busy = busy,
-            onAddress = model::discoverProviders,
-            onLogin = model::login,
-            onOAuth = { url, provider ->
-                model.authorize(url, provider) { context.startActivity(Intent(Intent.ACTION_VIEW, it)) }
-            },
-            onScan = ::scan,
-            onCancel = { model.cancelAuthorization(); loginOpen = false },
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            LoginScreen(
+                serviceMode = serviceMode,
+                activeCenterUrl = model.activeCenterUrl,
+                providers = providers,
+                busy = busy,
+                oauthLoadingProvider = oauthLoadingProvider,
+                errorRes = authError,
+                isRootPage = false,
+                onProbeProviders = model::discoverProviders,
+                onLogin = { url, user, pass ->
+                    model.login(url, user, pass) { loginOpen = false }
+                },
+                onOAuth = { url, provider ->
+                    model.authorize(url, provider) { loginOpen = false }
+                },
+                onOpenSettings = {
+                    model.cancelAuthorization()
+                    model.clearAuthError()
+                    loginOpen = false
+                    model.selectTab(MainTab.Settings)
+                },
+                onBack = {
+                    model.cancelAuthorization()
+                    model.clearAuthError()
+                    loginOpen = false
+                },
+            )
+            SnackbarHost(
+                hostState = snackbars,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
+        }
+        return
     }
-    if (joinOpen) JoinDialog({ joinOpen = false }, ::useCode)
-    pendingLogin?.let { value ->
-        ConfirmDialog(
-            title = R.string.login_center,
-            body = stringResource(R.string.confirm_center_address, value.url),
-            confirm = R.string.login,
-            dismiss = { pendingLogin = null },
-            accept = { pendingLogin = null; model.redeem(value) },
-        )
-    }
-    grant?.let { InviteDialog(it, model::dismissInvite) }
 
-    val peer = state?.devices?.firstOrNull { it.id == selectedPeer }
-    if (peer != null) {
-        DeviceDialog(
-            peer, state?.owner == state?.id || state?.center != null,
-            dismiss = { selectedPeer = null },
-            send = { picker.launch(arrayOf("*/*")) },
-            auto = { enabled ->
-                model.action("preference") {
-                    put("id", peer.id)
-                    put("auto", enabled)
-                }
-            },
-            remove = { model.removeDevice(peer.id); selectedPeer = null },
-        )
-    }
-    if (shared.isNotEmpty() && !loginOpen && !joinOpen && pendingLogin == null && peer == null) {
-        ChooseRecipientDialog(state?.devices.orEmpty(), model::dismissShare) { device ->
-            notifyForTransfer()
-            model.send(device.id, shared)
-            model.dismissShare()
-            active = Destination.Transfers
+    Scaffold(
+        containerColor = palette.groupedBackground,
+        snackbarHost = { SnackbarHost(snackbars) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            IosBottomTabBar(
+                activeTab = activeTab,
+                clipboardUnread = clipboardUnread,
+                activeJobCount = current.jobs.size,
+                onSelect = model::selectTab,
+            )
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            when (activeTab) {
+                MainTab.Home -> ConnectScreen(
+                    state = current,
+                    grantInvite = grantInvite,
+                    loadingCode = loadingCode,
+                    codeError = codeError,
+                    busy = busy,
+                    onEnsureReady = model::ensureCodeReady,
+                    onRegenerate = model::regenerateHeroCode,
+                    onCopyCode = { payload ->
+                        model.copySensitiveText(context.getString(R.string.connect_heading), payload)
+                    },
+                    onSubmitCode = model::submitConnectionCode,
+                    onScan = ::launchScanner,
+                    onOpenLogin = {
+                        model.clearAuthError()
+                        loginOpen = true
+                    },
+                )
+
+                MainTab.Devices -> DevicesScreen(
+                    state = current,
+                    sending = sending,
+                    showOfflineDevices = showOfflineDevices,
+                    onToggleShowOffline = model::setShowOfflineDevices,
+                    onManualRefresh = model::manualRefresh,
+                    onGoHome = { model.selectTab(MainTab.Home) },
+                    onGoTransfers = { model.selectTab(MainTab.Transfers) },
+                    onSendMedia = { device ->
+                        destinationPeerId = device.id
+                        mediaPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                        )
+                    },
+                    onSendFiles = { device ->
+                        destinationPeerId = device.id
+                        filePicker.launch(arrayOf("*/*"))
+                    },
+                    onOpenDetails = { device ->
+                        editingDeviceId = device.id
+                    },
+                )
+
+                MainTab.Clipboard -> ClipboardScreen(
+                    clips = current.clipboard,
+                    thumbnails = thumbnails,
+                    loadingThumbs = loadingThumbs,
+                    onSendText = model::sendText,
+                    onPickImage = {
+                        clipImagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    onLoadThumbnail = model::loadThumbnailIfNeeded,
+                    onLoadPreview = model::loadClipboardImageForPreview,
+                    onSavePreviewToGallery = model::saveClipboardPngToGallery,
+                    onCopy = model::copy,
+                    onRemoveClip = model::removeClip,
+                    onClearAll = model::clearClipboard,
+                )
+
+                MainTab.Transfers -> TransfersScreen(
+                    jobs = current.jobs,
+                    recent = current.recent,
+                    devices = current.devices,
+                    sending = sending,
+                    inboxFiles = remember(current.recent, current.inbox) { model.listInboxFiles() },
+                    resolveLocalFile = model::resolveInboxFile,
+                    isMediaFile = model::isMediaFile,
+                    onCancelJob = model::cancelTransfer,
+                    onRemoveHistory = model::removeHistory,
+                    onSaveToGallery = model::saveToGallery,
+                    onSaveTransferToFiles = { transfer ->
+                        exportTransferId = transfer.id
+                        exportInboxFilePath = null
+                        exportDocumentLauncher.launch(transfer.name)
+                    },
+                    onSaveFileToFiles = { file ->
+                        exportInboxFilePath = file.absolutePath
+                        exportTransferId = null
+                        exportDocumentLauncher.launch(file.name)
+                    },
+                    onShareTransfer = { transfer ->
+                        model.share(transfer, context::startActivity)
+                    },
+                    onShareFile = { file ->
+                        model.shareFile(file, context::startActivity)
+                    },
+                    onClearHistory = model::clearHistory,
+                )
+
+                MainTab.Settings -> SettingsScreen(
+                    state = current,
+                    deviceName = deviceName,
+                    serviceMode = serviceMode,
+                    customCenterUrl = customCenterUrl,
+                    testingServer = testingServer,
+                    serverProbeOK = serverProbeOK,
+                    busy = busy || sending,
+                    onServiceModeChange = model::setServiceMode,
+                    onCustomUrlChange = model::setCustomCenterUrl,
+                    onTestServer = model::testCustomServer,
+                    onOpenLogin = {
+                        model.clearAuthError()
+                        loginOpen = true
+                    },
+                    onRequestGrant = model::requestGrantInvite,
+                    onRenameDevice = model::renameLocalDevice,
+                    onCopyDeviceId = { id ->
+                        model.copyPlainText(context.getString(R.string.device_id), id)
+                    },
+                    onAutoAllChange = model::setAutoReceiveAll,
+                    onInternetChange = model::setInternet,
+                    onCommunityPoolChange = model::setCommunityPool,
+                    onClearHistory = model::clearHistory,
+                    onSignOut = model::signOut,
+                    onLeaveGroup = model::leaveLocalGroup,
+                )
+            }
         }
     }
-    state?.requests?.firstOrNull()?.let { request ->
-        RequestDialog(request) { allowed ->
-            if (allowed && request.type == "offer") notifyForTransfer()
+
+    grant?.let { invite ->
+        InviteCardSheet(
+            invite = invite,
+            onCopy = { ticket ->
+                model.copySensitiveText(context.getString(R.string.grant_title), ticket)
+            },
+            dismiss = model::dismissInvite,
+        )
+    }
+
+    val editingDevice = editingDeviceId?.let { id -> current.devices.firstOrNull { it.id == id } }
+    if (editingDevice != null) {
+        DeviceDetailSheet(
+            device = editingDevice,
+            state = current,
+            busy = busy,
+            onCopyId = { id ->
+                model.copyPlainText(context.getString(R.string.device_id), id)
+            },
+            onSave = model::saveDeviceDetails,
+            onRemove = { device -> model.removeDevice(device.id) },
+            dismiss = { editingDeviceId = null },
+        )
+    }
+
+    if (shared.isNotEmpty() && editingDevice == null) {
+        ChooseRecipientSheet(
+            devices = current.devices,
+            center = current.center,
+            dismiss = model::dismissShare,
+            choose = { device ->
+                notifyForTransfer()
+                model.send(device.id, shared)
+                model.dismissShare()
+            },
+        )
+    }
+
+    current.requests.firstOrNull()?.let { request ->
+        RequestDialog(request = request) { allowed ->
+            if (allowed && (request.type == "offer" || request.file != null)) {
+                notifyForTransfer()
+            }
             model.answer(request.id, allowed)
+        }
+    }
+}
+
+@Composable
+private fun IosBottomTabBar(
+    activeTab: MainTab,
+    clipboardUnread: Int,
+    activeJobCount: Int,
+    onSelect: (MainTab) -> Unit,
+) {
+    val palette = RuxHopUi.palette
+    val tabBarColor = if (palette.isDark) Color(0xFF161618) else Color(0xFFF9F9FB)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(tabBarColor)
+            .navigationBarsPadding(),
+    ) {
+        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TabDestination.entries.forEach { dest ->
+                val selected = activeTab == dest.tab
+                val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                val badgeCount = when (dest.tab) {
+                    MainTab.Clipboard -> clipboardUnread
+                    MainTab.Transfers -> activeJobCount
+                    else -> 0
+                }
+                val interactionSource = remember { MutableInteractionSource() }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                        ) { onSelect(dest.tab) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (badgeCount > 0) {
+                                Badge(
+                                    containerColor = palette.red,
+                                    contentColor = Color.White,
+                                ) {
+                                    Text(
+                                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                                        fontSize = 10.sp,
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Text(
+                        text = stringResource(dest.labelRes),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = tint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
