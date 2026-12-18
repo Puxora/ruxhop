@@ -297,6 +297,7 @@ async fn relay_only_invite_and_transfer() {
             internet: true,
             data: Mutex::new(State::default()),
             wake: Notify::new(),
+            directory_wake: Notify::new(),
             heartbeat_cancel: tokio::sync::watch::channel(0).0,
             management: Default::default(),
             http: Default::default(),
@@ -473,6 +474,115 @@ async fn consecutive_fast_batches_preserve_every_receipt_and_safe_name() {
     assert_eq!(fs::read(&source).unwrap(), b"sample");
     a.close().await;
     b.close().await;
+}
+
+#[tokio::test]
+async fn a_visible_roster_refresh_wakes_the_heartbeat_after_redemption() {
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let root = TempDir::new().unwrap();
+    let app = app(root.path(), new_secret()).await;
+    let id = app.id();
+    let peer = SecretKey::from_bytes(&new_secret()).public().to_string();
+    let next_member = peer.clone();
+    let service = tokio::spawn(async move {
+        let mut members = vec![json!({
+            "id": id, "kind": "desktop", "name": "Local", "last": now(), "until": 0,
+        })];
+        for (path, expected_key, expected_value) in [
+            ("/v1/auth/redeem", "token", "fixture-grant"),
+            ("/v1/device/list", "registration", "fixture-registration"),
+        ] {
+            let (connection, _) = timeout(Duration::from_secs(4), listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut stream = BufReader::new(connection);
+            let mut line = String::new();
+            stream.read_line(&mut line).await.unwrap();
+            assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
+            let mut length = None;
+            loop {
+                line.clear();
+                assert!(stream.read_line(&mut line).await.unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some((key, value)) = line.split_once(':')
+                    && key.eq_ignore_ascii_case("Content-Length")
+                {
+                    length = Some(value.trim().parse().unwrap());
+                }
+            }
+            let mut request = vec![0; length.unwrap()];
+            stream.read_exact(&mut request).await.unwrap();
+            let envelope: Value = serde_json::from_slice(&request).unwrap();
+            assert_eq!(envelope["id"], id);
+            let payload: Value = serde_json::from_str(envelope["body"].as_str().unwrap()).unwrap();
+            assert_eq!(payload[expected_key], expected_value);
+            if path == "/v1/device/list" {
+                members.push(json!({
+                    "id": next_member, "kind": "web", "name": "New peer", "last": now(), "until": 0,
+                }));
+            }
+            let body = json!({
+                "code": 0, "data": {
+                    "account": "test", "registration": "fixture-registration",
+                    "members": members, "expires": now() + 100,
+                },
+            })
+            .to_string();
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.get_mut().write_all(reply.as_bytes()).await.unwrap();
+        }
+    });
+
+    app.directory_action(json!({
+        "op": "redeem", "url": url, "name": "Local", "token": "fixture-grant",
+    }))
+    .await
+    .unwrap();
+    assert_eq!(app.view()["center"]["account"], "test");
+    app.action(json!({"op":"refreshDirectory"})).unwrap();
+    let view = wait(&app, |view| view["devices"][0]["id"] == peer).await;
+    assert_eq!(view["devices"][0]["centerOnline"], true);
+    assert_eq!(view["devices"][0]["online"], false);
+    service.await.unwrap();
+    app.close().await;
+}
+
+#[tokio::test]
+async fn a_recent_directory_member_does_not_claim_a_working_route() {
+    let root = TempDir::new().unwrap();
+    let app = app(root.path(), new_secret()).await;
+    let peer = SecretKey::from_bytes(&new_secret()).public();
+    app.update_directory(
+        serde_json::from_value(json!({
+            "account": "test", "url": "http://127.0.0.1:0",
+            "registration": "test", "expires": now() + 100,
+            "members": [
+                {"id": app.id(), "name": "Local", "kind": "desktop", "last": now(), "until": 0},
+                {"id": peer.to_string(), "name": "Remote", "kind": "desktop", "last": now(), "until": 0}
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let view = app.view();
+    let peer = &view["devices"][0];
+    assert_eq!(peer["centerOnline"], true);
+    assert_eq!(peer["online"], false);
+    assert!(peer["route"].is_null());
+    app.close().await;
 }
 
 #[tokio::test]

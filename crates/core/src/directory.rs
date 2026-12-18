@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use state::State;
 use std::collections::HashSet;
 
+const CENTER_PRESENCE_WINDOW: u64 = 48; // Matches center/constants/limits.py.
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PoolInfo {
     pub community: bool,
@@ -36,6 +38,11 @@ pub struct Entry {
     pub device: Member,
     pub last: u64,
     pub until: u64,
+}
+impl Entry {
+    pub(crate) fn recently_seen_at(&self, time: u64) -> bool {
+        time.saturating_sub(self.last) < CENTER_PRESENCE_WINDOW
+    }
 }
 impl Directory {
     // The Windows settings panel presents the current login, not the list of
@@ -121,6 +128,7 @@ impl State {
         self.clipboard_seq = self.clipboard_seq.wrapping_add(1);
         self.pending.clear();
         self.active.clear();
+        self.probing.clear();
         self.guests.clear();
         self.invite = None;
         self.cancelled.extend(self.jobs.keys().cloned());

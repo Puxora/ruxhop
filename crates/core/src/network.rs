@@ -1,6 +1,7 @@
 use super::*;
 use iroh::endpoint::Connection;
 use ruxhop_wire::{Reply, Request, read, write};
+use std::time::Instant;
 use tokio::time::{Duration, sleep, timeout};
 fn local_source(addr: &SocketAddr) -> bool {
     let ip = addr.ip().to_canonical();
@@ -43,17 +44,27 @@ impl Engine {
         let this = self.clone();
         tokio::spawn(async move {
             loop {
-                let peers: Vec<_> = {
-                    let s = this.lock();
-                    s.members()
-                        .filter(|m| s.trusted(&this.id(), &m.id))
+                let probe = Instant::now();
+                let peers = {
+                    let mut s = this.lock();
+                    let peers: Vec<_> = s
+                        .members()
+                        .filter(|m| s.trusted(&this.id(), &m.id) && !s.probing.contains_key(&m.id))
                         .cloned()
-                        .collect()
+                        .collect();
+                    for peer in &peers {
+                        s.probing.insert(peer.id.clone(), probe);
+                    }
+                    peers
                 };
-                for m in peers {
+                for peer in peers {
                     let app = this.clone();
                     tokio::spawn(async move {
-                        let _ = timeout(Duration::from_secs(12), app.sync(&m)).await;
+                        let _ = timeout(Duration::from_secs(12), app.sync(&peer, probe)).await;
+                        let mut s = app.lock();
+                        if s.probing.get(&peer.id) == Some(&probe) {
+                            s.probing.remove(&peer.id);
+                        }
                     });
                 }
                 tokio::select! {
@@ -195,11 +206,14 @@ impl Engine {
             .map_err(|_| anyhow::anyhow!("offline"))?
             .map_err(Into::into)
     }
-    async fn sync(self: &Arc<Self>, m: &Member) -> Result<()> {
+    async fn sync(self: &Arc<Self>, m: &Member, probe: Instant) -> Result<()> {
         let mut c = self.connect_warm(&m.id, &m.hints).await?;
         {
             let s = self.lock();
-            ensure!(s.trusted(&self.id(), &m.id), "unknown");
+            ensure!(
+                s.trusted(&self.id(), &m.id) && s.probing.get(&m.id) == Some(&probe),
+                "unknown"
+            );
         }
         let (mut tx, mut rx) = match timeout(Duration::from_secs(6), c.open_bi()).await {
             Ok(Ok(pair)) => pair,
@@ -227,14 +241,17 @@ impl Engine {
         match reply {
             Reply::Group { .. } | Reply::Pong => {
                 let mut s = self.lock();
-                if s.trusted(&self.id(), &m.id) {
+                if s.trusted(&self.id(), &m.id) && s.probing.get(&m.id) == Some(&probe) {
                     s.online(&m.id);
                 }
             }
             Reply::Denied { .. } => {
                 // In peer-to-peer local mode, a denial from an authenticated peer
                 // removes only that peer while keeping all other local pairings intact.
-                let _ = self.remove_local_peer(&m.id);
+                let current = self.lock().probing.get(&m.id) == Some(&probe);
+                if current {
+                    let _ = self.remove_local_peer(&m.id);
+                }
             }
             _ => {}
         }

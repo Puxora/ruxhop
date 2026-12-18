@@ -166,6 +166,7 @@ pub struct State {
     pub receiving: HashSet<String>,
     pub guests: HashMap<String, (Member, u64)>,
     pub active: HashMap<String, u64>,
+    pub probing: HashMap<String, std::time::Instant>,
     pub invite: Option<Invite>,
     pub joining: Option<String>,
     pub error: Option<String>,
@@ -240,8 +241,13 @@ impl Engine {
                     None
                 };
                 let route = link.as_ref().and_then(|p| p.route);
-                devices.push(json!({"id":m.id,"kind":m.kind,"name":s.display(m),"guest":s.guests.contains_key(&m.id),
-                    "auto":s.auto_receive(&m.id),"last":center.and_then(|c| c.entry(&m.id)).map(|e|e.last).or_else(||s.disk.last.get(&m.id).copied()),"online":online,"route":route,"link":link}));
+                let entry = center.and_then(|c| c.entry(&m.id));
+                devices.push(json!({
+                    "id": m.id, "kind": m.kind, "name": s.display(m), "guest": s.guests.contains_key(&m.id),
+                    "auto": s.auto_receive(&m.id), "last": entry.map(|e| e.last).or_else(|| s.disk.last.get(&m.id).copied()),
+                    "online": online, "centerOnline": entry.is_some_and(|e| e.recently_seen_at(now())),
+                    "probing": s.probing.contains_key(&m.id), "route": route, "link": link,
+                }));
             }
         }
         let invite = s.invite.as_ref().filter(|i| i.until > now()).map(|i| {

@@ -85,6 +85,7 @@ export function useBrowserLogin() {
     copy: 'idle' as 'idle' | 'busy' | 'copied' | 'failed',
   })
   let active = ''
+  let disposed = false
 
   function release(requestId: string) {
     void browserAction('cancelBrowserLogin', requestId).catch(() => {})
@@ -97,7 +98,10 @@ export function useBrowserLogin() {
     state.waiting = false
     release(requestId)
   }
-  onBeforeUnmount(cancel)
+  onBeforeUnmount(() => {
+    disposed = true
+    cancel()
+  })
 
   async function open() {
     if (!active || !state.ready || state.opening) return
@@ -126,6 +130,7 @@ export function useBrowserLogin() {
   }
 
   async function authorize<T extends LinkProof | Grant>(url: string, provider: Provider, link = false) {
+    if (disposed) throw 'cancelled'
     if (active) throw 'busy'
     const requestId = Array.from(crypto.getRandomValues(new Uint8Array(32)),
       byte => byte.toString(16).padStart(2, '0')).join('')

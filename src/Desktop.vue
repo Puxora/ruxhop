@@ -12,10 +12,11 @@ import WinDesktopWorkspace from './components/win/WinDesktopWorkspace.vue'
 import type { WinNavKey } from './components/win/WinShell.vue'
 import { isMacDesktop, useChrome } from './chrome'
 import { useAutoRefresh } from './composables/useAutoRefresh'
+import { useDeviceOrder } from './composables/useDeviceOrder'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
 import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
-import { centerLinkContext } from './composables/useServiceConfig'
+import { centerLinkContext, normalizeCenterUrl } from './composables/useServiceConfig'
 import { linkLabel } from './utils/links'
 import { size } from './i18n'
 import { formatMiddleEllipsis, groupByDate } from './utils/format'
@@ -55,6 +56,7 @@ const activeNav = ref<WinNavKey>('home')
 const clipboardUnread = ref(0)
 const clipboardSending = ref(false)
 const loggingOut = ref(false)
+const logoutError = ref('')
 const panel = ref('')
 const selected = ref<Device>()
 const alias = ref('')
@@ -121,10 +123,19 @@ watch(
   },
 )
 
-const devices = computed(() => {
-  const list = [...(v.value?.devices ?? [])]
-  return list.sort((a, b) => Number(b.online) - Number(a.online))
-})
+const devices = useDeviceOrder(
+  () => v.value?.devices ?? [],
+  () => {
+    const view = v.value
+    if (!view || view.revoked) return
+    const center = view.center
+    if (center) {
+      if (!center.blocked && !center.temporary) return ['center', center.url, center.account]
+    } else if (view.owner) {
+      return ['local', view.owner]
+    }
+  },
+)
 const onlineCount = computed(() => devices.value.filter((d) => d.online).length)
 const deviceNameById = computed<Record<string, string>>(() => {
   const map: Record<string, string> = {}
@@ -251,10 +262,25 @@ useAutoRefresh(
     activeNav.value === 'devices' &&
     !props.settingsOpen,
   () => {
-    if (v.value?.center) void center({ op: 'list' }).catch(() => {})
+    if (v.value?.center) void act('refreshDirectory')
     void act('refresh')
   },
   activeNav,
+)
+
+watch(
+  () =>
+    activeNav.value === 'devices' &&
+    !props.settingsOpen &&
+    Boolean(v.value?.center && !v.value.center.blocked),
+  (visible, _previous, onCleanup) => {
+    if (!visible) return
+    // Ask the background heartbeat for a roster without blocking sign-in or sign-out.
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void act('refreshDirectory')
+    }, 5_000)
+    onCleanup(() => window.clearInterval(timer))
+  },
 )
 
 onBeforeUnmount(() => {
@@ -313,31 +339,76 @@ async function linkIdentity({ proof, provider }: LinkProof) {
 }
 
 async function signIn(data: Credentials) {
-  await center(data)
+  const previous = v.value?.center
+  try {
+    await center(data)
+  } catch (error) {
+    // The registration can be stored before a subsequent transport rebind fails.
+    await act('view')
+    const current = v.value?.center
+    if (
+      (previous && !previous.blocked) ||
+      !current ||
+      current.blocked ||
+      current.url !== normalizeCenterUrl(data.url)
+    ) {
+      throw error
+    }
+  }
   closeSettings()
   close()
+  void act('refresh')
   if (!v.value?.internet) panel.value = 'internet'
 }
 
 async function logout() {
-  if (v.value?.center?.blocked) await center({ op: 'leave' })
-  else await center({ op: 'remove', target: v.value?.id })
+  if (v.value?.center) {
+    try {
+      if (v.value.center.blocked) await center({ op: 'leave' })
+      else await center({ op: 'remove', target: v.value.id })
+    } catch (error) {
+      await act('view')
+      if (v.value?.center?.blocked && error === 'removed') {
+        await center({ op: 'leave' })
+      } else if (v.value?.center) {
+        throw error
+      }
+    }
+  }
   stagePeerId.value = ''
   closeSettings()
-  close()
+  if (panel.value === 'logout') panel.value = ''
+  else close()
+}
+
+function requestLogout() {
+  logoutError.value = ''
+  panel.value = 'logout'
 }
 
 async function confirmLogout() {
   if (loggingOut.value) return
+  logoutError.value = ''
   loggingOut.value = true
   try {
     await logout()
-  } catch (e) {
-    problem(e)
+  } catch (error) {
+    const key = typeof error === 'string' ? `error.${error}` : ''
+    logoutError.value = t(key && error !== 'failed' && te(key) ? key : 'signOutFailed')
   } finally {
     loggingOut.value = false
   }
 }
+
+watch(
+  () => v.value?.center,
+  (current, previous) => {
+    if (previous && !current && panel.value === 'logout') {
+      logoutError.value = ''
+      panel.value = ''
+    }
+  },
+)
 
 async function confirmLeaveGroup() {
   if (!(await act('leaveGroup'))) return
@@ -444,6 +515,8 @@ function openUpdateDownload() {
 function deviceMeta(d: Device) {
   if (d.guest || (!v.value?.center && d.kind === 'web')) return t('guest')
   if (d.online) return d.link ? linkLabel(d.link, t, centerLinkContext(v.value?.center)) : t('detecting')
+  if (d.probing && (d.centerOnline || !d.last)) return t('detecting')
+  if (d.centerOnline) return t('centerDeviceUnreachable')
   if (d.last) return t('last', { date: fmt(d.last) })
   return t('offline')
 }
@@ -828,7 +901,7 @@ watch(
     @open-repo="openRepo"
     @open-inbox="act('inbox')"
     @authorize="panel = 'grant'"
-    @request-logout="panel = 'logout'"
+    @request-logout="requestLogout"
     @request-leave-group="panel = 'leaveGroup'"
     @reset-local="act('reset')"
     @notify="notify"
@@ -852,6 +925,7 @@ watch(
     :host="host"
     :sending="sending"
     :logging-out="loggingOut"
+    :logout-error="logoutError"
     :qr="qr"
     :clock="clock"
     :update-info="updateInfo"

@@ -261,7 +261,7 @@ function triggerRemove(device: Device) {
         :key="device.id"
         type="button"
         class="win-tile is-interactive"
-        :class="{ 'is-offline': !device.online }"
+        :class="{ 'is-offline': !device.online && !device.centerOnline }"
         @click="emit('openDevice', device)"
       >
         <div class="win-tile-top">
@@ -273,7 +273,13 @@ function triggerRemove(device: Device) {
           <div class="win-tile-foot">
             <div class="win-tile-name">{{ device.name }}</div>
             <div class="win-tile-sub">
-              <span class="win-status-dot" :class="{ 'is-online': device.online }" />
+              <span
+                class="win-status-dot"
+                :class="{
+                  'is-online': device.online,
+                  'is-checking': !device.online && device.probing && device.centerOnline,
+                }"
+              />
               <span>{{ deviceMeta(device) }}</span>
             </div>
           </div>

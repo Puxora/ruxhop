@@ -61,6 +61,7 @@ pub struct Engine {
     internet: bool,
     data: Mutex<State>,
     wake: Notify,
+    directory_wake: Notify,
     heartbeat_cancel: tokio::sync::watch::Sender<u64>,
     management: tokio::sync::Mutex<()>,
     http: tokio::sync::OnceCell<reqwest::Client>,
@@ -107,6 +108,7 @@ impl Engine {
             inbox,
             internet,
             wake: Notify::new(),
+            directory_wake: Notify::new(),
             heartbeat_cancel: tokio::sync::watch::channel(0).0,
             management: Default::default(),
             http: Default::default(),
@@ -160,6 +162,7 @@ impl Engine {
             "preference" => self.preference(id, name, args["auto"] == true)?,
             "autoAll" => self.set_auto_all(args["value"] == true)?,
             "refresh" => self.wake.notify_one(),
+            "refreshDirectory" => self.directory_wake.notify_one(),
             "dismiss" => self.lock().error = None,
             "clear" => self.clear_history()?,
             "removeHistory" => self.remove_history(id)?,
@@ -219,8 +222,8 @@ impl Engine {
             "name" | "owner" | "busy" | "expired" | "bound" | "invalid" | "no_group"
             | "unknown" | "invite" | "filename" | "file" | "denied" | "offline" | "save"
             | "cancelled" | "limit" | "address" | "removed" | "centerOffline" | "credentials"
-            | "rate" | "conflict" | "clock" | "missing" | "updateCheckFailed"
-            | "shortcutConflict" | "shortcutInvalid" => code,
+            | "centerConnect" | "centerTimeout" | "rate" | "conflict" | "clock" | "missing"
+            | "oauthFailed" | "updateCheckFailed" | "shortcutConflict" | "shortcutInvalid" => code,
             _ => "failed".into(),
         }
     }

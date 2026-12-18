@@ -3,6 +3,8 @@ use crate::directory::Directory;
 use reqwest::{Client, Url, redirect::Policy};
 use std::time::Duration;
 
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
 fn origin(value: &str) -> Result<String> {
     let url = Url::parse(value).context("address")?;
     ensure!(
@@ -17,14 +19,15 @@ fn origin(value: &str) -> Result<String> {
     );
     Ok(url.origin().ascii_serialization())
 }
-async fn post(client: &Client, url: String, packet: Value) -> Result<Value> {
+async fn post(client: &Client, url: &str, packet: &Value) -> Result<Value> {
     let mut response = client
         .post(url)
         .header("Content-Type", "application/json")
-        .body(serde_json::to_vec(&packet)?)
+        .body(serde_json::to_vec(packet)?)
         .send()
         .await?;
     let status = response.status().as_u16();
+    ensure!(status != 504, "centerTimeout");
     let mut body = vec![];
     while let Some(chunk) = response.chunk().await? {
         ensure!(body.len() + chunk.len() <= 65536, "invalid");
@@ -36,6 +39,24 @@ async fn post(client: &Client, url: String, packet: Value) -> Result<Value> {
         "invalid"
     );
     Ok(response)
+}
+
+fn connect_failed(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .is_some_and(reqwest::Error::is_connect)
+}
+
+async fn redeem(client: &Client, url: &str, packet: &Value) -> Result<Value> {
+    tokio::time::timeout(REQUEST_TIMEOUT, async {
+        match post(client, url, packet).await {
+            // A connection error occurs before the signed request reaches the center.
+            Err(error) if connect_failed(&error) => post(client, url, packet).await,
+            result => result,
+        }
+    })
+    .await
+    .context("centerTimeout")?
 }
 
 impl Engine {
@@ -141,25 +162,39 @@ impl Engine {
                 let _ = rustls::crypto::ring::default_provider().install_default();
                 Client::builder()
                     .redirect(Policy::none())
-                    .timeout(Duration::from_secs(10))
+                    .timeout(REQUEST_TIMEOUT)
                     .build()
             })
             .await?;
+        let endpoint = format!("{url}{path}");
         let result = if let Some(rx) = cancel.as_mut() {
             tokio::select! {
-                res = post(client, format!("{url}{path}"), packet) => res,
+                res = post(client, &endpoint, &packet) => res,
                 _ = rx.changed() => return Ok(json!({})),
                 _ = self.closed() => return Ok(json!({})),
             }
+        } else if op == "redeem" {
+            redeem(client, &endpoint, &packet).await
         } else {
-            post(client, format!("{url}{path}"), packet).await
+            post(client, &endpoint, &packet).await
         };
         ensure!(!self.ep().is_closed(), "busy");
-        let response = result.map_err(|_| {
+        let response = result.map_err(|error| {
             if !login {
                 self.lock().disconnected = true;
             }
-            anyhow::anyhow!("centerOffline")
+            let code = if matches!(op, "redeem" | "grant") && connect_failed(&error) {
+                "centerConnect"
+            } else if error.to_string() == "centerTimeout"
+                || error
+                    .downcast_ref::<reqwest::Error>()
+                    .is_some_and(reqwest::Error::is_timeout)
+            {
+                "centerTimeout"
+            } else {
+                "centerOffline"
+            };
+            error.context(code)
         })?;
         match response["code"].as_u64() {
             Some(0) => (),
@@ -212,18 +247,60 @@ impl Engine {
         tokio::spawn(async move {
             loop {
                 if app.lock().disk.center.as_ref().is_some_and(|c| !c.blocked) {
-                    let _ = app
-                        .directory_action_inner(json!({"op":"list"}), true)
-                        .await;
+                    let _ = app.directory_action_inner(json!({"op":"list"}), true).await;
                 }
                 tokio::select! {
                     _=app.closed()=>break,
+                    _=app.directory_wake.notified()=>{},
                     _=tokio::time::sleep(Duration::from_secs(15))=>{}
                 }
             }
         });
     }
 }
+#[tokio::test]
+async fn redemption_with_an_incomplete_reply_is_not_replayed() {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let service = tokio::spawn(async move {
+        let (mut socket, _) = tokio::time::timeout(Duration::from_secs(2), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut request = [0; 4096];
+        let size = socket.read(&mut request).await.unwrap();
+        assert!(request[..size].starts_with(b"POST /v1/auth/redeem "));
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 128\r\nConnection: close\r\n\r\n{")
+            .await
+            .unwrap();
+        socket.shutdown().await.unwrap();
+        drop(socket);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = Client::builder().build().unwrap();
+    let error = redeem(
+        &client,
+        &format!("http://{address}/v1/auth/redeem"),
+        &json!({"fixture": "signed envelope"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(!connect_failed(&error));
+    service.await.unwrap();
+}
+
 #[test]
 fn transport_boundary() {
     for url in [

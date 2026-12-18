@@ -30,7 +30,9 @@ const browser = useBrowserLogin()
 const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
-const pending = ref(false)
+const pending = ref<Provider | 'password' | null>(null)
+const registering = ref(false)
+const retryGrant = ref<{ provider: Provider; url: string; grant: Grant }>()
 const problem = ref('')
 const selfHostedProviders = ref<Provider[]>([])
 
@@ -72,48 +74,103 @@ watch(
   () => [serviceMode.value, activeCenterUrl.value] as const,
   () => {
     problem.value = ''
+    retryGrant.value = undefined
     void probeSelfHostedProviders()
   },
   { immediate: true },
 )
 
 function report(e: unknown) {
-  problem.value = t(typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'pool.loginFailed')
+  if (e === 'expired') {
+    problem.value = t('pool.expired')
+    return
+  }
+  const key = typeof e === 'string' && e !== 'failed' ? `error.${e}` : 'pool.loginFailed'
+  problem.value = t(te(key) ? key : 'pool.loginFailed')
+}
+
+async function registerDevice(provider: Provider, url: string, grant: Grant) {
+  registering.value = true
+  retryGrant.value = undefined
+  try {
+    await props.submit({
+      op: 'redeem',
+      url,
+      name: props.deviceName,
+      remember: true,
+      token: grant.token,
+    })
+  } catch (error) {
+    if (error === 'centerConnect') {
+      if (grant.expires > Date.now() / 1000) {
+        retryGrant.value = { provider, url, grant }
+        problem.value = t('auth.registrationUnreachable')
+      } else {
+        problem.value = t('pool.expired')
+      }
+    } else if (error === 'centerTimeout') {
+      problem.value = t('auth.registrationTimeout')
+    } else if (error === 'credentials' || error === 'expired') {
+      problem.value = t('pool.expired')
+    } else if (error === 'centerOffline' || error === 'failed') {
+      problem.value = t('auth.registrationFailed')
+    } else {
+      report(error)
+    }
+  } finally {
+    registering.value = false
+  }
+}
+
+async function retryRegistration() {
+  const attempt = retryGrant.value
+  if (pending.value || !attempt) return
+  if (attempt.grant.expires <= Date.now() / 1000) {
+    retryGrant.value = undefined
+    problem.value = t('pool.expired')
+    return
+  }
+  pending.value = attempt.provider
+  problem.value = ''
+  try {
+    await registerDevice(attempt.provider, attempt.url, attempt.grant)
+  } finally {
+    pending.value = null
+  }
 }
 
 async function loginWithProvider(provider: Provider) {
   if (pending.value) return
+  retryGrant.value = undefined
   problem.value = ''
   if (!hasCustomServer.value) {
     problem.value = t('service.needServerUrl')
     return
   }
-  pending.value = true
+  pending.value = provider
   try {
     const origin = normalizeCenterUrl(activeCenterUrl.value)
-    const enabled = await loginOptions(true, origin)
-    if (!enabled.includes(provider)) {
-      problem.value = t('auth.notEnabled')
-      return
+    // The official portal checks the provider when it starts authorization.
+    if (!isOfficial.value) {
+      const enabled = await loginOptions(true, origin)
+      if (!enabled.includes(provider)) {
+        problem.value = t('auth.notEnabled')
+        return
+      }
     }
-    const result = await browser.authorize<Grant>(origin, provider)
-    await props.submit({
-      op: 'redeem',
-      url: origin,
-      name: props.deviceName,
-      remember: true,
-      token: result.token,
-    })
+    const grant = await browser.authorize<Grant>(origin, provider)
+    await registerDevice(provider, origin, grant)
   } catch (e) {
     if (e !== 'cancelled') report(e)
   } finally {
-    pending.value = false
+    pending.value = null
   }
 }
 
 async function loginWithPassword() {
   if (!canSubmitPassword.value) return
-  pending.value = true
+  pending.value = 'password'
+  retryGrant.value = undefined
   problem.value = ''
   try {
     const origin = normalizeCenterUrl(activeCenterUrl.value)
@@ -129,7 +186,7 @@ async function loginWithPassword() {
   } catch (e) {
     report(e)
   } finally {
-    pending.value = false
+    pending.value = null
   }
 }
 </script>
@@ -152,11 +209,17 @@ async function loginWithPassword() {
           :key="provider"
           type="button"
           class="win-soft-btn is-oauth"
-          :disabled="pending"
+          :class="{ 'is-pending': pending === provider }"
+          :disabled="pending !== null"
           @click="loginWithProvider(provider)"
         >
-          <ProviderIcon :provider="provider" :size="18" />
-          <span>{{ t('continueWithProvider', { name: t(`auth.${provider}`) }) }}</span>
+          <Loader2 v-if="pending === provider" :size="18" class="win-spin" aria-hidden="true" />
+          <ProviderIcon v-else :provider="provider" :size="18" />
+          <span aria-live="polite">{{
+            pending === provider
+              ? t(registering ? 'auth.registeringDevice' : 'auth.connectingCenter')
+              : t('continueWithProvider', { name: t(`auth.${provider}`) })
+          }}</span>
         </button>
       </div>
 
@@ -176,7 +239,7 @@ async function loginWithPassword() {
             :placeholder="t('username')"
             :aria-label="t('username')"
             autocomplete="username"
-            :disabled="pending"
+            :disabled="pending !== null"
           />
         </div>
 
@@ -188,7 +251,7 @@ async function loginWithPassword() {
             :placeholder="t('password')"
             :aria-label="t('password')"
             autocomplete="current-password"
-            :disabled="pending"
+            :disabled="pending !== null"
           />
           <button
             type="button"
@@ -207,7 +270,7 @@ async function loginWithPassword() {
           :class="{ 'is-ready': canSubmitPassword }"
           :disabled="!canSubmitPassword"
         >
-          <Loader2 v-if="pending" class="win-spin" />
+          <Loader2 v-if="pending === 'password'" class="win-spin" />
           <span v-else>{{ t('signIn') }}</span>
         </button>
 
@@ -219,10 +282,12 @@ async function loginWithPassword() {
                 :key="provider"
                 type="button"
                 class="win-soft-btn win-login-oauth-mini"
-                :disabled="pending"
+                :class="{ 'is-pending': pending === provider }"
+                :disabled="pending !== null"
                 @click="loginWithProvider(provider)"
               >
-                <ProviderIcon :provider="provider" :size="16" />
+                <Loader2 v-if="pending === provider" :size="16" class="win-spin" aria-hidden="true" />
+                <ProviderIcon v-else :provider="provider" :size="16" />
                 <span>{{ t(`auth.${provider}`) }}</span>
               </button>
             </div>
@@ -231,6 +296,9 @@ async function loginWithPassword() {
       </form>
 
       <p v-if="problem" class="win-login-err" role="alert">{{ problem }}</p>
+      <button v-if="retryGrant" class="win-soft-btn win-login-retry" type="button" @click="retryRegistration">
+        {{ t('auth.retryRegistration') }}
+      </button>
     </div>
   </section>
 </template>
@@ -250,6 +318,10 @@ async function loginWithPassword() {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.win-soft-btn.is-pending:disabled {
+  opacity: 1;
 }
 
 .win-login-wait {
@@ -297,6 +369,10 @@ async function loginWithPassword() {
 .win-login-oauth-mini {
   height: 40px;
   font-size: 12.5px;
+}
+
+.win-login-retry {
+  margin-top: 12px;
 }
 
 .win-login-err {

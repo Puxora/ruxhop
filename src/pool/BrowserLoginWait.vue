@@ -12,7 +12,8 @@ const message = computed(() => {
   if (state.value.copy === 'failed') return 'auth.copyFailed'
   if (state.value.copy === 'copied') return 'auth.pasteHere'
   if (state.value.failed) return 'auth.openFailed'
-  return state.value.ready ? 'auth.waiting' : 'connecting'
+  if (state.value.opening) return 'auth.opening'
+  return state.value.ready ? 'auth.waiting' : 'auth.preparing'
 })
 </script>
 
@@ -41,7 +42,7 @@ const message = computed(() => {
       :disabled="!state.ready || state.opening"
       @click="login.open"
     >
-      <ArrowUpRight />{{ t(state.opening ? 'auth.opening' : 'auth.reopen') }}
+      <ArrowUpRight />{{ t('auth.reopen') }}
     </button>
 
     <div class="btn-row">

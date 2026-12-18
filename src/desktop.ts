@@ -12,6 +12,8 @@ export interface Device {
   auto: boolean
   route: string | null
   online: boolean
+  centerOnline?: boolean
+  probing?: boolean
   link?: import('./utils/links').LinkInfo | null
   last?: number
 }

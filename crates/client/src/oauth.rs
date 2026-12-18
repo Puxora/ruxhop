@@ -27,27 +27,39 @@ fn origin(raw: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
+const CENTER_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
 fn http() -> Result<Client> {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     Ok(Client::builder()
-        .timeout(Duration::from_secs(10))
+        .timeout(CENTER_REQUEST_TIMEOUT)
         .redirect(Policy::none())
         .build()?)
 }
 
+fn center_request_error(error: reqwest::Error) -> anyhow::Error {
+    let code = if error.is_timeout() {
+        "centerTimeout"
+    } else {
+        "centerOffline"
+    };
+    anyhow::Error::new(error).context(code)
+}
+
 async fn request(req: RequestBuilder, discovery: bool) -> Result<Value> {
-    let mut response = req.send().await.context("centerOffline")?;
+    let mut response = req.send().await.map_err(center_request_error)?;
     match response.status().as_u16() {
         // Early centers enforce a request body even on GET, returning 413.
         404 | 413 if discovery => return Ok(Value::Null),
+        408 | 504 => bail!("centerTimeout"),
         429 => bail!("rate"),
         401 if !discovery => bail!("expired"),
         200 => (),
         _ => bail!("centerOffline"),
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
+    while let Some(chunk) = response.chunk().await.map_err(center_request_error)? {
         ensure!(body.len() + chunk.len() <= 8192, "invalid");
         body.extend_from_slice(&chunk);
     }
@@ -58,7 +70,23 @@ async fn request(req: RequestBuilder, discovery: bool) -> Result<Value> {
 
 pub async fn options(raw: &str) -> Result<Value> {
     let url = format!("{}/v1/oauth/options", origin(raw)?);
-    let data = request(http()?.get(url), true).await?;
+    let client = http()?;
+    let data = timeout(CENTER_REQUEST_TIMEOUT, async {
+        let result = request(client.get(&url), true).await;
+        // Discovery is read-only. Retry an interrupted request within the original deadline.
+        match result {
+            Err(error)
+                if error
+                    .downcast_ref::<reqwest::Error>()
+                    .is_some_and(|cause| !cause.is_timeout()) =>
+            {
+                request(client.get(&url), true).await
+            }
+            result => result,
+        }
+    })
+    .await
+    .context("centerTimeout")??;
     Ok(json!({"linuxdo":data["linuxdo"] == true, "github":data["github"] == true}))
 }
 
@@ -148,7 +176,7 @@ impl BrowserFlow {
             };
             let outcome = match ticket.as_str() {
                 "cancelled" => Err(anyhow::anyhow!("cancelled")),
-                "failed" => Err(anyhow::anyhow!("credentials")),
+                "failed" => Err(anyhow::anyhow!("oauthFailed")),
                 _ => {
                     let body = json!({"ticket":ticket,"verifier":self.verifier});
                     request(
@@ -325,11 +353,12 @@ mod tests {
 
     #[tokio::test]
     async fn old_centers_rejecting_discovery_do_not_block_password_login() {
-        for (status, discovery, fallback) in [
-            (404, true, true),
-            (413, true, true),
-            (413, false, false),
-            (500, true, false),
+        for (status, discovery, expected_error) in [
+            (404, true, None),
+            (413, true, None),
+            (413, false, Some("centerOffline")),
+            (500, true, Some("centerOffline")),
+            (504, true, Some("centerTimeout")),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
@@ -348,9 +377,35 @@ mod tests {
                 discovery,
             )
             .await;
-            assert_eq!(matches!(result, Ok(Value::Null)), fallback);
+            match expected_error {
+                Some(code) => assert_eq!(result.unwrap_err().to_string(), code),
+                None => assert_eq!(result.unwrap(), Value::Null),
+            }
             server.await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn discovery_retries_an_incomplete_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = r#"{"code":0,"data":{"linuxdo":true,"github":true}}"#;
+        let server = tokio::spawn(async move {
+            for content in [&body[..1], body] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0; 4096];
+                assert!(socket.read(&mut request).await.unwrap() > 0);
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+                socket.shutdown().await.unwrap();
+            }
+        });
+        let result = options(&format!("http://{addr}")).await.unwrap();
+        assert_eq!(result, json!({"linuxdo": true, "github": true}));
+        server.await.unwrap();
     }
 
     // Manual integration check. Only navigates to a disposable localhost page.
@@ -458,6 +513,30 @@ mod tests {
             sender.write_all(msg.as_bytes()).await.unwrap();
             assert_eq!(flow.receive(&mut socket).await.is_ok(), valid);
         }
+    }
+
+    #[tokio::test]
+    async fn failed_browser_authorization_is_reported_to_the_client() {
+        let flow = BrowserFlow::new("https://center.example").await.unwrap();
+        let address = flow.listener.local_addr().unwrap();
+        let request = format!(
+            "GET /return/{}/failed HTTP/1.1\r\nHost: {address}\r\n\r\n",
+            flow.challenge
+        );
+        let (result, response) = timeout(Duration::from_secs(2), async {
+            tokio::join!(flow.wait(), async {
+                let mut browser = TcpStream::connect(address).await.unwrap();
+                browser.write_all(request.as_bytes()).await.unwrap();
+                let mut response = String::new();
+                browser.read_to_string(&mut response).await.unwrap();
+                response
+            })
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(result.unwrap_err().to_string(), "oauthFailed");
+        assert!(response.contains("Location: https://center.example/?login=stopped\r\n"));
     }
 
     #[tokio::test]

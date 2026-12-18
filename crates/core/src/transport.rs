@@ -79,7 +79,11 @@ impl Engine {
         for conn in stale {
             conn.close(0u32.into(), b"transport");
         }
-        self.lock().active.clear();
+        {
+            let mut s = self.lock();
+            s.active.clear();
+            s.probing.clear();
+        }
         self.wake.notify_one();
         tokio::spawn(async move {
             old.ep.close().await;

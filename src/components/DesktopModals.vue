@@ -22,6 +22,7 @@ const props = defineProps<{
   host: boolean
   sending: boolean
   loggingOut?: boolean
+  logoutError?: string
   qr: string
   clock: number
   updateInfo?: UpdateInfo
@@ -156,6 +157,9 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
                 ? t('sureClear')
                 : t('sure', { name: selected?.name })
         }}
+      </p>
+      <p v-if="panel === 'logout' && logoutError" class="banner is-danger" role="alert">
+        {{ logoutError }}
       </p>
     </template>
 

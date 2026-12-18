@@ -6,6 +6,7 @@ import type { StageMode } from './components/TransferStage.vue'
 import type { WinNavKey } from './components/win/WinShell.vue'
 import WebWorkspace from './components/web/WebWorkspace.vue'
 import { useAutoRefresh } from './composables/useAutoRefresh'
+import { useDeviceOrder } from './composables/useDeviceOrder'
 import { sendOutcome } from './utils/sendOutcome'
 import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDirectory, type Member } from './web/directory'
@@ -206,10 +207,13 @@ const localDevice = computed(() =>
 )
 const connected = computed(() => Boolean(localDevice.value))
 
-const sortedPeers = computed(() => {
-  const list = [...peers.value]
-  return list.sort((a, b) => Number(b.online) - Number(a.online))
-})
+const orderedPeers = useDeviceOrder(
+  () => peers.value,
+  () => {
+    const center = directory.value
+    if (center && !center.temporary) return ['center', center.url, center.account]
+  },
+)
 
 const links = useWebLinks(() => guest.value || endpoint.value,
   () => guest.value ? [ownerPeerId.value] : peers.value.map(p => p.id))
@@ -830,7 +834,7 @@ onUnmounted(() => {
     :expired="expired"
     :local-device="localDevice"
     :device-name="name"
-    :peers="sortedPeers"
+    :peers="orderedPeers"
     :links="links"
     :guest-owner="guest ? owner : undefined"
     :guest-remaining="remaining"

@@ -405,6 +405,7 @@ async function handleBlockedLogout() {
       v-else-if="activeNav === 'home'"
       :center="view.center"
       :invite="view.invite"
+      :clock="clock"
       :busy="connecting"
       :ensure-lan-code="ensureLanCode"
       :issue-grant="issueGrant"

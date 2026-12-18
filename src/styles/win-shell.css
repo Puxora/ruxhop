@@ -792,6 +792,10 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   background: var(--win-online);
 }
 
+.win-status-dot.is-checking {
+  background: var(--win-accent);
+}
+
 /* Segmented Spring Switch */
 .win-seg {
   position: relative;
