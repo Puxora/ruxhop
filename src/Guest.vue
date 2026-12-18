@@ -769,6 +769,10 @@ async function retry(peer = stagePeerId.value) {
   if (ep) await runSend(ep, peer)
 }
 
+function reorderPeers(fromId: string, toId: string) {
+  orderedPeers.move(fromId, toId)
+}
+
 async function copyRecordImage(id: string) {
   const rec = records.value.find((item) => item.id === id)
   if (!rec?.blob) {
@@ -887,6 +891,7 @@ onUnmounted(() => {
     @cancel-join="reload"
     @sync="sync"
     @open-peer="openStageForPeer"
+    @reorder-peer="reorderPeers"
     @leave-stage="leaveStage"
     @pick-files="triggerFilePick"
     :batches="batches"

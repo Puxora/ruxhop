@@ -115,7 +115,12 @@
   }
 
   .web-app-shell .win-toast {
-    bottom: 16px;
+    position: fixed;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: 50%;
+    max-width: min(340px, calc(100vw - 32px));
+    z-index: 2600;
   }
 
   .web-mobile-signin-card {

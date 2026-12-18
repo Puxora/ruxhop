@@ -19,7 +19,14 @@ final class DeviceModel: ObservableObject {
     let client = DeviceClient()
     @Published var state: DeviceState?
     @Published private(set) var startupError: String?
-    @Published var message: String?
+    @Published var message: String? {
+        didSet {
+            if message != nil {
+                toastSeq += 1
+            }
+        }
+    }
+    @Published private(set) var toastSeq: Int = 0
     @Published private(set) var sendingPeers: [String: (saved: Int, count: Int)] = [:]
     var sending: Bool { !sendingPeers.isEmpty }
     @Published var reconnecting = false
@@ -361,13 +368,26 @@ struct DeviceHome: View {
                 r.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
             ].compactMap { $0 }.joined(separator: "\n"))
         }
-        .alert(
-            t("alert"),
-            isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })
-        ) {
-            Button(t("close"), role: .cancel) { model.message = nil }
-        } message: {
-            Text(model.message ?? "")
+        .overlay(alignment: .top) {
+            if let text = model.message, !text.isEmpty {
+                TopToastBanner(text: text) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        model.message = nil
+                    }
+                }
+                .padding(.top, 8)
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: model.message)
+        .task(id: model.toastSeq) {
+            guard model.message != nil else { return }
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                model.message = nil
+            }
         }
     }
 
@@ -405,5 +425,35 @@ struct DeviceHome: View {
                 }
                 .tag(MainTab.settings)
         }
+    }
+}
+
+private struct TopToastBanner: View {
+    let text: String
+    let dismiss: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+            .multilineTextAlignment(.center)
+            .lineLimit(3)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(
+                (colorScheme == .dark ? Color(white: 0.95) : Color(white: 0.11)),
+                in: Capsule()
+            )
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.18), radius: 14, y: 6)
+            .contentShape(Capsule())
+            .onTapGesture(perform: dismiss)
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onEnded { value in
+                        if value.translation.height < -10 { dismiss() }
+                    }
+            )
+            .accessibilityAddTraits(.isStaticText)
     }
 }

@@ -759,6 +759,17 @@ internal class DeviceController(private val context: Context) {
         else repository.action("revoke") { put("id", id) }
     }
 
+    fun reorderDevice(fromIndex: Int, toIndex: Int) {
+        val current = snapshot.value ?: return
+        val next = deviceOrder.move(
+            fromIndex = fromIndex,
+            toIndex = toIndex,
+            devices = current.devices,
+            scopeKey = deviceOrderScope(current.center, current.owner),
+        )
+        snapshot.value = current.copy(devices = next)
+    }
+
     fun signOut() = exclusive {
         val state = snapshot.value ?: throw RuxHopFailure("invalid")
         if (isTransferring()) throw RuxHopFailure("busy")

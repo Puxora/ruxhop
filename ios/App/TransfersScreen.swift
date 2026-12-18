@@ -151,7 +151,7 @@ struct TransfersScreen: View {
                 if !unmatchedInboxFiles.isEmpty {
                     Section(t("otherInboxFiles")) {
                         ForEach(unmatchedInboxFiles, id: \.self) { url in
-                            ReceivedFile(url: url)
+                            ReceivedFile(url: url, onNotify: { model.message = $0 })
                         }
                     }
                 }

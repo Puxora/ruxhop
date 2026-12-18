@@ -62,4 +62,27 @@ class DeviceOrderTest {
         assertEquals(listOf("a", "b"), reloaded.apply(listOf(device("b"), device("a")), scopeA).map { it.id })
         assertEquals(listOf("b", "a"), reloaded.apply(listOf(device("a"), device("b")), scopeB).map { it.id })
     }
+
+    @Test
+    fun manualMovePersistsAcrossUpdatesAndReloads() {
+        val store = mutableMapOf<String, List<String>>()
+        val tracker = DeviceOrderTracker(
+            read = { store[it].orEmpty() },
+            write = { k, v -> store[k] = v },
+        )
+        val scope = deviceOrderScope(Center(url = "https://app.example", account = "a"), null)
+        val initial = listOf(device("a"), device("b"), device("c"))
+
+        val moved = tracker.move(2, 0, initial, scope)
+        assertEquals(listOf("c", "a", "b"), moved.map { it.id })
+
+        val updated = tracker.apply(listOf(device("b", online = true), device("a"), device("c")), scope)
+        assertEquals(listOf("c", "a", "b"), updated.map { it.id })
+
+        val reloaded = DeviceOrderTracker(
+            read = { store[it].orEmpty() },
+            write = { k, v -> store[k] = v },
+        )
+        assertEquals(listOf("c", "a", "b"), reloaded.apply(initial, scope).map { it.id })
+    }
 }

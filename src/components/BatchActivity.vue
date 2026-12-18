@@ -25,7 +25,7 @@ defineEmits<{
 
 const { t } = useI18n()
 const expanded = ref(false)
-const collapsed = computed(() => props.collapsible && !expanded.value)
+const collapsed = computed(() => Boolean(props.collapsible) && !expanded.value)
 const summary = computed(() => summarizeBatch(props.batch, props.jobs ?? []))
 const tracker = createSpeedTracker()
 const telemetry = ref('')
@@ -44,6 +44,19 @@ watch(
   },
   { immediate: true },
 )
+
+const statusLine = computed(() => {
+  if (!props.batch.running) {
+    return t('batchFailed', { n: summary.value.count - summary.value.saved })
+  }
+  const countPart = t('batchResult', { ok: summary.value.saved, n: summary.value.count })
+  const progressPart =
+    telemetry.value
+    || (summary.value.totalBytes > 0
+      ? `${size(summary.value.doneBytes)} / ${size(summary.value.totalBytes)}`
+      : '')
+  return [countPart, progressPart].filter(Boolean).join(' · ')
+})
 
 function rowPriority(status: string, running: boolean): number {
   if (running && status !== 'queued') return 0
@@ -79,70 +92,87 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <section class="batch" :class="{ compact, 'is-failed': !batch.running }">
-    <div class="batch-summary-card">
-      <div class="batch-heading">
+  <section class="batch" :class="{ compact, 'is-collapsed': collapsed, 'is-failed': !batch.running }">
+    <!-- Failed batch summary card (compact single row with retry action) -->
+    <div v-if="!batch.running" class="batch-notice-card">
+      <div class="batch-title-group">
+        <strong v-if="peerName" class="batch-peer">{{ peerName }}</strong>
+        <span class="batch-sub">{{ statusLine }}</span>
+      </div>
+      <button type="button" class="batch-retry-btn" @click="$emit('retry', batch.peer)">
+        {{ t('retryFailed') }}
+      </button>
+    </div>
+
+    <!-- Collapsed multi-peer summary card (only in History when multiple peers are active) -->
+    <div v-else-if="collapsed" class="batch-collapsed-card">
+      <div class="batch-toolbar-row">
+        <button
+          type="button"
+          class="batch-expand"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          <ChevronRight :size="15" />
+          <strong v-if="peerName">{{ peerName }}</strong>
+          <span class="batch-pct">{{ summary.percent }}%</span>
+          <span class="batch-sub">{{ statusLine }}</span>
+        </button>
+
+        <button type="button" class="batch-cancel-link" @click="$emit('stop', batch.id!)">
+          {{ t('stopAll') }}
+        </button>
+      </div>
+      <div class="batch-collapsed-meter">
+        <div class="batch-collapsed-fill" :style="{ width: summary.percent + '%' }" />
+      </div>
+    </div>
+
+    <!-- Expanded active view: quiet borderless header strip + single primary file list card -->
+    <template v-else>
+      <div class="batch-header-strip">
         <div class="batch-title-group">
           <button
-            v-if="collapsible && batch.running"
+            v-if="collapsible"
             type="button"
             class="batch-expand"
             :aria-expanded="expanded"
             @click="expanded = !expanded"
           >
-            <component :is="expanded ? ChevronDown : ChevronRight" :size="16" />
-            <strong>{{ peerName }}</strong>
+            <ChevronDown :size="15" />
+            <strong v-if="peerName">{{ peerName }}</strong>
           </button>
           <strong v-else-if="peerName" class="batch-peer">{{ peerName }}</strong>
-
-          <span v-if="batch.running" class="batch-percent">{{ summary.percent }}%</span>
-          <span class="batch-sub">
-            {{
-              batch.running
-                ? t('batchActivity', { active: summary.active, saved: summary.saved, count: summary.count })
-                : t('batchFailed', { n: summary.count - summary.saved })
-            }}
-          </span>
+          <span class="batch-sub">{{ statusLine }}</span>
         </div>
 
         <button
-          v-if="!batch.running || collapsed || summary.count > 1"
+          v-if="summary.count > 1"
           type="button"
-          class="batch-action-btn"
-          :class="{ 'is-primary': !batch.running }"
-          @click="batch.running ? $emit('stop', batch.id!) : $emit('retry', batch.peer)"
+          class="batch-cancel-link"
+          @click="$emit('stop', batch.id!)"
         >
-          {{ t(batch.running ? 'stopAll' : 'retryFailed') }}
+          {{ t('stopAll') }}
         </button>
       </div>
 
-      <template v-if="batch.running">
-        <div class="batch-meter">
-          <div class="batch-meter-fill" :style="{ width: summary.percent + '%' }" />
+      <div v-if="rows.length" class="batch-queue-card">
+        <div class="batch-items">
+          <TransferCard
+            v-for="row in rows"
+            :key="row.index"
+            :name="row.name"
+            :bytes="row.bytes"
+            :status="row.status"
+            :incoming="false"
+            :active="row.running"
+            :done-bytes="row.done"
+            batch-item
+            @cancel="$emit('cancelItem', batch.id!, row.index)"
+          />
         </div>
-        <div class="batch-stats">
-          <span class="batch-bytes">{{ size(summary.doneBytes) }} / {{ size(summary.totalBytes) }}</span>
-          <span v-if="telemetry" class="batch-telemetry">{{ telemetry }}</span>
-        </div>
-      </template>
-    </div>
-
-    <div v-if="batch.running && !collapsed && rows.length" class="batch-queue-card">
-      <div class="batch-items">
-        <TransferCard
-          v-for="row in rows"
-          :key="row.index"
-          :name="row.name"
-          :bytes="row.bytes"
-          :status="row.status"
-          :incoming="false"
-          :active="row.running"
-          :done-bytes="row.done"
-          batch-item
-          @cancel="$emit('cancelItem', batch.id!, row.index)"
-        />
       </div>
-    </div>
+    </template>
   </section>
 </template>
 
@@ -152,28 +182,43 @@ const rows = computed(() => {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 12px 0 0;
-  gap: 12px;
+  padding: 10px 0 0;
+  gap: 8px;
 }
 
 .batch.compact {
   flex: none;
   margin-bottom: 18px;
   padding: 0;
-  gap: 10px;
 }
 
-.batch-summary-card {
+.batch-header-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+  min-height: 26px;
+}
+
+.batch-notice-card,
+.batch-collapsed-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 15px 16px;
+  padding: 13px 15px;
   border-radius: 16px;
   background: var(--win-card, var(--surface-subtle));
   border: 1px solid var(--win-line, var(--line));
 }
 
-.batch-heading {
+.batch-notice-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.batch-toolbar-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -183,24 +228,22 @@ const rows = computed(() => {
 
 .batch-title-group {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
-  flex-wrap: wrap;
 }
 
 .batch-expand {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 0;
   color: var(--win-ink, var(--ink));
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 13px;
   background: none;
   border: 0;
   cursor: pointer;
-  max-width: 180px;
+  min-width: 0;
 }
 
 .batch-expand svg {
@@ -208,92 +251,84 @@ const rows = computed(() => {
   color: var(--win-ink-2, var(--ink-secondary));
 }
 
-.batch-peer {
-  font-size: 13.5px;
+.batch-peer,
+.batch-expand strong {
+  font-size: 13px;
   font-weight: 600;
   color: var(--win-ink, var(--ink));
-  max-width: 180px;
-}
-
-.batch-expand strong,
-.batch-peer {
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.batch-percent {
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+.batch-pct {
+  font-size: 13px;
+  font-weight: 640;
   color: var(--win-ink, var(--ink));
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .batch-sub {
   font-size: 12.5px;
   color: var(--win-ink-2, var(--ink-secondary));
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.batch-action-btn {
+.batch-cancel-link {
   flex-shrink: 0;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--win-line-strong, var(--line));
-  background: var(--win-canvas-bg, var(--surface-elevated));
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
   color: var(--win-ink-2, var(--ink-secondary));
-  font-size: 12px;
-  font-weight: 560;
+  font-size: 12.5px;
+  font-weight: 540;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background 140ms ease, color 140ms ease;
 }
 
-.batch-action-btn:hover {
-  background: var(--win-card-hover, var(--surface-hover));
-  color: var(--win-ink, var(--ink));
+.batch-cancel-link:hover {
+  background: var(--win-danger-soft, var(--danger-soft));
+  color: var(--win-danger, var(--danger));
 }
 
-.batch-action-btn.is-primary {
+.batch-retry-btn {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 0;
   background: var(--win-accent, var(--brand));
-  border-color: transparent;
   color: var(--win-on-accent, var(--on-brand));
+  font-size: 12px;
+  font-weight: 580;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 140ms ease;
 }
 
-.batch-action-btn.is-primary:hover {
+.batch-retry-btn:hover {
   opacity: 0.92;
 }
 
-.batch-meter {
-  height: 5px;
+.batch-collapsed-meter {
+  height: 4px;
   border-radius: 999px;
   background: var(--win-line-strong, var(--line));
   overflow: hidden;
-  flex-shrink: 0;
 }
 
-.batch-meter-fill {
+.batch-collapsed-fill {
   height: 100%;
   border-radius: 999px;
   background: var(--win-accent, var(--brand));
   transition: width 160ms ease;
-}
-
-.batch-stats {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--win-ink-2, var(--ink-secondary));
-  font-variant-numeric: tabular-nums;
-}
-
-.batch-telemetry {
-  color: var(--win-ink-3, var(--muted));
-  white-space: nowrap;
 }
 
 .batch-queue-card {

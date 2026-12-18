@@ -510,6 +510,10 @@ function canRevealJob(job: Job) {
   return Boolean(job.path) || (job.incoming && job.status === 'done')
 }
 
+function reorderDevices(fromId: string, toId: string) {
+  devices.move(fromId, toId)
+}
+
 async function copyJobImage(id: string) {
   if (await act('historyCopyImage', { id })) {
     notify(t('imageCopied'))
@@ -862,6 +866,7 @@ watch(
     @refresh="refresh"
     @clear-clipboard-unread="clipboardUnread = 0"
     @open-device="openStage"
+    @reorder-device="reorderDevices"
     @leave-stage="leaveStage"
     @pick-files="stagePick('pick')"
     @pick-folder="stagePick('folder')"

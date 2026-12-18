@@ -15,6 +15,7 @@ import {
 } from 'lucide-vue-next'
 import type { Device, Job } from '../../desktop'
 import type { Batch } from '../../account'
+import { useCardReorder } from '../../composables/useCardReorder'
 import TransferBadge from '../TransferBadge.vue'
 import BatchActivity from '../BatchActivity.vue'
 import TransferStage, { type StageMode } from '../TransferStage.vue'
@@ -59,6 +60,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   openCode: []
   openDevice: [device: Device]
+  reorderDevice: [fromId: string, toId: string]
   back: []
   pickFiles: []
   pickFolder: []
@@ -79,6 +81,15 @@ const menuOpen = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
 
 const hasPeers = computed(() => props.devices.length > 0)
+const cardReorder = useCardReorder({
+  enabled: () => props.devices.length > 1,
+  onMove: (fromId, toId) => emit('reorderDevice', fromId, toId),
+})
+
+function onTileClick(device: Device) {
+  if (cardReorder.shouldIgnoreClick()) return
+  emit('openDevice', device)
+}
 
 function hardwareIcon(kind?: string) {
   if (kind === 'phone') return Smartphone
@@ -251,9 +262,15 @@ function triggerRemove(device: Device) {
       </button>
     </div>
 
-    <div v-if="hasPeers" class="win-device-grid win-stagger-2">
-      <!-- Local Device Tile -->
-      <div class="win-tile">
+    <TransitionGroup
+      v-if="hasPeers"
+      tag="div"
+      name="win-card-move"
+      class="win-device-grid win-stagger-2"
+      :class="{ 'is-reordering': Boolean(cardReorder.draggingId.value) }"
+    >
+      <!-- Local Device Tile (fixed slot 0) -->
+      <div key="__local__" class="win-tile">
         <div class="win-tile-top">
           <div class="win-tile-icon is-self">
             <Monitor />
@@ -269,14 +286,19 @@ function triggerRemove(device: Device) {
         </div>
       </div>
 
-      <!-- Peer Device Tiles -->
+      <!-- Peer Device Tiles (draggable to reorder) -->
       <button
         v-for="device in devices"
         :key="device.id"
+        :data-reorder-id="device.id"
         type="button"
         class="win-tile is-interactive"
-        :class="{ 'is-offline': !device.online && !device.centerOnline }"
-        @click="emit('openDevice', device)"
+        :class="{
+          'is-offline': !device.online && !device.centerOnline,
+          'is-dragging': cardReorder.draggingId.value === device.id,
+        }"
+        @pointerdown="cardReorder.onPointerDown($event, device.id)"
+        @click="onTileClick(device)"
       >
         <div class="win-tile-top">
           <div class="win-tile-icon">
@@ -301,7 +323,7 @@ function triggerRemove(device: Device) {
           <ArrowRight class="win-tile-arrow" />
         </div>
       </button>
-    </div>
+    </TransitionGroup>
 
     <!-- Calm Single Empty State -->
     <template v-else>

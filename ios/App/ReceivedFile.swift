@@ -59,6 +59,7 @@ private struct ExportFile: UIViewControllerRepresentable {
 
 struct ReceivedFile: View {
     let url: URL
+    var onNotify: ((String) -> Void)? = nil
     @State private var export = false
     @State private var saving = false
     @State private var copied = false
@@ -118,17 +119,26 @@ struct ReceivedFile: View {
         } message: { Text(feedback ?? "") }
     }
 
+    private func notify(_ text: String) {
+        if let onNotify {
+            onNotify(text)
+        } else {
+            feedback = text
+        }
+    }
+
     private func copyImage() {
         do {
             try ImagePasteboard.copy(url: url)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             copied = true
+            notify(t("imageCopied"))
             Task {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 copied = false
             }
         } catch {
-            feedback = (error as? ClientFailure)?.localizedDescription ?? t("failed")
+            notify((error as? ClientFailure)?.localizedDescription ?? t("failed"))
         }
     }
 
@@ -136,8 +146,8 @@ struct ReceivedFile: View {
         saving = true
         Task {
             defer { saving = false }
-            do { try await PhotoWriter.save(file: url); feedback = t("saved") }
-            catch { feedback = (error as? ClientFailure)?.localizedDescription ?? t("saveError") }
+            do { try await PhotoWriter.save(file: url); notify(t("saved")) }
+            catch { notify((error as? ClientFailure)?.localizedDescription ?? t("saveError")) }
         }
     }
 }

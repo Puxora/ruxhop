@@ -8,9 +8,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -44,13 +52,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,15 +65,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -88,6 +99,7 @@ import app.ruxhop.android.ui.screen.TransfersScreen
 import app.ruxhop.android.ui.theme.RuxHopUi
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -110,7 +122,8 @@ internal fun RuxHopApp(model: DeviceController) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val palette = RuxHopUi.palette
     val scope = rememberCoroutineScope()
-    val snackbars = remember { SnackbarHostState() }
+    var toastSeq by remember { mutableIntStateOf(0) }
+    var toastText by remember { mutableStateOf<String?>(null) }
 
     val state by model.state.collectAsStateWithLifecycle()
     val startupError by model.startupError.collectAsStateWithLifecycle()
@@ -207,8 +220,15 @@ internal fun RuxHopApp(model: DeviceController) {
 
     LaunchedEffect(model) {
         model.messages.collect { resId ->
-            snackbars.showSnackbar(context.getString(resId))
+            toastText = context.getString(resId)
+            toastSeq += 1
         }
+    }
+
+    LaunchedEffect(toastSeq) {
+        if (toastText == null) return@LaunchedEffect
+        delay(2_200L)
+        toastText = null
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -233,166 +253,145 @@ internal fun RuxHopApp(model: DeviceController) {
         }
     }
 
-    val current = state
-    if (current == null) {
-        StartupScreen(
-            errorRes = startupError,
-            onRetry = model::start,
-        )
-        return
-    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        val current = state
+        when {
+            current == null -> {
+                StartupScreen(
+                    errorRes = startupError,
+                    onRetry = model::start,
+                )
+            }
 
-    if (current.center?.blocked == true) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            LoginScreen(
-                serviceMode = serviceMode,
-                activeCenterUrl = model.activeCenterUrl,
-                providers = providers,
-                busy = busy,
-                oauthLoadingProvider = oauthLoadingProvider,
-                errorRes = authError,
-                isRootPage = true,
-                onProbeProviders = model::discoverProviders,
-                onLogin = { url, user, pass -> model.login(url, user, pass) },
-                onOAuth = { url, provider -> model.authorize(url, provider) },
-                onOpenSettings = {},
-                onBack = {},
-            )
-            SnackbarHost(
-                hostState = snackbars,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding(),
-            )
-        }
-        return
-    }
+            current.center?.blocked == true -> {
+                LoginScreen(
+                    serviceMode = serviceMode,
+                    activeCenterUrl = model.activeCenterUrl,
+                    providers = providers,
+                    busy = busy,
+                    oauthLoadingProvider = oauthLoadingProvider,
+                    errorRes = authError,
+                    isRootPage = true,
+                    onProbeProviders = model::discoverProviders,
+                    onLogin = { url, user, pass -> model.login(url, user, pass) },
+                    onOAuth = { url, provider -> model.authorize(url, provider) },
+                    onOpenSettings = {},
+                    onBack = {},
+                )
+            }
 
-    if (current.revoked) {
-        Scaffold(
-            containerColor = palette.groupedBackground,
-            snackbarHost = { SnackbarHost(snackbars) },
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        ) { padding ->
-            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-                InlineTopBar(title = stringResource(R.string.app_name))
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    GroupedCard {
-                        EmptyStateCard(
-                            icon = Icons.Rounded.Shield,
-                            title = stringResource(R.string.revoked),
-                            actionTitle = stringResource(R.string.reset_pairing),
-                            onAction = model::resetRevoked,
-                        )
+            current.revoked -> {
+                Scaffold(
+                    containerColor = palette.groupedBackground,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                ) { padding ->
+                    Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                        InlineTopBar(title = stringResource(R.string.app_name))
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            GroupedCard {
+                                EmptyStateCard(
+                                    icon = Icons.Rounded.Shield,
+                                    title = stringResource(R.string.revoked),
+                                    actionTitle = stringResource(R.string.reset_pairing),
+                                    onAction = model::resetRevoked,
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
-        return
-    }
 
-    val joiningCode = current.joining
-    if (joiningCode != null) {
-        Scaffold(
-            containerColor = palette.groupedBackground,
-            snackbarHost = { SnackbarHost(snackbars) },
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        ) { padding ->
-            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-                InlineTopBar(title = stringResource(R.string.app_name))
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
-                ) {
-                    CircularProgressIndicator(strokeWidth = 3.dp)
-                    Text(
-                        text = stringResource(
-                            if (joiningCode.isEmpty()) R.string.connecting else R.string.pairing_waiting,
-                        ),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (joiningCode.isNotEmpty()) {
-                        Text(
-                            text = joiningCode,
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 4.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+            current.joining != null -> {
+                val joiningCode = current.joining
+                Scaffold(
+                    containerColor = palette.groupedBackground,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                ) { padding ->
+                    Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                        InlineTopBar(title = stringResource(R.string.app_name))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+                        ) {
+                            CircularProgressIndicator(strokeWidth = 3.dp)
+                            Text(
+                                text = stringResource(
+                                    if (joiningCode.isEmpty()) R.string.connecting else R.string.pairing_waiting,
+                                ),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (joiningCode.isNotEmpty()) {
+                                Text(
+                                    text = joiningCode,
+                                    style = MaterialTheme.typography.displaySmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        letterSpacing = 4.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
-        return
-    }
 
-    if (loginOpen) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            LoginScreen(
-                serviceMode = serviceMode,
-                activeCenterUrl = model.activeCenterUrl,
-                providers = providers,
-                busy = busy,
-                oauthLoadingProvider = oauthLoadingProvider,
-                errorRes = authError,
-                isRootPage = false,
-                onProbeProviders = model::discoverProviders,
-                onLogin = { url, user, pass ->
-                    model.login(url, user, pass) { loginOpen = false }
-                },
-                onOAuth = { url, provider ->
-                    model.authorize(url, provider) { loginOpen = false }
-                },
-                onOpenSettings = {
-                    model.cancelAuthorization()
-                    model.clearAuthError()
-                    loginOpen = false
-                    model.selectTab(MainTab.Settings)
-                },
-                onBack = {
-                    model.cancelAuthorization()
-                    model.clearAuthError()
-                    loginOpen = false
-                },
-            )
-            SnackbarHost(
-                hostState = snackbars,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding(),
-            )
-        }
-        return
-    }
+            loginOpen -> {
+                LoginScreen(
+                    serviceMode = serviceMode,
+                    activeCenterUrl = model.activeCenterUrl,
+                    providers = providers,
+                    busy = busy,
+                    oauthLoadingProvider = oauthLoadingProvider,
+                    errorRes = authError,
+                    isRootPage = false,
+                    onProbeProviders = model::discoverProviders,
+                    onLogin = { url, user, pass ->
+                        model.login(url, user, pass) { loginOpen = false }
+                    },
+                    onOAuth = { url, provider ->
+                        model.authorize(url, provider) { loginOpen = false }
+                    },
+                    onOpenSettings = {
+                        model.cancelAuthorization()
+                        model.clearAuthError()
+                        loginOpen = false
+                        model.selectTab(MainTab.Settings)
+                    },
+                    onBack = {
+                        model.cancelAuthorization()
+                        model.clearAuthError()
+                        loginOpen = false
+                    },
+                )
+            }
 
-    Scaffold(
-        containerColor = palette.groupedBackground,
-        snackbarHost = { SnackbarHost(snackbars) },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            IosBottomTabBar(
-                activeTab = activeTab,
-                clipboardUnread = clipboardUnread,
-                activeJobCount = current.jobs.size,
-                onSelect = model::selectTab,
-            )
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            when (activeTab) {
+            else -> {
+                Scaffold(
+                    containerColor = palette.groupedBackground,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = {
+                        IosBottomTabBar(
+                            activeTab = activeTab,
+                            clipboardUnread = clipboardUnread,
+                            activeJobCount = current.jobs.size,
+                            onSelect = model::selectTab,
+                        )
+                    },
+                ) { padding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding),
+                    ) {
+                        when (activeTab) {
                 MainTab.Home -> ConnectScreen(
                     state = current,
                     grantInvite = grantInvite,
@@ -433,6 +432,7 @@ internal fun RuxHopApp(model: DeviceController) {
                     onOpenDetails = { device ->
                         editingDeviceId = device.id
                     },
+                    onReorderDevice = model::reorderDevice,
                 )
 
                 MainTab.Clipboard -> ClipboardScreen(
@@ -555,12 +555,66 @@ internal fun RuxHopApp(model: DeviceController) {
         )
     }
 
-    current.requests.firstOrNull()?.let { request ->
-        RequestDialog(request = request) { allowed ->
-            if (allowed && (request.type == "offer" || request.file != null)) {
-                notifyForTransfer()
+                    current.requests.firstOrNull()?.let { request ->
+                        RequestDialog(request = request) { allowed ->
+                            if (allowed && (request.type == "offer" || request.file != null)) {
+                                notifyForTransfer()
+                            }
+                            model.answer(request.id, allowed)
+                        }
+                    }
             }
-            model.answer(request.id, allowed)
+        }
+
+        // Unified Top-Center Floating Capsule Toast across all app states
+        TopToastOverlay(
+            text = toastText,
+            onDismiss = { toastText = null },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+                .zIndex(50f),
+        )
+    }
+}
+
+@Composable
+private fun TopToastOverlay(
+    text: String?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val darkTheme = isSystemInDarkTheme()
+    AnimatedVisibility(
+        visible = !text.isNullOrEmpty(),
+        enter = fadeIn() + slideInVertically { -it },
+        exit = fadeOut() + slideOutVertically { -it },
+        modifier = modifier,
+    ) {
+        val bg = if (darkTheme) Color(0xFFF3F4F6) else Color(0xFF14161B)
+        val fg = if (darkTheme) Color(0xFF111318) else Color(0xFFFFFFFF)
+        Box(
+            modifier = Modifier
+                .widthIn(max = 340.dp)
+                .shadow(elevation = 10.dp, shape = CircleShape, ambientColor = Color.Black.copy(alpha = 0.2f))
+                .clip(CircleShape)
+                .background(bg)
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text.orEmpty(),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = fg,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -112,6 +112,7 @@ const emit = defineEmits<{
   cancelJoin: []
   sync: []
   openPeer: [id: string, name: string, kind: string]
+  reorderPeer: [fromId: string, toId: string]
   leaveStage: []
   pickFiles: []
   cancelTransfer: []
@@ -386,6 +387,7 @@ async function handleSignIn(data: Credentials) {
       @add-device="selectNav('home')"
       @sync="emit('sync')"
       @open-peer="(id, name, kind) => emit('openPeer', id, name, kind)"
+      @reorder-peer="(fromId, toId) => emit('reorderPeer', fromId, toId)"
       @leave-stage="emit('leaveStage')"
       @pick-files="emit('pickFiles')"
       :batches="batches"

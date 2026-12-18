@@ -21,6 +21,7 @@ import type { Member } from '../../web/directory'
 import type { SessionRecord } from '../../web/records'
 import type { LinkInfo } from '../../utils/links'
 import { centerLinkContext } from '../../composables/useServiceConfig'
+import { useCardReorder } from '../../composables/useCardReorder'
 import { linkLabel } from '../../utils/links'
 import TransferCard from '../TransferCard.vue'
 import type { Batch } from '../../account'
@@ -79,6 +80,7 @@ const emit = defineEmits<{
   addDevice: []
   sync: []
   openPeer: [id: string, name: string, kind: string]
+  reorderPeer: [fromId: string, toId: string]
   leaveStage: []
   pickFiles: []
   cancelTransfer: []
@@ -101,6 +103,15 @@ const menuOpen = ref(false)
 const menuRef = ref<HTMLElement>()
 
 const activePeer = computed(() => props.peers.find((p) => p.id === props.stagePeerId))
+const peerReorder = useCardReorder({
+  enabled: () => Boolean(props.directory) && props.peers.length > 1,
+  onMove: (fromId, toId) => emit('reorderPeer', fromId, toId),
+})
+
+function onPeerCardClick(d: Member) {
+  if (peerReorder.shouldIgnoreClick()) return
+  emit('openPeer', d.id, d.name, d.kind)
+}
 
 function deviceIcon(kind: string) {
   if (kind === 'phone') return Smartphone
@@ -296,10 +307,16 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
       <span class="win-banner-action">{{ t('retry') }}</span>
     </button>
 
-    <div class="win-device-grid web-device-grid win-stagger-1">
+    <TransitionGroup
+      tag="div"
+      name="win-card-move"
+      class="win-device-grid web-device-grid win-stagger-1"
+      :class="{ 'is-reordering': Boolean(peerReorder.draggingId.value) }"
+    >
       <!-- Local Browser Device Card -->
       <div
         v-if="localDevice"
+        key="__local__"
         class="win-device-card is-self"
         role="button"
         tabindex="0"
@@ -321,15 +338,20 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         </div>
       </div>
 
-      <!-- Account Peer Cards -->
+      <!-- Account Peer Cards (draggable to reorder) -->
       <template v-if="directory">
         <button
           v-for="d in peers"
           :key="d.id"
+          :data-reorder-id="d.id"
           type="button"
           class="win-device-card"
-          :class="{ 'is-offline': !isPeerOnline(d) }"
-          @click="emit('openPeer', d.id, d.name, d.kind)"
+          :class="{
+            'is-offline': !isPeerOnline(d),
+            'is-dragging': peerReorder.draggingId.value === d.id,
+          }"
+          @pointerdown="peerReorder.onPointerDown($event, d.id)"
+          @click="onPeerCardClick(d)"
         >
           <div class="win-device-card-top">
             <div class="win-device-icon">
@@ -349,7 +371,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
       </template>
 
       <!-- Active Guest Host Card -->
-      <div v-else-if="guestOwner" class="win-device-card web-guest-card">
+      <div v-else-if="guestOwner" key="__guest__" class="win-device-card web-guest-card">
         <div class="win-device-card-top">
           <button
             type="button"
@@ -385,7 +407,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
           </div>
         </button>
       </div>
-    </div>
+    </TransitionGroup>
 
     <div v-if="!peers.length && !guestOwner" class="win-empty-peers win-stagger-1">
       <span class="win-empty-copy">{{ t('noOtherDevices') }}</span>

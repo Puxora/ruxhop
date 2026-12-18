@@ -1,4 +1,8 @@
-import { shallowRef, watch } from 'vue'
+import { shallowRef, watch, type ShallowRef } from 'vue'
+
+export type DeviceOrderRef<T> = ShallowRef<T[]> & {
+  move: (fromId: string, toId: string) => void
+}
 
 function readOrder(key: string | undefined): string[] {
   if (!key) return []
@@ -13,10 +17,19 @@ function readOrder(key: string | undefined): string[] {
   return []
 }
 
+function writeOrder(key: string | undefined, order: string[]) {
+  if (!key) return
+  try {
+    localStorage.setItem(key, JSON.stringify(order))
+  } catch {
+    // Keep the order in memory when this client cannot save preferences.
+  }
+}
+
 export function useDeviceOrder<T extends { id: string }>(
   devices: () => readonly T[],
   scope: () => readonly string[] | undefined,
-) {
+): DeviceOrderRef<T> {
   const ordered = shallowRef<T[]>([])
   let currentKey: string | undefined
   let order: string[] = []
@@ -45,16 +58,24 @@ export function useDeviceOrder<T extends { id: string }>(
       const next = entries.map((device) => device.id)
       if (next.length === order.length && next.every((id, index) => id === order[index])) return
       order = next
-      if (key) {
-        try {
-          localStorage.setItem(key, JSON.stringify(order))
-        } catch {
-          // Keep the order in memory when this client cannot save preferences.
-        }
-      }
+      writeOrder(key, order)
     },
     { immediate: true },
   )
 
-  return ordered
+  function move(fromId: string, toId: string) {
+    if (!fromId || !toId || fromId === toId) return
+    const list = [...ordered.value]
+    const fromIndex = list.findIndex((item) => item.id === fromId)
+    const toIndex = list.findIndex((item) => item.id === toId)
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return
+    const [moved] = list.splice(fromIndex, 1)
+    if (!moved) return
+    list.splice(toIndex, 0, moved)
+    ordered.value = list
+    order = list.map((item) => item.id)
+    writeOrder(currentKey, order)
+  }
+
+  return Object.assign(ordered, { move })
 }

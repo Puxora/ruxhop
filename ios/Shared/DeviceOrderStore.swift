@@ -1,11 +1,14 @@
 import Foundation
+import SwiftUI
 
 /// Preserves a stable per-account (or per-local-group) display order for devices,
 /// matching `src/composables/useDeviceOrder.ts` so online/offline transitions and
-/// latency fluctuations never reshuffle cards.
+/// latency fluctuations never reshuffle cards, while supporting manual reordering.
 @MainActor
-final class DeviceOrderStore {
+final class DeviceOrderStore: ObservableObject {
     static let shared = DeviceOrderStore()
+
+    @Published private(set) var revision: Int = 0
 
     private let defaults: UserDefaults
     private var currentKey: String?
@@ -59,6 +62,28 @@ final class DeviceOrderStore {
             }
         }
         return sorted
+    }
+
+    @discardableResult
+    func move(
+        fromOffsets source: IndexSet,
+        toOffset destination: Int,
+        in devices: [Device],
+        center: CenterState?,
+        owner: String?
+    ) -> [Device] {
+        let key = Self.scopeKey(center: center, owner: owner)
+        var list = ordered(devices, scopeKey: key)
+        list.move(fromOffsets: source, toOffset: destination)
+        let next = list.map(\.id)
+        if next != order {
+            order = next
+            if let key {
+                defaults.set(next, forKey: key)
+            }
+            revision += 1
+        }
+        return list
     }
 
     private func readOrder(for key: String?) -> [String] {

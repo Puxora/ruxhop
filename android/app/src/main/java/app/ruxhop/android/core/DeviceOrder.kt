@@ -14,8 +14,8 @@ internal fun deviceOrderScope(center: Center?, owner: String?): String? {
 
 /**
  * Preserves first-seen display order per account/local scope so online/offline
- * flips and latency changes never reorder device rows. Mirrors
- * `src/composables/useDeviceOrder.ts`.
+ * flips and latency changes never reorder device rows, and supports manual drag reordering.
+ * Mirrors `src/composables/useDeviceOrder.ts`.
  */
 internal class DeviceOrderTracker(
     private val read: (String) -> List<String>,
@@ -45,5 +45,20 @@ internal class DeviceOrderTracker(
             }
         }
         return sorted
+    }
+
+    fun move(fromIndex: Int, toIndex: Int, devices: List<Device>, scopeKey: String?): List<Device> {
+        val list = apply(devices, scopeKey).toMutableList()
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
+            return list
+        }
+        val moved = list.removeAt(fromIndex)
+        list.add(toIndex, moved)
+        val next = list.map { it.id }
+        order = next
+        if (scopeKey != null) {
+            write(scopeKey, next)
+        }
+        return list
     }
 }

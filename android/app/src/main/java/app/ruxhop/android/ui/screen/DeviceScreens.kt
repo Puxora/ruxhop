@@ -2,6 +2,7 @@ package app.ruxhop.android.ui.screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,14 +41,22 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import app.ruxhop.android.R
 import app.ruxhop.android.core.Center
 import app.ruxhop.android.core.Device
@@ -91,13 +101,19 @@ internal fun DevicesScreen(
     onSendMedia: (Device) -> Unit,
     onSendFiles: (Device) -> Unit,
     onOpenDetails: (Device) -> Unit,
+    onReorderDevice: (fromIndex: Int, toIndex: Int) -> Unit,
 ) {
     val palette = RuxHopUi.palette
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     var sendTarget by remember { mutableStateOf<Device?>(null) }
 
     val orderedDevices = state.devices
+    val currentDevices by rememberUpdatedState(orderedDevices)
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val rowHeights = remember { mutableStateMapOf<String, Int>() }
 
     Column(
         modifier = Modifier
@@ -197,15 +213,72 @@ internal fun DevicesScreen(
                             GroupedCard {
                                 orderedDevices.forEachIndexed { index, device ->
                                     if (index > 0) InsetDivider(66.dp)
-                                    DeviceActionRow(
-                                        device = device,
-                                        center = state.center,
-                                        progress = sendingPeers[device.id],
-                                        onTap = {
-                                            if (device.id in sendingPeers) onGoTransfers() else sendTarget = device
-                                        },
-                                        onInfo = { onOpenDetails(device) },
-                                    )
+                                    val isDragging = draggingId == device.id
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .zIndex(if (isDragging) 2f else 0f)
+                                            .onSizeChanged { rowHeights[device.id] = it.height }
+                                            .graphicsLayer {
+                                                if (isDragging) {
+                                                    translationY = dragOffsetY
+                                                    scaleX = 1.015f
+                                                    scaleY = 1.015f
+                                                    shadowElevation = 10f
+                                                }
+                                            }
+                                            .background(if (isDragging) palette.cardBackground else androidx.compose.ui.graphics.Color.Transparent)
+                                            .pointerInput(device.id) {
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = {
+                                                        if (currentDevices.size > 1) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            draggingId = device.id
+                                                            dragOffsetY = 0f
+                                                        }
+                                                    },
+                                                    onDrag = { change, dragAmount ->
+                                                        if (draggingId != device.id) return@detectDragGesturesAfterLongPress
+                                                        change.consume()
+                                                        dragOffsetY += dragAmount.y
+                                                        val list = currentDevices
+                                                        val cur = list.indexOfFirst { it.id == device.id }
+                                                        if (cur < 0) return@detectDragGesturesAfterLongPress
+                                                        val rowH = (rowHeights[device.id] ?: 160).coerceAtLeast(80)
+                                                        if (dragOffsetY > rowH * 0.55f && cur < list.lastIndex) {
+                                                            val nextH = (rowHeights[list[cur + 1].id] ?: rowH).coerceAtLeast(80)
+                                                            onReorderDevice(cur, cur + 1)
+                                                            dragOffsetY -= nextH
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        } else if (dragOffsetY < -rowH * 0.55f && cur > 0) {
+                                                            val prevH = (rowHeights[list[cur - 1].id] ?: rowH).coerceAtLeast(80)
+                                                            onReorderDevice(cur, cur - 1)
+                                                            dragOffsetY += prevH
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                    },
+                                                    onDragEnd = {
+                                                        draggingId = null
+                                                        dragOffsetY = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        draggingId = null
+                                                        dragOffsetY = 0f
+                                                    },
+                                                )
+                                            },
+                                    ) {
+                                        DeviceActionRow(
+                                            device = device,
+                                            center = state.center,
+                                            progress = sendingPeers[device.id],
+                                            onTap = {
+                                                if (draggingId != null) return@DeviceActionRow
+                                                if (device.id in sendingPeers) onGoTransfers() else sendTarget = device
+                                            },
+                                            onInfo = { onOpenDetails(device) },
+                                        )
+                                    }
                                 }
                             }
                         }

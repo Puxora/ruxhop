@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct DevicesScreen: View {
     @ObservedObject var model: DeviceModel
     let state: DeviceState
+    @ObservedObject private var orderStore = DeviceOrderStore.shared
 
     @State private var destination: Device?
     @State private var sendTarget: Device?
@@ -13,7 +14,8 @@ struct DevicesScreen: View {
     @State private var isRefreshing = false
 
     private var orderedDevices: [Device] {
-        DeviceOrderStore.shared.ordered(state.devices, center: state.center, owner: state.owner)
+        _ = orderStore.revision
+        return orderStore.ordered(state.devices, center: state.center, owner: state.owner)
     }
 
     var body: some View {
@@ -51,6 +53,15 @@ struct DevicesScreen: View {
                     Section {
                         ForEach(orderedDevices) { device in
                             deviceRow(device)
+                        }
+                        .onMove { source, destination in
+                            orderStore.move(
+                                fromOffsets: source,
+                                toOffset: destination,
+                                in: state.devices,
+                                center: state.center,
+                                owner: state.owner
+                            )
                         }
                     } header: {
                         HStack {
@@ -156,25 +167,6 @@ struct DevicesScreen: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(t("deviceInfo"))
-        }
-        .contextMenu {
-            Button {
-                destination = device
-                pickingMedia = true
-            } label: {
-                Label(t("sendPhotos"), systemImage: "photo.on.rectangle")
-            }
-            Button {
-                destination = device
-                pickingFiles = true
-            } label: {
-                Label(t("sendFiles"), systemImage: "doc")
-            }
-            Button {
-                editing = device
-            } label: {
-                Label(t("deviceInfo"), systemImage: "info.circle")
-            }
         }
     }
 

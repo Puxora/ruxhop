@@ -94,6 +94,7 @@ const emit = defineEmits<{
   refresh: []
   clearClipboardUnread: []
   openDevice: [device: Device]
+  reorderDevice: [fromId: string, toId: string]
   leaveStage: []
   pickFiles: []
   pickFolder: []
@@ -444,6 +445,7 @@ async function handleBlockedLogout() {
       :stage-outcome="stageOutcome"
       @open-code="selectNav('home')"
       @open-device="emit('openDevice', $event)"
+      @reorder-device="(fromId, toId) => emit('reorderDevice', fromId, toId)"
       @back="emit('leaveStage')"
       @pick-files="emit('pickFiles')"
       @pick-folder="emit('pickFolder')"
