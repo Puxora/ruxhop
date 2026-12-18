@@ -679,9 +679,9 @@ function handleConfirmStop() {
 }
 
 .stage-root.is-embedded .stage-body {
-  padding: 4px 0 6px;
+  padding: 4px 0 8px;
   justify-content: center;
-  gap: 18px;
+  gap: 22px;
   overflow-y: hidden;
 }
 
@@ -973,7 +973,7 @@ function handleConfirmStop() {
 /* Bottom Area */
 .stage-bottom {
   width: 100%;
-  max-width: 364px;
+  max-width: 540px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -983,15 +983,17 @@ function handleConfirmStop() {
 /* Unified Architectural Drop Zone */
 .drop-zone {
   width: 100%;
-  padding: 16px 14px 13px;
-  border-radius: 16px;
+  min-height: clamp(184px, 32vh, 220px);
+  padding: 28px 28px 26px;
+  border-radius: 20px;
   background: var(--stage-drop-bg);
-  border: 1px dashed var(--stage-drop-border);
+  border: 1.5px dashed var(--stage-drop-border);
   box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 13px;
+  justify-content: center;
+  gap: 20px;
   cursor: pointer;
   transition:
     border-color 0.18s ease,
@@ -1013,27 +1015,32 @@ function handleConfirmStop() {
 
 .drop-zone-lead {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 520;
+  gap: 9px;
+  font-size: 14.5px;
+  font-weight: 540;
+  letter-spacing: -0.01em;
   color: var(--ink-secondary);
 }
 
 .drop-zone-icon {
-  width: 16px;
-  height: 16px;
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.85;
   color: var(--brand-text);
 }
 
 .drop-zone-actions {
   width: 100%;
+  max-width: 400px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 12px;
 }
 
 .drop-zone-actions.is-single {
+  max-width: 224px;
   grid-template-columns: 1fr;
 }
 
@@ -1041,18 +1048,26 @@ function handleConfirmStop() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 10px;
-  font-size: 13px;
+  gap: 7px;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font-size: 13.5px;
   font-weight: 560;
   white-space: nowrap;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease,
+    transform 0.12s ease;
+}
+
+.drop-action-btn:active {
+  transform: scale(0.98);
 }
 
 .drop-action-btn .lucide {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 .drop-action-btn.is-primary {
@@ -1077,6 +1092,7 @@ function handleConfirmStop() {
 /* Active Telemetry Card */
 .stage-telemetry {
   width: 100%;
+  max-width: 440px;
   padding: 12px 13px;
   border-radius: 16px;
   background: var(--stage-strip);
@@ -1204,6 +1220,7 @@ function handleConfirmStop() {
 /* Outcome Summary & Buttons */
 .stage-summary {
   width: 100%;
+  max-width: 440px;
   padding: 11px 15px;
   border-radius: 13px;
   background: var(--stage-strip);
@@ -1229,6 +1246,7 @@ function handleConfirmStop() {
   justify-content: center;
   gap: 8px;
   width: 100%;
+  max-width: 440px;
 }
 
 .stage-outcome-actions > * {
@@ -1345,10 +1363,42 @@ function handleConfirmStop() {
   }
 }
 
+@media (max-width: 480px) {
+  .drop-zone {
+    min-height: 156px;
+    padding: 20px 16px;
+    border-radius: 18px;
+    gap: 16px;
+  }
+  .drop-zone-lead {
+    font-size: 13.5px;
+    gap: 7px;
+  }
+  .drop-zone-icon {
+    width: 22px;
+    height: 22px;
+  }
+  .drop-zone-actions {
+    max-width: 100%;
+    gap: 8px;
+  }
+  .drop-action-btn {
+    height: 40px;
+    padding: 0 12px;
+  }
+}
+
 @media (max-height: 560px) {
   .stage-body {
     padding: 4px var(--pad) 16px;
     gap: 8px;
+  }
+  .stage-root.is-embedded .stage-body {
+    gap: 14px;
+  }
+  .stage-root.is-embedded .halo-arena {
+    width: 148px;
+    height: 148px;
   }
   .stage-visual {
     gap: 8px;
@@ -1371,8 +1421,20 @@ function handleConfirmStop() {
     width: 72px;
   }
   .drop-zone {
-    padding: 12px;
-    gap: 10px;
+    min-height: 152px;
+    padding: 18px 20px;
+    gap: 14px;
+  }
+  .drop-zone-lead {
+    gap: 6px;
+    font-size: 13.5px;
+  }
+  .drop-zone-icon {
+    width: 22px;
+    height: 22px;
+  }
+  .drop-action-btn {
+    height: 38px;
   }
 }
 </style>

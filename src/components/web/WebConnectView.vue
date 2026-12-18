@@ -202,9 +202,7 @@ function onScanned(value: string) {
         <p v-if="isTemporary" class="win-code-note">{{ t('temporaryCodeBlocked') }}</p>
         <p v-else-if="errorText" class="win-code-note is-err">{{ errorText }}</p>
         <div v-else-if="displayCode" class="win-code-value-row web-code-value-row">
-          <button type="button" class="win-code-text" :title="t('clipboardCopy')" @click="handleCopy">
-            {{ displayCode }}
-          </button>
+          <span class="win-code-text">{{ displayCode }}</span>
           <button
             type="button"
             class="win-icon-ghost"
@@ -328,28 +326,21 @@ function onScanned(value: string) {
 .win-code-value-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .win-code-text {
-  padding: 4px 8px;
-  margin-left: -8px;
+  padding: 4px 0;
   border: none;
-  border-radius: 10px;
   background: transparent;
   font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
   font-size: 28px;
   font-weight: 600;
   letter-spacing: 0.08em;
   color: var(--win-ink);
-  cursor: pointer;
   line-height: 1.15;
   text-align: left;
-  transition: background 160ms ease, opacity 140ms ease;
-}
-
-.win-code-text:hover {
-  background: var(--win-soft-hover);
+  user-select: text;
 }
 
 .win-code-loading {
@@ -441,7 +432,6 @@ function onScanned(value: string) {
   }
 
   .win-code-text {
-    margin-left: 0;
     font-size: 24px;
     letter-spacing: 0.08em;
     text-align: center;

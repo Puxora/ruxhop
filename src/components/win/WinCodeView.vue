@@ -258,17 +258,16 @@ function submitPartner() {
       <div class="win-code-left">
         <p v-if="isTemporary" class="win-code-note">{{ t('temporaryCodeBlocked') }}</p>
         <template v-else>
-          <button
-            v-if="displayCode"
-            type="button"
-            class="win-code-value-row"
-            :aria-label="t('clipboardCopy')"
-            :title="t('clipboardCopy')"
-            :disabled="!copyPayload"
-            @click="handleCopy"
-          >
+          <div v-if="displayCode" class="win-code-value-row">
             <span class="win-code-text">{{ displayCode }}</span>
-            <span class="win-icon-ghost" aria-hidden="true">
+            <button
+              type="button"
+              class="win-icon-ghost"
+              :aria-label="t('clipboardCopy')"
+              :title="t('clipboardCopy')"
+              :disabled="!copyPayload"
+              @click="handleCopy"
+            >
               <svg
                 v-if="copied"
                 class="win-copy-ok"
@@ -282,8 +281,8 @@ function submitPartner() {
                 <path class="win-check-path" d="M20 6 9 17l-5-5" />
               </svg>
               <Copy v-else />
-            </span>
-          </button>
+            </button>
+          </div>
           <div v-else-if="loading || !errorText" class="win-code-loading" role="status">
             <Loader2 class="win-spin" aria-hidden="true" />
             <span>{{ t('codeRefreshing') }}</span>
@@ -349,17 +348,13 @@ function submitPartner() {
 .win-code-value-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
+  gap: 10px;
 }
 
-.win-code-value-row:disabled {
+.win-code-value-row .win-icon-ghost:disabled {
+  opacity: 0.45;
   cursor: default;
+  pointer-events: none;
 }
 
 .win-qr-pending {
