@@ -209,4 +209,7 @@
     <string name="error_not_paired">请先完成设备配对。</string>
     <string name="oauth_https_only">第三方登录需要 HTTPS 设备中心地址。</string>
     <string name="oauth_not_enabled">当前设备中心未启用该登录方式。</string>
+    <string name="copy_image">复制图片</string>
+    <string name="image_copied">图片已复制到剪贴板</string>
+    <string name="more_actions">更多操作</string>
 </resources>

@@ -20,6 +20,7 @@ import app.ruxhop.android.core.normalizeOriginOrNull
 import app.ruxhop.android.core.wireJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -76,6 +77,17 @@ internal class DeviceRepository(context: Context) {
     var showOfflineDevices: Boolean
         get() = prefs.getBoolean("show_offline_devices", false)
         set(value) { prefs.edit { putBoolean("show_offline_devices", value) } }
+
+    fun readDeviceOrder(key: String): List<String> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return runCatching {
+            wireJson.decodeFromString<List<String>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    fun writeDeviceOrder(key: String, ids: List<String>) {
+        prefs.edit { putString(key, wireJson.encodeToString(ids)) }
+    }
 
     val activeCenterUrl: String
         get() = if (serviceMode == ServiceMode.Official) OFFICIAL_CENTER else customCenterUrl

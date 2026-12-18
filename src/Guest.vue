@@ -7,6 +7,7 @@ import type { WinNavKey } from './components/win/WinShell.vue'
 import WebWorkspace from './components/web/WebWorkspace.vue'
 import { useAutoRefresh } from './composables/useAutoRefresh'
 import { useDeviceOrder } from './composables/useDeviceOrder'
+import { copyImageBlobToClipboard } from './utils/image'
 import { sendOutcome } from './utils/sendOutcome'
 import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDirectory, type Member } from './web/directory'
@@ -768,6 +769,25 @@ async function retry(peer = stagePeerId.value) {
   if (ep) await runSend(ep, peer)
 }
 
+async function copyRecordImage(id: string) {
+  const rec = records.value.find((item) => item.id === id)
+  if (!rec?.blob) {
+    error('missing')
+    return
+  }
+  try {
+    await copyImageBlobToClipboard(rec.blob)
+    showMessage(t('imageCopied'))
+  } catch (e) {
+    const code = e instanceof Error ? e.message : 'copyFailed'
+    if (code === 'limit' || code === 'file') {
+      error(code)
+    } else {
+      showMessage(t('copyFailed'))
+    }
+  }
+}
+
 function closeModal() {
   if (panel.value === 'logout' && loggingOut.value) return
   panel.value = ''
@@ -891,6 +911,7 @@ onUnmounted(() => {
     @refresh-clipboard="pullWebClipboard({ manual: true, allowHeal: true })"
     @clipboard-error="error"
     @cancel-receive="cancelReceive"
+    @copy-record-image="copyRecordImage"
     @remove-record="removeRecord"
     @request-clear-history="panel = 'clear'"
     @toggle-auto-receive="toggleAutoReceive"

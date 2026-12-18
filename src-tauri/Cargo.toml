@@ -24,7 +24,7 @@ tempfile = "3"
 zeroize = "1"
 arboard = "3"
 base64 = "0.22"
-image = { version = "0.25", default-features = false, features = ["png", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg", "gif", "webp", "tiff"] }
 sha2 = "0.10"
 hex = "0.4"
 

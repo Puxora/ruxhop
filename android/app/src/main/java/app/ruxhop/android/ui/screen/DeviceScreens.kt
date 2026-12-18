@@ -1,6 +1,5 @@
 package app.ruxhop.android.ui.screen
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,16 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,7 +60,6 @@ import app.ruxhop.android.core.Center
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.DeviceState
 import app.ruxhop.android.core.shortDeviceId
-import app.ruxhop.android.core.sortedForDisplay
 import app.ruxhop.android.ui.ConfirmDialog
 import app.ruxhop.android.ui.DeviceRowView
 import app.ruxhop.android.ui.EmptyStateCard
@@ -103,10 +97,7 @@ internal fun DevicesScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     var sendTarget by remember { mutableStateOf<Device?>(null) }
 
-    val sortedDevices = remember(state.devices) { state.devices.sortedForDisplay() }
-    val onlineDevices = remember(sortedDevices) { sortedDevices.filter { it.online } }
-    val offlineDevices = remember(sortedDevices) { sortedDevices.filter { !it.online } }
-    val offlineExpanded = onlineDevices.isEmpty() || showOfflineDevices
+    val orderedDevices = state.devices
 
     Column(
         modifier = Modifier
@@ -198,105 +189,23 @@ internal fun DevicesScreen(
                         }
                     }
                 } else {
-                    // Online devices section
-                    item(key = "online-section") {
+                    item(key = "devices-section") {
                         Column {
                             SectionHeader(
-                                text = stringResource(R.string.section_count_header, stringResource(R.string.online_devices), onlineDevices.size),
+                                text = stringResource(R.string.section_count_header, stringResource(R.string.tab_devices), orderedDevices.size),
                             )
                             GroupedCard {
-                                if (onlineDevices.isEmpty()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.WifiOff,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.no_online_devices),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                } else {
-                                    onlineDevices.forEachIndexed { index, device ->
-                                        if (index > 0) InsetDivider(66.dp)
-                                        DeviceActionRow(
-                                            device = device,
-                                            center = state.center,
-                                            progress = sendingPeers[device.id],
-                                            onTap = {
-                                                if (device.id in sendingPeers) onGoTransfers() else sendTarget = device
-                                            },
-                                            onInfo = { onOpenDetails(device) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Offline devices collapsible section
-                    if (offlineDevices.isNotEmpty()) {
-                        item(key = "offline-section") {
-                            GroupedCard {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(enabled = onlineDevices.isNotEmpty()) {
-                                            onToggleShowOffline(!showOfflineDevices)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bedtime,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(17.dp),
+                                orderedDevices.forEachIndexed { index, device ->
+                                    if (index > 0) InsetDivider(66.dp)
+                                    DeviceActionRow(
+                                        device = device,
+                                        center = state.center,
+                                        progress = sendingPeers[device.id],
+                                        onTap = {
+                                            if (device.id in sendingPeers) onGoTransfers() else sendTarget = device
+                                        },
+                                        onInfo = { onOpenDetails(device) },
                                     )
-                                    Text(
-                                        text = stringResource(R.string.offline_devices),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = offlineDevices.size.toString(),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Icon(
-                                        imageVector = if (offlineExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-
-                                AnimatedVisibility(visible = offlineExpanded) {
-                                    Column {
-                                        offlineDevices.forEach { device ->
-                                            InsetDivider(66.dp)
-                                            DeviceActionRow(
-                                                device = device,
-                                                center = state.center,
-                                                progress = sendingPeers[device.id],
-                                                onTap = {
-                                                    if (device.id in sendingPeers) onGoTransfers() else sendTarget = device
-                                                },
-                                                onInfo = { onOpenDetails(device) },
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }

@@ -19,9 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -37,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +76,7 @@ import app.ruxhop.android.ui.etaLabel
 import app.ruxhop.android.ui.sizeLabel
 import app.ruxhop.android.ui.speedLabel
 import app.ruxhop.android.ui.theme.RuxHopUi
+import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Calendar
 
@@ -98,8 +102,10 @@ internal fun TransfersScreen(
     inboxFiles: List<File>,
     resolveLocalFile: (Transfer) -> File?,
     isMediaFile: (File) -> Boolean,
+    isImageFile: (File) -> Boolean,
     onCancelJob: (Transfer) -> Unit,
     onRemoveHistory: (String) -> Unit,
+    onCopyImage: (File) -> Unit,
     onSaveToGallery: (File) -> Unit,
     onSaveTransferToFiles: (Transfer) -> Unit,
     onSaveFileToFiles: (File) -> Unit,
@@ -246,6 +252,8 @@ internal fun TransfersScreen(
                                         peerLabel = resolvePeerLabel(job, devices),
                                         localFile = localFile,
                                         isMedia = localFile?.let(isMediaFile) == true,
+                                        isImage = localFile?.let(isImageFile) == true,
+                                        onCopyImage = { localFile?.let(onCopyImage) },
                                         onShare = { onShareTransfer(job) },
                                         onSaveGallery = { localFile?.let(onSaveToGallery) },
                                         onSaveFiles = { onSaveTransferToFiles(job) },
@@ -267,6 +275,8 @@ internal fun TransfersScreen(
                                 StandaloneInboxFileRow(
                                     file = file,
                                     isMedia = isMediaFile(file),
+                                    isImage = isImageFile(file),
+                                    onCopyImage = { onCopyImage(file) },
                                     onShare = { onShareFile(file) },
                                     onSaveGallery = { onSaveToGallery(file) },
                                     onSaveFiles = { onSaveFileToFiles(file) },
@@ -359,8 +369,10 @@ private fun ActiveTransferRow(
     val palette = RuxHopUi.palette
     val accent = MaterialTheme.colorScheme.primary
     val fontScale = LocalDensity.current.fontScale
-    val processed = if (job.status == "hashing") job.prepared else job.done
+    val processed = job.processed
+    val isQueued = job.status == "queued"
     val isDataPhase = job.status == "sending" || job.status == "receiving"
+    val showPhase = isQueued || !isDataPhase
     val speedText = if (isDataPhase && telemetry != null) speedLabel(telemetry.bytesPerSec) else null
     val etaText = if (isDataPhase && telemetry != null) etaLabel(telemetry.etaSeconds) else null
     val percent = if (job.size > 0L) ((processed.toDouble() / job.size.toDouble()) * 100.0).toInt().coerceIn(0, 100) else 0
@@ -368,8 +380,8 @@ private fun ActiveTransferRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+            .padding(horizontal = 16.dp, vertical = if (isQueued) 10.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isQueued) 4.dp else 8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -379,42 +391,49 @@ private fun ActiveTransferRow(
             DirectionBadge(incoming = job.incoming)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                Text(
+                    text = job.name,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    color = if (isQueued) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Text(
-                        text = job.name,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.14f))
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    ) {
+                    if (peerLabel != null) {
+                        Text(
+                            text = peerLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    if (showPhase) {
+                        if (peerLabel != null) {
+                            Text("·", style = MaterialTheme.typography.bodySmall, color = palette.tertiaryLabel)
+                        }
                         Text(
                             text = statusLabel(job.status),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = accent,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                         )
                     }
-                }
-                if (peerLabel != null) {
-                    Text(
-                        text = peerLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (isQueued && job.size > 0L) {
+                        Text("·", style = MaterialTheme.typography.bodySmall, color = palette.tertiaryLabel)
+                        Text(
+                            text = sizeLabel(job.size),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             IconButton(onClick = onCancel, modifier = Modifier.size(32.dp)) {
@@ -422,12 +441,12 @@ private fun ActiveTransferRow(
                     imageVector = Icons.Rounded.Cancel,
                     contentDescription = stringResource(R.string.stop_transfer),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
 
-        if (job.size > 0L) {
+        if (!isQueued && job.size > 0L) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -515,6 +534,8 @@ private fun RecentTransferRow(
     peerLabel: String?,
     localFile: File?,
     isMedia: Boolean,
+    isImage: Boolean,
+    onCopyImage: () -> Unit,
     onShare: () -> Unit,
     onSaveGallery: () -> Unit,
     onSaveFiles: () -> Unit,
@@ -524,6 +545,13 @@ private fun RecentTransferRow(
     val isWarning = job.status == "cancelled"
     val isAbnormal = job.status != "done"
     var menuExpanded by remember { mutableStateOf(false) }
+    var copiedJustNow by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedJustNow) {
+        if (!copiedJustNow) return@LaunchedEffect
+        delay(1_500)
+        copiedJustNow = false
+    }
 
     Row(
         modifier = Modifier
@@ -609,27 +637,49 @@ private fun RecentTransferRow(
         }
 
         if (!isAbnormal && localFile != null) {
-            Box {
-                CircularIconButton(
-                    onClick = { menuExpanded = true },
-                    size = 32.dp,
-                    containerColor = palette.tertiaryFill,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = stringResource(R.string.save),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(17.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isImage) {
+                    CircularIconButton(
+                        onClick = {
+                            onCopyImage()
+                            copiedJustNow = true
+                        },
+                        size = 30.dp,
+                        containerColor = palette.tertiaryFill,
+                    ) {
+                        Icon(
+                            imageVector = if (copiedJustNow) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = stringResource(R.string.copy_image),
+                            tint = if (copiedJustNow) palette.green else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                Box {
+                    CircularIconButton(
+                        onClick = { menuExpanded = true },
+                        size = 30.dp,
+                        containerColor = palette.tertiaryFill,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = stringResource(R.string.more_actions),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                    FileActionMenu(
+                        expanded = menuExpanded,
+                        isMedia = isMedia,
+                        onDismiss = { menuExpanded = false },
+                        onShare = onShare,
+                        onSaveGallery = onSaveGallery,
+                        onSaveFiles = onSaveFiles,
                     )
                 }
-                FileActionMenu(
-                    expanded = menuExpanded,
-                    isMedia = isMedia,
-                    onDismiss = { menuExpanded = false },
-                    onShare = onShare,
-                    onSaveGallery = onSaveGallery,
-                    onSaveFiles = onSaveFiles,
-                )
             }
         }
     }
@@ -639,12 +689,21 @@ private fun RecentTransferRow(
 private fun StandaloneInboxFileRow(
     file: File,
     isMedia: Boolean,
+    isImage: Boolean,
+    onCopyImage: () -> Unit,
     onShare: () -> Unit,
     onSaveGallery: () -> Unit,
     onSaveFiles: () -> Unit,
 ) {
     val palette = RuxHopUi.palette
     var menuExpanded by remember { mutableStateOf(false) }
+    var copiedJustNow by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedJustNow) {
+        if (!copiedJustNow) return@LaunchedEffect
+        delay(1_500)
+        copiedJustNow = false
+    }
 
     Row(
         modifier = Modifier
@@ -671,27 +730,49 @@ private fun StandaloneInboxFileRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Box {
-            CircularIconButton(
-                onClick = { menuExpanded = true },
-                size = 32.dp,
-                containerColor = palette.tertiaryFill,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = stringResource(R.string.save),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(17.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isImage) {
+                CircularIconButton(
+                    onClick = {
+                        onCopyImage()
+                        copiedJustNow = true
+                    },
+                    size = 30.dp,
+                    containerColor = palette.tertiaryFill,
+                ) {
+                    Icon(
+                        imageVector = if (copiedJustNow) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                        contentDescription = stringResource(R.string.copy_image),
+                        tint = if (copiedJustNow) palette.green else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+            Box {
+                CircularIconButton(
+                    onClick = { menuExpanded = true },
+                    size = 30.dp,
+                    containerColor = palette.tertiaryFill,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = stringResource(R.string.more_actions),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+                FileActionMenu(
+                    expanded = menuExpanded,
+                    isMedia = isMedia,
+                    onDismiss = { menuExpanded = false },
+                    onShare = onShare,
+                    onSaveGallery = onSaveGallery,
+                    onSaveFiles = onSaveFiles,
                 )
             }
-            FileActionMenu(
-                expanded = menuExpanded,
-                isMedia = isMedia,
-                onDismiss = { menuExpanded = false },
-                onShare = onShare,
-                onSaveGallery = onSaveGallery,
-                onSaveFiles = onSaveFiles,
-            )
         }
     }
 }

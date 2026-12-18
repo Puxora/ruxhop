@@ -53,8 +53,9 @@ async function renderQr(payload: string) {
   const dark = style.getPropertyValue('--qr-dark').trim() || '#0f1115'
   const light = style.getPropertyValue('--qr-light').trim() || '#ffffff'
   const url = await QRCode.toDataURL(payload, {
-    width: 320,
-    margin: 2,
+    width: 360,
+    margin: 1,
+    errorCorrectionLevel: 'H',
     color: { dark, light },
   })
   if (!unmounted) qrUrl.value = url
@@ -179,13 +180,13 @@ function onScanned(value: string) {
 </script>
 
 <template>
-  <section class="win-scroll">
+  <section class="win-scroll web-connect-page" :class="{ 'has-code': isLoggedIn && !isTemporary }">
     <div class="win-page-head win-stagger-1">
       <h1 class="win-page-title">{{ t('connectHeading') }}</h1>
-      <div v-if="isLoggedIn && !isTemporary" class="win-code-head-right">
+      <div v-if="isLoggedIn && !isTemporary" class="web-code-head-right">
         <button
           type="button"
-          class="win-icon-ghost is-sm"
+          class="web-refresh-borderless"
           :title="t('refreshCode')"
           :aria-label="t('refreshCode')"
           :disabled="loading"
@@ -196,47 +197,7 @@ function onScanned(value: string) {
       </div>
     </div>
 
-    <!-- Signed-in Account Connection Code Bento -->
-    <div v-if="isLoggedIn" class="win-bento win-code-bento web-code-bento win-stagger-1">
-      <div class="win-code-left">
-        <p v-if="isTemporary" class="win-code-note">{{ t('temporaryCodeBlocked') }}</p>
-        <p v-else-if="errorText" class="win-code-note is-err">{{ errorText }}</p>
-        <div v-else-if="displayCode" class="win-code-value-row web-code-value-row">
-          <span class="win-code-text">{{ displayCode }}</span>
-          <button
-            type="button"
-            class="win-icon-ghost"
-            :title="t('clipboardCopy')"
-            :aria-label="t('clipboardCopy')"
-            @click="handleCopy"
-          >
-            <svg
-              v-if="copied"
-              class="win-copy-ok"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path class="win-check-path" d="M20 6 9 17l-5-5" />
-            </svg>
-            <Copy v-else />
-          </button>
-        </div>
-        <div v-else class="win-code-loading">
-          <Loader2 class="win-spin" />
-        </div>
-      </div>
-
-      <div v-if="qrUrl && !isTemporary" class="win-qr-wrap">
-        <img :src="qrUrl" :alt="t('qr')" draggable="false" />
-      </div>
-    </div>
-
-    <!-- Optional Inline QR Scanner -->
-    <div v-if="scanning" class="win-bento web-scanner-bento win-stagger-1">
+    <div v-if="scanning" class="web-scanner-card win-stagger-1">
       <Scanner
         @result="onScanned"
         @error="
@@ -248,120 +209,473 @@ function onScanned(value: string) {
       />
     </div>
 
-    <!-- Unified Connection Code Capsule -->
-    <form class="win-code-form win-stagger-1" @submit.prevent="submitPartner">
-      <div class="win-capsule" :class="{ 'is-filled': Boolean(partnerCode.trim()) }">
-        <Link2 class="win-capsule-icon" />
-        <input
-          v-model="partnerCode"
-          type="text"
-          class="win-capsule-input"
-          :placeholder="t('connectPeerPlaceholder')"
-          :aria-label="t('connectPeerPlaceholder')"
-          maxlength="2048"
-          autocomplete="off"
-          :disabled="busy"
-        />
-        <button
-          type="button"
-          class="win-icon-ghost is-sm web-scan-btn"
-          :title="t('scan')"
-          :aria-label="t('scan')"
-          @click="scanning = !scanning"
-        >
-          <X v-if="scanning" />
-          <QrCode v-else />
-        </button>
-        <button type="submit" class="win-pill-cta web-connect-cta" :class="{ 'is-ready': ready }" :disabled="!ready">
-          <Loader2 v-if="busy" class="win-spin" />
-          <template v-else>
-            <span class="web-cta-text">{{ t('connectAction') }}</span>
-            <ArrowRight />
-          </template>
-        </button>
+    <div class="web-connect-stage win-stagger-2">
+      <div class="web-hero-card" :class="{ 'is-guest-only': !isLoggedIn }">
+        <div v-if="isLoggedIn" class="web-hero-top">
+          <div class="web-hero-code-row">
+            <p v-if="isTemporary" class="web-code-note">{{ t('temporaryCodeBlocked') }}</p>
+            <p v-else-if="errorText" class="web-code-note is-err">{{ errorText }}</p>
+            <div v-else-if="displayCode" class="web-code-axis">
+              <span class="web-code-spacer" aria-hidden="true" />
+              <span class="win-code-text" @click="handleCopy">{{ displayCode }}</span>
+              <button
+                type="button"
+                class="web-copy-borderless"
+                :title="t('clipboardCopy')"
+                :aria-label="t('clipboardCopy')"
+                @click="handleCopy"
+              >
+                <svg
+                  v-if="copied"
+                  class="win-copy-ok"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path class="win-check-path" d="M20 6 9 17l-5-5" />
+                </svg>
+                <Copy v-else />
+              </button>
+            </div>
+            <div v-else class="web-code-loading">
+              <Loader2 class="win-spin" />
+            </div>
+          </div>
+
+          <div v-if="!isTemporary" class="web-hero-qr" :class="{ 'is-pending': !qrUrl }">
+            <template v-if="qrUrl">
+              <div class="web-hero-qr-surface">
+                <img :src="qrUrl" :alt="t('qr')" draggable="false" class="web-hero-qr-img" />
+                <img src="/ruxhop.png" alt="" aria-hidden="true" draggable="false" class="web-hero-qr-mark" />
+              </div>
+            </template>
+            <QrCode v-else :size="30" aria-hidden="true" />
+          </div>
+        </div>
+
+        <div v-if="isLoggedIn" class="web-hero-divider" aria-hidden="true" />
+
+        <div class="web-hero-bottom">
+          <form class="web-action-row" @submit.prevent="submitPartner">
+            <div class="web-input-capsule" :class="{ 'is-filled': Boolean(partnerCode.trim()) }">
+              <Link2 class="web-input-icon" />
+              <input
+                v-model="partnerCode"
+                type="text"
+                class="web-input-field"
+                :placeholder="t('connectPeerPlaceholder')"
+                :aria-label="t('connectPeerPlaceholder')"
+                maxlength="2048"
+                autocomplete="off"
+                :disabled="busy"
+              />
+              <button
+                type="submit"
+                class="web-inline-submit"
+                :class="{ 'is-ready': ready }"
+                :aria-label="t('connectAction')"
+                :disabled="!ready"
+              >
+                <Loader2 v-if="busy" class="win-spin" />
+                <ArrowRight v-else />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="web-scan-square"
+              :class="{ 'is-active': scanning }"
+              :title="t('scan')"
+              :aria-label="t('scan')"
+              @click="scanning = !scanning"
+            >
+              <X v-if="scanning" />
+              <QrCode v-else />
+            </button>
+
+            <button
+              type="submit"
+              class="web-desktop-cta"
+              :class="{ 'is-ready': ready }"
+              :disabled="!ready"
+            >
+              <Loader2 v-if="busy" class="win-spin" />
+              <template v-else>
+                <span>{{ t('connectAction') }}</span>
+                <ArrowRight />
+              </template>
+            </button>
+          </form>
+
+          <button
+            v-if="!isLoggedIn"
+            type="button"
+            class="web-signin-entry"
+            @click="emit('signIn')"
+          >
+            <span class="web-signin-icon-tile" aria-hidden="true">
+              <Cloud />
+            </span>
+            <span class="web-signin-label">{{ t('signIn') }}</span>
+            <ChevronRight class="web-signin-chevron" />
+          </button>
+        </div>
       </div>
-    </form>
 
-    <button
-      v-if="!isLoggedIn"
-      type="button"
-      class="web-mobile-signin-card win-stagger-2"
-      @click="emit('signIn')"
-    >
-      <span class="web-signin-icon-tile" aria-hidden="true">
-        <Cloud />
-      </span>
-      <span class="web-signin-label">{{ t('signIn') }}</span>
-      <ChevronRight class="web-signin-chevron" />
-    </button>
-
-    <p v-if="errorHint" class="web-connect-err" role="alert">{{ t(errorHint) }}</p>
+      <p v-if="errorHint" class="web-connect-err" role="alert">{{ t(errorHint) }}</p>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.win-code-head-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.web-connect-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background: transparent;
 }
 
-.win-code-bento {
-  padding: 20px 24px;
-  min-height: 144px;
+.web-code-head-right {
+  display: inline-flex;
+  align-items: center;
+}
+
+.web-refresh-borderless {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--win-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.web-refresh-borderless:hover:not(:disabled) {
+  background: var(--win-soft);
+  color: var(--win-ink);
+}
+
+.web-refresh-borderless svg {
+  width: 17px;
+  height: 17px;
+}
+
+.web-scanner-card {
+  padding: 14px;
+  margin-bottom: 16px;
+  border-radius: 20px;
+  background: var(--win-hero-card);
+  border: 1px solid var(--win-line);
+  display: flex;
+  justify-content: center;
+}
+
+.web-connect-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 0 32px;
+}
+
+.web-hero-card {
+  width: 100%;
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: clamp(24px, 3.2vw, 34px) clamp(24px, 3.6vw, 36px);
+  border-radius: 26px;
+  background: var(--win-hero-card);
+  border: 1px solid var(--win-line-strong);
+  box-shadow: var(--win-hero-shadow);
+}
+
+.web-hero-card.is-guest-only {
+  max-width: 540px;
+}
+
+.web-hero-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 18px;
+  gap: clamp(18px, 3vw, 32px);
+  min-width: 0;
 }
 
-.win-code-left {
+.web-hero-code-row {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+}
+
+.web-code-axis {
+  display: flex;
+  align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.win-code-value-row {
+.web-code-spacer {
+  display: none;
+}
+
+.web-code-axis .win-code-text {
+  font-size: clamp(22px, 2.9vw, 30px);
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  padding: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.web-copy-borderless {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--win-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.web-copy-borderless:hover {
+  background: var(--win-soft);
+  color: var(--win-ink);
+}
+
+.web-copy-borderless svg {
+  width: 17px;
+  height: 17px;
+}
+
+.web-hero-divider {
+  width: 100%;
+  height: 1px;
+  background: var(--win-line);
+}
+
+.web-hero-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.web-action-row {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
 }
 
-.win-code-text {
-  padding: 4px 0;
-  border: none;
+.web-input-capsule {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--win-input);
+  border: 1px solid var(--win-line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.web-input-capsule:focus-within {
+  background: var(--win-input-focus);
+  border-color: var(--win-line-strong);
+  box-shadow: var(--win-focus-shadow);
+}
+
+.web-input-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--win-ink-3);
+  flex-shrink: 0;
+}
+
+.web-input-field {
+  flex: 1;
+  min-width: 0;
+  border: 0;
   background: transparent;
-  font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
-  font-size: 28px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
   color: var(--win-ink);
-  line-height: 1.15;
-  text-align: left;
-  user-select: text;
+  font-size: 13.5px;
+  outline: none;
 }
 
-.win-code-loading {
+.web-input-field::placeholder {
+  color: var(--win-ink-3);
+}
+
+.web-inline-submit {
+  display: none;
+}
+
+.web-scan-square {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  border: 1px solid var(--win-line);
+  background: var(--win-input);
+  color: var(--win-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.web-scan-square:hover,
+.web-scan-square.is-active {
+  background: var(--win-soft);
+  color: var(--win-ink);
+}
+
+.web-scan-square svg {
+  width: 18px;
+  height: 18px;
+}
+
+.web-desktop-cta {
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--win-soft);
+  color: var(--win-ink-3);
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  cursor: default;
+  white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 120ms ease;
+}
+
+.web-desktop-cta.is-ready {
+  background: var(--win-accent);
+  color: var(--win-on-accent);
+  box-shadow: var(--win-cta-accent-shadow);
+  cursor: pointer;
+}
+
+.web-desktop-cta.is-ready:hover {
+  filter: brightness(1.04);
+}
+
+.web-desktop-cta svg {
+  width: 15px;
+  height: 15px;
+}
+
+.web-signin-entry {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--win-line);
+  background: var(--win-input);
+  color: var(--win-ink);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease;
+}
+
+.web-signin-entry:hover {
+  background: var(--win-card-hover);
+}
+
+.web-hero-qr {
+  width: clamp(124px, 16vw, 144px);
+  height: clamp(124px, 16vw, 144px);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.web-hero-qr.is-pending {
+  border-radius: 16px;
+  border: 1px dashed var(--win-line-strong);
+  color: var(--win-ink-3);
+}
+
+.web-hero-qr-surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:root[data-theme='dark'] .web-hero-qr-surface {
+  padding: 8px;
+  background: var(--qr-light, #ffffff);
+  border-radius: 16px;
+}
+
+.web-hero-qr-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.web-hero-qr-mark {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  padding: 2px;
+  background: var(--qr-light, #ffffff);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14);
+}
+
+.web-code-loading {
   height: 36px;
   display: flex;
   align-items: center;
   color: var(--win-ink-3);
 }
 
-.win-code-loading svg {
+.web-code-loading svg {
   width: 20px;
   height: 20px;
 }
 
-.win-code-note {
+.web-code-note {
   margin: 0;
   font-size: 13px;
   color: var(--win-ink-2);
 }
 
-.win-code-note.is-err {
+.web-code-note.is-err {
   color: var(--win-danger);
 }
 
@@ -369,119 +683,154 @@ function onScanned(value: string) {
   color: var(--win-online);
 }
 
-.win-qr-wrap {
-  width: 112px;
-  height: 112px;
-  padding: 8px;
-  border-radius: 16px;
-  background: var(--qr-light, #ffffff);
-  box-shadow: var(--win-qr-shadow);
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-}
-
-.win-qr-wrap img {
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
-  display: block;
-}
-
-.web-scanner-bento {
-  padding: 14px;
-  margin-bottom: 16px;
-  display: flex;
-  justify-content: center;
-}
-
-.web-scan-btn {
-  margin-right: 4px;
-}
-
-.win-code-form {
-  width: 100%;
-}
-
 .web-connect-err {
-  margin: 12px 4px 0;
+  margin: 14px 4px 0;
   font-size: 12.5px;
   color: var(--win-danger);
 }
 
-@media (max-width: 640px) {
-  .win-code-head-right .win-icon-ghost.is-sm {
-    width: 36px;
-    height: 36px;
-    background: var(--win-card);
-    border: 1px solid var(--win-line);
-    color: var(--win-ink);
+/* Mobile PWA (< 760px): v4 borderless upper QR + thumb-zone connect row */
+@media (max-width: 759px) {
+  .web-connect-page {
+    background:
+      radial-gradient(circle at 50% 34%, var(--win-accent-glow) 0%, transparent 56%),
+      var(--win-canvas-bg);
   }
 
-  .web-code-bento {
+  .web-connect-stage {
+    flex: 1;
+    width: 100%;
+    padding: 0 0 6px;
+    justify-content: stretch;
+  }
+
+  .web-hero-card {
+    flex: 1;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    max-width: none;
+  }
+
+  .web-hero-card.is-guest-only {
+    justify-content: flex-end;
+  }
+
+  .web-hero-top {
+    flex: 1;
     flex-direction: column-reverse;
+    justify-content: center;
     align-items: center;
-    text-align: center;
-    gap: 22px;
-    padding: 26px 22px;
-    border-radius: 24px;
+    gap: 24px;
   }
 
-  .web-code-value-row {
+  .web-hero-code-row {
+    flex: none;
     justify-content: center;
   }
 
-  .win-code-text {
-    font-size: 24px;
-    letter-spacing: 0.08em;
+  .web-code-axis {
+    display: grid;
+    grid-template-columns: 36px auto 36px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .web-code-spacer {
+    display: block;
+    width: 36px;
+  }
+
+  .web-code-axis .win-code-text {
+    font-size: 27px;
+    letter-spacing: 0.1em;
     text-align: center;
   }
 
-  .win-qr-wrap {
-    width: 176px;
-    height: 176px;
-    padding: 14px;
-    border-radius: 20px;
+  .web-hero-divider {
+    display: none;
   }
 
-  .win-capsule {
-    height: 54px;
-    border-radius: 18px;
-    background: var(--win-card);
-    padding: 0 8px 0 16px;
+  .web-hero-qr {
+    width: 196px;
+    height: 196px;
+  }
+
+  .web-hero-qr-surface {
+    padding: 14px;
+    background: var(--qr-light, #ffffff);
+    border-radius: 22px;
+    box-shadow: var(--win-hero-shadow);
+  }
+
+  .web-hero-qr-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    padding: 3px;
+  }
+
+  .web-hero-bottom {
+    gap: 12px;
+  }
+
+  .web-action-row {
     gap: 10px;
   }
 
-  .web-scan-btn {
-    margin-right: 0;
+  .web-input-capsule {
+    height: 52px;
+    border-radius: 18px;
+    padding: 0 8px 0 16px;
+    background: var(--win-card);
+  }
+
+  .web-inline-submit {
     width: 36px;
     height: 36px;
+    border-radius: 50%;
+    border: 0;
     background: var(--win-soft);
+    color: var(--win-ink-3);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: default;
+    transition: background 150ms ease, color 150ms ease;
+  }
+
+  .web-inline-submit.is-ready {
+    background: var(--win-accent);
+    color: var(--win-on-accent);
+    cursor: pointer;
+  }
+
+  .web-inline-submit svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .web-scan-square {
+    width: 52px;
+    height: 52px;
+    border-radius: 18px;
+    background: var(--win-card);
     color: var(--win-ink);
   }
 
-  .web-scan-btn svg {
-    width: 17px;
-    height: 17px;
-  }
-
-  .web-connect-cta {
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border-radius: 50%;
-    background: var(--win-soft);
-    color: var(--win-ink-3);
-  }
-
-  .web-connect-cta.is-ready {
-    background: var(--win-accent);
-    color: var(--on-brand);
-    box-shadow: none;
-  }
-
-  .web-cta-text {
+  .web-desktop-cta {
     display: none;
+  }
+
+  .web-signin-entry {
+    border-radius: 18px;
+    background: var(--win-card);
   }
 }
 </style>

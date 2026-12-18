@@ -5,6 +5,7 @@ import { Search, Trash2 } from 'lucide-vue-next'
 import type { Credentials, Grant, LinkProof, Provider } from '../../account'
 import type { Device, Job, UpdateInfo, UpdateState, View } from '../../desktop'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
+import { isDesktopCopyableImage } from '../../utils/image'
 import { parseConnectionCode } from '../../utils/connectionCode'
 import { useMacShortcuts } from '../../composables/useMacShortcuts'
 import { useServiceConfig } from '../../composables/useServiceConfig'
@@ -115,6 +116,8 @@ const emit = defineEmits<{
   clipboardError: [e: unknown]
   cancelJob: [id: string]
   revealJob: [id: string]
+  copyJobImage: [id: string]
+  copyJobPath: [id: string]
   deleteJob: [id: string]
   requestClearHistory: []
   toggleNetwork: []
@@ -556,8 +559,12 @@ async function handleBlockedLogout() {
               :status="job.status"
               :incoming="job.incoming"
               :can-reveal="canRevealJob(job)"
+              :can-copy-image="canRevealJob(job) && isDesktopCopyableImage(job.name)"
+              :can-copy-path="canRevealJob(job)"
               can-delete
               @reveal="emit('revealJob', job.id)"
+              @copy-image="emit('copyJobImage', job.id)"
+              @copy-path="emit('copyJobPath', job.id)"
               @remove="emit('deleteJob', job.id)"
             />
           </div>

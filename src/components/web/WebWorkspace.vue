@@ -6,6 +6,7 @@ import type { Center, Credentials, Grant, LinkProof, Provider } from '../../acco
 import { finishLogin, takeIntent } from '../../pool/oauth'
 import { parseConnectionCode } from '../../utils/connectionCode'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
+import { isWebCopyableImage } from '../../utils/image'
 import type { LinkInfo } from '../../utils/links'
 import type { Member } from '../../web/directory'
 import type { SessionRecord } from '../../web/records'
@@ -134,6 +135,7 @@ const emit = defineEmits<{
   refreshClipboard: []
   clipboardError: [code: string]
   cancelReceive: []
+  copyRecordImage: [id: string]
   removeRecord: [id: string]
   requestClearHistory: []
   toggleAutoReceive: []
@@ -510,8 +512,10 @@ async function handleSignIn(data: Credentials) {
               :status="rec.status"
               :incoming="rec.incoming"
               :download-url="rec.url"
+              :can-copy-image="Boolean(rec.incoming && rec.status === 'done' && rec.blob && isWebCopyableImage(rec.name))"
               can-delete
               @save="emit('saveReceived', rec.url, false)"
+              @copy-image="emit('copyRecordImage', rec.id)"
               @remove="emit('removeRecord', rec.id)"
             />
           </div>

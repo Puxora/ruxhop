@@ -462,8 +462,10 @@ internal fun RuxHopApp(model: DeviceController) {
                     inboxFiles = remember(current.recent, current.inbox) { model.listInboxFiles() },
                     resolveLocalFile = model::resolveInboxFile,
                     isMediaFile = model::isMediaFile,
+                    isImageFile = model::isImageFile,
                     onCancelJob = model::cancelTransfer,
                     onRemoveHistory = model::removeHistory,
+                    onCopyImage = model::copyInboxImage,
                     onSaveToGallery = model::saveToGallery,
                     onSaveTransferToFiles = { transfer ->
                         exportTransferId = transfer.id

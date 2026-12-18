@@ -117,6 +117,13 @@ internal class DeviceFiles(private val context: Context, private val inbox: File
         return mime.startsWith("image/") || mime.startsWith("video/")
     }
 
+    fun isImageFile(file: File): Boolean {
+        val ext = file.extension.lowercase(Locale.ROOT)
+        if (ext.isEmpty()) return false
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: return false
+        return mime.startsWith("image/") && mime != "image/svg+xml"
+    }
+
     suspend fun export(item: Transfer, destination: Uri) = withContext(Dispatchers.IO) {
         exportFile(received(item), destination)
     }
@@ -270,10 +277,20 @@ internal class DeviceFiles(private val context: Context, private val inbox: File
             .setPrimaryClip(ClipData.newUri(content, description, uri))
     }
 
+    suspend fun copyInboxImage(file: File) {
+        val safeFile = withContext(Dispatchers.IO) { validatedInboxFile(file) }
+        if (!isImageFile(safeFile)) throw RuxHopFailure("unsupported")
+        if (safeFile.length() > MAX_HISTORY_IMAGE_BYTES) throw RuxHopFailure("limit")
+        val uri = FileProvider.getUriForFile(context, AUTHORITY, safeFile)
+        context.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newUri(content, safeFile.name, uri))
+    }
+
     private companion object {
         const val AUTHORITY = "app.ruxhop.android.files"
         const val MAX_FILE = 128L * 1024 * 1024 * 1024
         const val MAX_CLIPBOARD_IMAGE = 10 * 1024 * 1024
+        const val MAX_HISTORY_IMAGE_BYTES = 25 * 1024 * 1024
         const val DAY_MS = 24 * 60 * 60 * 1000L
     }
 }

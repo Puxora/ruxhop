@@ -105,23 +105,6 @@ internal data class Device(
     val latencyMs: Long? get() = if (online) link?.rttMs else null
 }
 
-internal fun List<Device>.sortedForDisplay(): List<Device> =
-    sortedWith { lhs, rhs ->
-        if (lhs.online != rhs.online) {
-            return@sortedWith if (lhs.online) -1 else 1
-        }
-        if (lhs.online && rhs.online) {
-            val lRtt = lhs.latencyMs ?: Long.MAX_VALUE
-            val rRtt = rhs.latencyMs ?: Long.MAX_VALUE
-            if (lRtt != rRtt) return@sortedWith lRtt.compareTo(rRtt)
-        } else {
-            val lLast = lhs.last ?: 0L
-            val rLast = rhs.last ?: 0L
-            if (lLast != rLast) return@sortedWith rLast.compareTo(lLast)
-        }
-        lhs.name.compareTo(rhs.name, ignoreCase = true)
-    }
-
 @Serializable
 internal data class Invite(
     val ticket: String? = null,
@@ -157,8 +140,11 @@ internal data class Transfer(
     val time: Long = 0L,
     val path: String? = null,
 ) {
+    val processed: Long
+        get() = if (status == "hashing") prepared else done
+
     val fraction: Float
-        get() = if (size > 0) (done.toDouble() / size).toFloat().coerceIn(0f, 1f) else 0f
+        get() = if (size > 0) (processed.toDouble() / size).toFloat().coerceIn(0f, 1f) else 0f
 }
 
 @Serializable

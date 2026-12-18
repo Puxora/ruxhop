@@ -58,7 +58,6 @@ import app.ruxhop.android.core.Center
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.DeviceRequest
 import app.ruxhop.android.core.Invite
-import app.ruxhop.android.core.sortedForDisplay
 import app.ruxhop.android.ui.theme.RuxHopUi
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
@@ -215,7 +214,6 @@ internal fun ChooseRecipientSheet(
     choose: (Device) -> Unit,
 ) {
     val palette = RuxHopUi.palette
-    val sorted = remember(devices) { devices.sortedForDisplay() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -260,7 +258,7 @@ internal fun ChooseRecipientSheet(
                     .padding(16.dp),
             ) {
                 GroupedCard {
-                    if (sorted.isEmpty()) {
+                    if (devices.isEmpty()) {
                         Text(
                             text = stringResource(R.string.no_devices_description),
                             style = MaterialTheme.typography.bodyMedium,
@@ -268,7 +266,7 @@ internal fun ChooseRecipientSheet(
                             modifier = Modifier.padding(16.dp),
                         )
                     } else {
-                        sorted.forEachIndexed { index, device ->
+                        devices.forEachIndexed { index, device ->
                             if (index > 0) InsetDivider(66.dp)
                             Box(
                                 modifier = Modifier

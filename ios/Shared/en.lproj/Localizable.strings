@@ -239,3 +239,8 @@
 "clipboardFilterImage" = "Image";
 "clipboardNoMatch" = "No matching clipboard items";
 "clipboardClearSearch" = "Reset filter";
+"copyImage" = "Copy Image";
+"imageCopied" = "Image copied";
+"moreActions" = "More actions";
+"etaSeconds" = "~%ds left";
+"etaMinutes" = "~%dm left";

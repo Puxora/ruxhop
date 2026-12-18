@@ -512,6 +512,29 @@ impl Host {
                 let path = app.history_path(peer).context("missing")?;
                 reveal_in_file_manager(&path)?;
             }
+            "historyCopyImage" => {
+                let path = app.history_path(peer).context("missing")?;
+                self.clipboard.apply_image_file_to_os(path).await?;
+            }
+            "historyCopyPath" => {
+                let path = app.history_path(peer).context("missing")?;
+                ensure!(path.exists(), "missing");
+                #[cfg(windows)]
+                let clean = {
+                    let normalized = path.to_string_lossy().replace('/', "\\");
+                    normalized
+                        .strip_prefix(r"\\?\")
+                        .unwrap_or(&normalized)
+                        .to_owned()
+                };
+                #[cfg(not(windows))]
+                let clean = path.to_string_lossy().into_owned();
+                let bytes = clean.into_bytes();
+                let hash = clipboard::sha256_hex(&bytes);
+                self.clipboard
+                    .apply_to_os("text/plain".into(), bytes, hash)
+                    .await?;
+            }
             "dropInfo" => {
                 let paths = {
                     let pending = self.dropped.lock().map_err(|_| anyhow::anyhow!("busy"))?;

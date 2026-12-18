@@ -14,7 +14,9 @@ import androidx.core.net.toUri
 import app.ruxhop.android.R
 import app.ruxhop.android.core.Clip
 import app.ruxhop.android.core.Device
+import app.ruxhop.android.core.DeviceOrderTracker
 import app.ruxhop.android.core.DeviceState
+import app.ruxhop.android.core.deviceOrderScope
 import app.ruxhop.android.core.Invite
 import app.ruxhop.android.core.LoginGrant
 import app.ruxhop.android.core.ParsedConnectionCode
@@ -95,6 +97,7 @@ internal class DeviceController(private val context: Context) {
     private val transferSpeeds = MutableStateFlow<Map<String, TransferTelemetry>>(emptyMap())
 
     private val speedTracker = TransferSpeedTracker()
+    private val deviceOrder = DeviceOrderTracker(repository::readDeviceOrder, repository::writeDeviceOrder)
     private val providerCache = ConcurrentHashMap<String, List<String>>()
 
     private var initializedLanding = false
@@ -348,7 +351,8 @@ internal class DeviceController(private val context: Context) {
         }
         seenIncomingJobIds = incomingIds
         transferSpeeds.value = speedTracker.updateAll(next.jobs)
-        snapshot.value = next
+        val ordered = deviceOrder.apply(next.devices, deviceOrderScope(next.center, next.owner))
+        snapshot.value = next.copy(devices = ordered)
     }
 
     private suspend fun refreshSnapshot(): DeviceState = refreshLock.withLock {
@@ -833,6 +837,13 @@ internal class DeviceController(private val context: Context) {
     fun resolveInboxFile(item: Transfer): File? = files.resolveInboxFile(item, snapshot.value?.inbox)
 
     fun isMediaFile(file: File): Boolean = files.isMediaFile(file)
+
+    fun isImageFile(file: File): Boolean = files.isImageFile(file)
+
+    fun copyInboxImage(file: File) = task {
+        files.copyInboxImage(file)
+        notices.tryEmit(R.string.image_copied)
+    }
 
     fun export(item: Transfer, destination: Uri) = task {
         files.export(item, destination)

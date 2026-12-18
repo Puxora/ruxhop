@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use arboard::{Clipboard, ImageData};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
-use image::{ColorType, ImageEncoder, ImageFormat, codecs::png::PngEncoder};
+use image::{ColorType, ImageEncoder, ImageFormat, ImageReader, codecs::png::PngEncoder};
 use ruxhop_core::Engine;
 use ruxhop_core::clipboard::{MAX_CLIPBOARD_IMAGE, MAX_CLIPBOARD_TEXT};
 use sha2::{Digest, Sha256};
@@ -15,6 +15,8 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+const MAX_HISTORY_IMAGE_FILE: u64 = 25 * 1024 * 1024;
 
 pub struct ClipboardBridge {
     dir: PathBuf,
@@ -363,6 +365,43 @@ impl ClipboardBridge {
         })
         .await??;
         self.remember_hash(hash, pixel_hash);
+        Ok(())
+    }
+
+    pub async fn apply_image_file_to_os(self: &Arc<Self>, path: PathBuf) -> Result<()> {
+        let bridge = self.clone();
+        let (file_hash, pixel_hash) = tokio::task::spawn_blocking(move || -> Result<(String, String)> {
+            let meta = fs::metadata(&path).map_err(|_| anyhow::anyhow!("missing"))?;
+            ensure!(meta.is_file(), "missing");
+            ensure!(meta.len() <= MAX_HISTORY_IMAGE_FILE, "limit");
+            let raw_bytes = fs::read(&path).map_err(|_| anyhow::anyhow!("missing"))?;
+            let file_hash = sha256_hex(&raw_bytes);
+            let reader = ImageReader::new(std::io::Cursor::new(&raw_bytes))
+                .with_guessed_format()
+                .map_err(|_| anyhow::anyhow!("file"))?;
+            let decoded = reader
+                .decode()
+                .map_err(|_| anyhow::anyhow!("file"))?
+                .to_rgba8();
+            let (width, height) = decoded.dimensions();
+            ensure!(width > 0 && height > 0 && width <= 8192 && height <= 8192, "limit");
+            let rgba = decoded.into_raw();
+            let pixel_hash = rgb_pixel_hash(width, height, &rgba);
+            bridge.remember_hash(file_hash.clone(), Some(pixel_hash.clone()));
+            let mut cb = Clipboard::new().map_err(|_| anyhow::anyhow!("save"))?;
+            cb.set_image(ImageData {
+                width: width as usize,
+                height: height as usize,
+                bytes: Cow::Owned(rgba),
+            })
+            .map_err(|_| anyhow::anyhow!("save"))?;
+            if let Some(seq) = os_clipboard_seq() {
+                bridge.suppressed_seq.store(seq, Ordering::SeqCst);
+            }
+            Ok((file_hash, pixel_hash))
+        })
+        .await??;
+        self.remember_hash(file_hash, Some(pixel_hash));
         Ok(())
     }
 

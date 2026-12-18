@@ -510,6 +510,18 @@ function canRevealJob(job: Job) {
   return Boolean(job.path) || (job.incoming && job.status === 'done')
 }
 
+async function copyJobImage(id: string) {
+  if (await act('historyCopyImage', { id })) {
+    notify(t('imageCopied'))
+  }
+}
+
+async function copyJobPath(id: string) {
+  if (await act('historyCopyPath', { id })) {
+    notify(t('pathCopied'))
+  }
+}
+
 function openStage(item: Device) {
   closeSettings()
   stagePeerId.value = item.id
@@ -872,6 +884,8 @@ watch(
     @retry-batch="(peer) => send('batchRetry', peer)"
     @cancel-job="(id) => act('cancel', { id })"
     @reveal-job="(id) => act('reveal', { id })"
+    @copy-job-image="copyJobImage"
+    @copy-job-path="copyJobPath"
     @delete-job="(id) => act('removeHistory', { id })"
     @request-clear-history="panel = 'clear'"
     @toggle-network="network"

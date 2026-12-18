@@ -157,21 +157,3 @@ struct EmptyStateCard: View {
         .padding(.horizontal, 16)
     }
 }
-
-extension Array where Element == Device {
-    func sortedForDisplay() -> [Device] {
-        sorted { lhs, rhs in
-            if lhs.online != rhs.online { return lhs.online && !rhs.online }
-            if lhs.online && rhs.online {
-                let lRtt = lhs.latencyMs ?? Int.max
-                let rRtt = rhs.latencyMs ?? Int.max
-                if lRtt != rRtt { return lRtt < rRtt }
-            } else {
-                let lLast = lhs.last ?? 0
-                let rLast = rhs.last ?? 0
-                if lLast != rLast { return lLast > rLast }
-            }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-        }
-    }
-}

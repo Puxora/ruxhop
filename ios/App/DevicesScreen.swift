@@ -5,7 +5,6 @@ struct DevicesScreen: View {
     @ObservedObject var model: DeviceModel
     let state: DeviceState
 
-    @AppStorage("showOfflineDevices") private var showOffline = false
     @State private var destination: Device?
     @State private var sendTarget: Device?
     @State private var pickingFiles = false
@@ -13,9 +12,9 @@ struct DevicesScreen: View {
     @State private var editing: Device?
     @State private var isRefreshing = false
 
-    private var sortedDevices: [Device] { state.devices.sortedForDisplay() }
-    private var onlineDevices: [Device] { sortedDevices.filter(\.online) }
-    private var offlineDevices: [Device] { sortedDevices.filter { !$0.online } }
+    private var orderedDevices: [Device] {
+        DeviceOrderStore.shared.ordered(state.devices, center: state.center, owner: state.owner)
+    }
 
     var body: some View {
         NavigationStack {
@@ -50,52 +49,13 @@ struct DevicesScreen: View {
                     }
                 } else {
                     Section {
-                        if onlineDevices.isEmpty {
-                            HStack(spacing: 10) {
-                                Image(systemName: "wifi.exclamationmark")
-                                    .foregroundStyle(.secondary)
-                                Text(t("noOnlineDevices"))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.vertical, 4)
-                        } else {
-                            ForEach(onlineDevices) { device in
-                                deviceRow(device)
-                            }
+                        ForEach(orderedDevices) { device in
+                            deviceRow(device)
                         }
                     } header: {
                         HStack {
-                            Text("\(t("onlineDevices")) · \(onlineDevices.count)")
+                            Text("\(t("tabDevices")) · \(orderedDevices.count)")
                             Spacer()
-                        }
-                    }
-
-                    if !offlineDevices.isEmpty {
-                        Section {
-                            DisclosureGroup(
-                                isExpanded: Binding(
-                                    get: { onlineDevices.isEmpty ? true : showOffline },
-                                    set: { showOffline = $0 }
-                                )
-                            ) {
-                                ForEach(offlineDevices) { device in
-                                    deviceRow(device)
-                                }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "moon.zzz")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                    Text(t("offlineDevices"))
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    Text("\(offlineDevices.count)")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
                         }
                     }
                 }

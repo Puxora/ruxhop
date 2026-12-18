@@ -239,3 +239,8 @@
 "clipboardFilterImage" = "图片";
 "clipboardNoMatch" = "没有匹配的剪贴板记录";
 "clipboardClearSearch" = "重置筛选";
+"copyImage" = "复制图片";
+"imageCopied" = "图片已复制到剪贴板";
+"moreActions" = "更多操作";
+"etaSeconds" = "约 %d 秒";
+"etaMinutes" = "约 %d 分钟";
