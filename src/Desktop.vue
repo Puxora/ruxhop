@@ -14,6 +14,7 @@ import { isMacDesktop, useChrome } from './chrome'
 import { useAutoRefresh } from './composables/useAutoRefresh'
 import { useDeviceOrder } from './composables/useDeviceOrder'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
+import { incomingBytes, summarizeBatch } from './utils/transfers'
 import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
 import { centerLinkContext, normalizeCenterUrl } from './composables/useServiceConfig'
@@ -31,6 +32,7 @@ const {
   pending: req,
   host,
   sending,
+  isSending,
   dropped,
   droppedSize,
   droppedApprox,
@@ -95,8 +97,11 @@ function closeSettings() {
 const activeJobs = computed(() => v.value?.jobs ?? [])
 const recentJobs = computed(() => v.value?.recent ?? [])
 const groupedRecentJobs = computed(() => groupByDate(recentJobs.value))
+const stageBatch = computed(() => v.value?.batches?.find(batch => batch.peer === stagePeerId.value))
 const sendingJob = computed(() => activeJobs.value.find((j) => !j.incoming))
-const incomingJob = computed(() => activeJobs.value.find((j) => j.incoming))
+const incomingJob = computed(() =>
+  activeJobs.value.find(j => j.incoming && j.peer === stagePeerId.value) ||
+  activeJobs.value.find(j => j.incoming))
 
 const clipboardItems = computed<ClipboardDisplayItem[]>(() =>
   (v.value?.clipboard ?? []).map((item) => ({
@@ -165,18 +170,16 @@ const droppedPreview = computed(() => {
 const stageDevice = computed(() => devices.value.find((d) => d.id === stagePeerId.value))
 const stageActiveJob = computed(() => {
   if (!stagePeerId.value) return undefined
-  if (stageDirection.value === 'receive') {
-    return incomingJob.value?.peer === stagePeerId.value ? incomingJob.value : undefined
-  }
-  return sendingJob.value?.peer === stagePeerId.value ? sendingJob.value : undefined
+  const matching = activeJobs.value.filter(job => job.peer === stagePeerId.value &&
+    job.incoming === (stageDirection.value === 'receive'))
+  return matching.find(job => job.status === 'sending' || job.status === 'receiving') ?? matching[0]
 })
 
 const stageMode = computed<StageMode>(() => {
   if (stageActiveJob.value) return 'active'
   if (
     stageDirection.value === 'send' &&
-    v.value?.batch?.running &&
-    v.value.batch.peer === stagePeerId.value
+    stageBatch.value?.running
   ) {
     return 'active'
   }
@@ -195,9 +198,9 @@ const stageBatchMeta = computed(() => {
   if (stageDirection.value === 'receive') {
     const job = stageActiveJob.value
     const info = job?.batch
-    if (info && info.count > 1) {
+    if (job && info && info.count > 1) {
       const totalBytes = Math.max(info.totalBytes, info.offsetBytes + (job?.size || 0))
-      const doneBytes = Math.min(totalBytes, info.offsetBytes + (job?.done || 0))
+      const doneBytes = Math.min(totalBytes, incomingBytes(job, activeJobs.value, recentJobs.value))
       return {
         id: info.id,
         index: info.index,
@@ -221,27 +224,9 @@ const stageBatchMeta = computed(() => {
     return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
   }
 
-  const b = v.value?.batch
-  if (!b || b.peer !== stagePeerId.value) {
-    return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
-  }
-  const count = b.items.length
-  const sendingIdx = b.items.findIndex((i) => i.status === 'sending')
-  const doneCount = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
-  const index = sendingIdx >= 0 ? sendingIdx + 1 : Math.min(doneCount + 1, count)
-  const job = stageActiveJob.value
-  const activeContribution =
-    job && (job.status === 'sending' || job.status === 'verifying') ? job.done : 0
-  const totalBytes = Math.max(b.totalBytes || 0, (b.doneBytes || 0) + (job?.size || 0))
-  const doneBytes = Math.min(totalBytes, (b.doneBytes || 0) + activeContribution)
-  return {
-    id: b.id,
-    index,
-    count,
-    kind: b.kind,
-    doneBytes,
-    totalBytes,
-  }
+  const b = stageBatch.value
+  return b ? summarizeBatch(b, activeJobs.value)
+    : { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
 })
 
 // Background mini-pill when user backed out of an active transfer
@@ -262,17 +247,17 @@ useAutoRefresh(
     activeNav.value === 'devices' &&
     !props.settingsOpen,
   () => {
-    if (v.value?.center) void act('refreshDirectory')
-    void act('refresh')
+    void act('resume')
   },
   activeNav,
+  800,
 )
 
 watch(
   () =>
     activeNav.value === 'devices' &&
     !props.settingsOpen &&
-    Boolean(v.value?.center && !v.value.center.blocked),
+    Boolean(v.value?.center && !v.value.center.blocked && !v.value.center.watchEnabled),
   (visible, _previous, onCleanup) => {
     if (!visible) return
     // Ask the background heartbeat for a roster without blocking sign-in or sign-out.
@@ -422,8 +407,7 @@ function problem(e: unknown) {
 }
 
 async function refresh() {
-  if (v.value?.center) await center({ op: 'list' }).catch(problem)
-  await act('refresh')
+  await act('resume')
 }
 
 async function rename(nextName: string) {
@@ -530,12 +514,13 @@ function openStage(item: Device) {
   closeSettings()
   stagePeerId.value = item.id
   stageOutcome.value = undefined
-  if (incomingJob.value?.peer === item.id) {
+  if (!item.online) void act('refresh')
+  if (!isSending(item.id) && !dropped.value.length && activeJobs.value.some(j => j.incoming && j.peer === item.id)) {
     stageDirection.value = 'receive'
   } else {
     stageDirection.value = 'send'
   }
-  if (dropped.value.length && !sending.value) {
+  if (dropped.value.length && !isSending(item.id)) {
     void send('drop', item.id)
   }
 }
@@ -550,26 +535,21 @@ function openMiniJob() {
 
 function leaveStage() {
   clearIncomingBatch()
-  const shouldClearBatch =
-    v.value?.batch && !v.value.batch.running && v.value.batch.peer === stagePeerId.value
   stagePeerId.value = ''
   stageOutcome.value = undefined
-  if (shouldClearBatch) {
-    void act('batchClear')
-  }
 }
 
 function resetStage() {
   clearIncomingBatch()
   stageOutcome.value = undefined
   stageDirection.value = 'send'
-  if (v.value?.batch && !v.value.batch.running) {
-    void act('batchClear')
+  if (stageBatch.value && !stageBatch.value.running) {
+    void act('batchClear', { id: stagePeerId.value, batchId: stageBatch.value.id })
   }
 }
 
 function stagePick(op: 'pick' | 'folder') {
-  if (!stagePeerId.value || sending.value) return
+  if (!stagePeerId.value || isSending(stagePeerId.value)) return
   clearIncomingBatch()
   stageOutcome.value = undefined
   stageDirection.value = 'send'
@@ -578,12 +558,10 @@ function stagePick(op: 'pick' | 'folder') {
 
 function stageCancel() {
   clearIncomingBatch()
-  if (stageDirection.value === 'receive' && incomingJob.value) {
-    void act('cancel', { id: incomingJob.value.id })
-  } else if (v.value?.batch?.running) {
-    void act('batchStop')
-  } else if (sendingJob.value) {
-    void act('cancel', { id: sendingJob.value.id })
+  if (stageDirection.value === 'send' && stageBatch.value?.running) {
+    void act('batchStop', { id: stageBatch.value.id })
+  } else if (stageActiveJob.value) {
+    void act('cancelBatch', { id: stageActiveJob.value.id })
   }
 }
 
@@ -701,6 +679,8 @@ const modalTitle = computed(() => {
 
 // A receipt may arrive before the first progress snapshot for a small photo.
 function showIncoming(job: Job) {
+  if ((stagePeerId.value && (stagePeerId.value !== job.peer || stageDirection.value === 'send')) ||
+      (!stagePeerId.value && sending.value) || activeNav.value !== 'devices' || props.settingsOpen || panel.value) return
   closeSettings()
   close()
   stagePeerId.value = job.peer
@@ -714,7 +694,8 @@ function showBatchResult(result: IncomingBatchResult) {
 
 const receipts = incomingReceipts((job) => {
   const successful = job.status === 'done'
-  const active = incomingJob.value
+  const active = activeJobs.value.find(j => j.incoming && j.peer === job.peer && j.id !== job.id &&
+    !receipts.completed(j.id) && j.batch?.id === job.batch?.id)
   const visible = lastIncomingJobId !== job.id ||
     (stageDirection.value === 'receive' && stagePeerId.value === job.peer)
   const result = finishIncomingBatchItem(
@@ -724,8 +705,9 @@ const receipts = incomingReceipts((job) => {
     },
     successful,
   )
-  if (!visible || (active && active.id !== job.id && !receipts.completed(active.id))) return
+  if (!visible || active) return
   if (lastIncomingJobId !== job.id) showIncoming(job)
+  if (stagePeerId.value !== job.peer || stageDirection.value !== 'receive') return
   if (result) {
     showBatchResult(result)
   } else if (!successful || !job.batch || job.batch.count <= 1) {
@@ -752,9 +734,9 @@ watch(v, (view) => {
 })
 
 watch(
-  [() => v.value?.batch?.id, () => v.value?.batch?.running, () => sending.value],
+  [() => stageBatch.value?.id, () => stageBatch.value?.running, () => isSending(stagePeerId.value)],
   ([id, running], [previous, wasRunning, wasSending]) => {
-    const b = v.value?.batch
+    const b = stageBatch.value
     if (!b || stageDirection.value !== 'send' || b.peer !== stagePeerId.value) return
     if (running) {
       stageOutcome.value = undefined
@@ -796,7 +778,7 @@ watch(
 
 watch(dropped, (list) => {
   if (!list.length) return
-  if (dropSource.value === 'drop' && stagePeerId.value && !sending.value) {
+  if (dropSource.value === 'drop' && stagePeerId.value && !isSending(stagePeerId.value)) {
     stageOutcome.value = undefined
     stageDirection.value = 'send'
     void send('drop', stagePeerId.value)
@@ -885,6 +867,9 @@ watch(
     @remove-clipboard="handleRemoveClipboard"
     @clear-clipboard="handleClearClipboard"
     @clipboard-error="problem"
+    @cancel-item="(id, index) => act('batchCancelItem', { id, index })"
+    @stop-batch="(id) => act('batchStop', { id })"
+    @retry-batch="(peer) => send('batchRetry', peer)"
     @cancel-job="(id) => act('cancel', { id })"
     @reveal-job="(id) => act('reveal', { id })"
     @delete-job="(id) => act('removeHistory', { id })"

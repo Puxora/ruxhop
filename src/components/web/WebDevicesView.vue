@@ -23,6 +23,9 @@ import type { LinkInfo } from '../../utils/links'
 import { centerLinkContext } from '../../composables/useServiceConfig'
 import { linkLabel } from '../../utils/links'
 import TransferCard from '../TransferCard.vue'
+import type { Batch } from '../../account'
+import TransferBadge from '../TransferBadge.vue'
+import BatchActivity from '../BatchActivity.vue'
 import TransferStage, { type StageMode } from '../TransferStage.vue'
 
 const props = defineProps<{
@@ -42,6 +45,7 @@ const props = defineProps<{
   stagePeerKind: string
   stagePeerMeta: string
   stagePeerOnline: boolean
+  batches: Batch[]
   stageMode: StageMode
   stageDirection: 'send' | 'receive'
   stagePhase?: string
@@ -78,6 +82,7 @@ const emit = defineEmits<{
   leaveStage: []
   pickFiles: []
   cancelTransfer: []
+  cancelItem: [id: string, index: number]
   retryTransfer: []
   saveReceived: [url?: string, all?: boolean]
   resetTransfer: []
@@ -91,6 +96,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const currentBatch = computed(() => props.batches.find(b => b.peer === props.stagePeerId))
 const menuOpen = ref(false)
 const menuRef = ref<HTMLElement>()
 
@@ -222,7 +228,14 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
     </header>
 
     <div class="win-detail-stage">
+      <BatchActivity
+        v-if="stageDirection === 'send' && currentBatch?.running && currentBatch.items.length > 1"
+        :batch="currentBatch"
+        @stop="emit('cancelTransfer')"
+        @cancel-item="(id, index) => emit('cancelItem', id, index)"
+      />
       <TransferStage
+        v-else
         hide-header
         :peer-name="stagePeerName || guestOwner || ''"
         :peer-kind="stagePeerKind"
@@ -322,6 +335,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
             <div class="win-device-icon">
               <component :is="deviceIcon(d.kind)" />
             </div>
+            <TransferBadge :peer="d.id" :batch="batches.find(b => b.peer === d.id)" />
           </div>
           <div class="win-device-name">{{ d.name }}</div>
           <div class="win-device-meta">

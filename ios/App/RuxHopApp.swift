@@ -20,7 +20,8 @@ final class DeviceModel: ObservableObject {
     @Published var state: DeviceState?
     @Published private(set) var startupError: String?
     @Published var message: String?
-    @Published var sending = false
+    @Published private(set) var sendingPeers: [String: (saved: Int, count: Int)] = [:]
+    var sending: Bool { !sendingPeers.isEmpty }
     @Published var reconnecting = false
     @Published var activeTab: MainTab = .home
     @Published var clipboardUnread = 0
@@ -139,7 +140,7 @@ final class DeviceModel: ObservableObject {
             catch { show(error) }
         }
         do {
-            apply(try await client.call("refresh"))
+            apply(try await client.call("resume"))
             try? await Task.sleep(nanoseconds: 900_000_000)
             guard !Task.isCancelled else { return }
             apply(try await client.call("view"))
@@ -152,10 +153,7 @@ final class DeviceModel: ObservableObject {
         let now = Date()
         guard now.timeIntervalSince(lastSilentRefreshAt) >= 3 else { return }
         lastSilentRefreshAt = now
-        if state?.center != nil, let updated = try? await client.account(["op": "list"]) {
-            apply(updated)
-        }
-        if let refreshed = try? await client.call("refresh") {
+        if let refreshed = try? await client.call("resume") {
             apply(refreshed)
         }
     }
@@ -226,7 +224,7 @@ final class DeviceModel: ObservableObject {
             guard !Task.isCancelled else { return }
 
             if coldResume && previousOnline > 0 {
-                _ = try? await client.call("refresh")
+                _ = try? await client.call("resume")
                 var resolved = initial
                 for _ in 0..<4 {
                     if resolved.devices.filter(\.online).count >= previousOnline { break }
@@ -239,11 +237,11 @@ final class DeviceModel: ObservableObject {
             } else {
                 reconnecting = false
                 apply(initial)
-                _ = try? await client.call("refresh")
+                _ = try? await client.call("resume")
             }
 
             while !Task.isCancelled {
-                try await Task.sleep(nanoseconds: 800_000_000)
+                try await Task.sleep(nanoseconds: sending || state?.jobs.isEmpty == false ? 300_000_000 : 550_000_000)
                 let next = try await client.call("view")
                 guard !Task.isCancelled else { return }
                 apply(next)
@@ -259,21 +257,21 @@ final class DeviceModel: ObservableObject {
     }
 
     func send(_ urls: [URL], to peer: String, cleanupFolder: URL? = nil) {
-        guard !sending, !urls.isEmpty else {
+        guard !urls.isEmpty, sendingPeers[peer] == nil else {
             if let cleanupFolder { try? FileManager.default.removeItem(at: cleanupFolder) }
             return
         }
-        sending = true
+        sendingPeers[peer] = (0, urls.count)
         activeTab = .transfers
         Task {
             defer {
-                sending = false
+                sendingPeers[peer] = nil
                 if let cleanupFolder { try? FileManager.default.removeItem(at: cleanupFolder) }
             }
             do {
-                let batch = FileBatch(urls)
-                for (index, file) in urls.enumerated() {
-                    try await client.send(file, to: peer, batch: batch.info(index))
+                let browser = state?.devices.first { $0.id == peer }?.kind == "web"
+                try await client.sendFiles(urls, to: peer, browser: browser) { _ in
+                    sendingPeers[peer]?.saved += 1
                 }
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 message = t("done")

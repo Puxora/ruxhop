@@ -226,6 +226,7 @@ struct TransfersScreen: View {
         case "hashing": return t("statusHashing")
         case "verifying": return t("statusVerifying")
         case "waiting": return t("statusWaiting")
+        case "connecting": return t("connecting")
         default: return t(status)
         }
     }
@@ -277,7 +278,7 @@ struct TransfersScreen: View {
                             }
                         }
                         if job.size > 0 {
-                            Text("\(ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))")
+                            Text("\(ByteCountFormatter.string(fromByteCount: job.processed, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .layoutPriority(1)
@@ -296,7 +297,7 @@ struct TransfersScreen: View {
                 .accessibilityLabel(t("stopTransfer"))
             }
             if job.size > 0 {
-                ProgressView(value: Double(min(job.done, job.size)), total: Double(job.size))
+                ProgressView(value: Double(min(job.processed, job.size)), total: Double(job.size))
             }
         }
         .padding(.vertical, 4)

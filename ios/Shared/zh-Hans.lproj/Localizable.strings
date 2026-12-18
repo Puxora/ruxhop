@@ -147,6 +147,7 @@
 "statusDenied" = "已拒绝";
 "statusCancelled" = "已取消";
 "statusDone" = "已完成";
+"sentCount" = "已发 %d/%d";
 "statusSending" = "发送中";
 "statusReceiving" = "接收中";
 "statusHashing" = "校验中";

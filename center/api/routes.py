@@ -3,6 +3,7 @@ from fastapi import APIRouter, Header, Request
 from core.errors import response
 from schema.requests import Signed
 from service.accounts import dispatch
+from service.presence import wait_for_change
 from service.relay import admit_device
 
 router = APIRouter()
@@ -17,6 +18,11 @@ def health():
 def relay_admission(x_iroh_endpoint_id: str | None = Header(default=None)) -> bool:
     # Internal iroh-relay handshake. Only HTTP 200 with literal true grants access.
     return admit_device(x_iroh_endpoint_id)
+
+
+@router.post("/v1/device/watch")
+async def watch_devices(packet: Signed, request: Request):
+    return response(data=await wait_for_change(packet, request.is_disconnected))
 
 
 @router.post("/v1/auth/login")

@@ -359,10 +359,11 @@ private fun ActiveTransferRow(
     val palette = RuxHopUi.palette
     val accent = MaterialTheme.colorScheme.primary
     val fontScale = LocalDensity.current.fontScale
+    val processed = if (job.status == "hashing") job.prepared else job.done
     val isDataPhase = job.status == "sending" || job.status == "receiving"
     val speedText = if (isDataPhase && telemetry != null) speedLabel(telemetry.bytesPerSec) else null
     val etaText = if (isDataPhase && telemetry != null) etaLabel(telemetry.etaSeconds) else null
-    val percent = if (job.size > 0L) ((job.done.toDouble() / job.size.toDouble()) * 100.0).toInt().coerceIn(0, 100) else 0
+    val percent = if (job.size > 0L) ((processed.toDouble() / job.size.toDouble()) * 100.0).toInt().coerceIn(0, 100) else 0
 
     Column(
         modifier = Modifier
@@ -457,7 +458,7 @@ private fun ActiveTransferRow(
                     val allowEta = maxWidth >= 280.dp && fontScale < 1.25f
                     val bytesText = stringResource(
                         R.string.transfer_bytes,
-                        sizeLabel(job.done),
+                        sizeLabel(processed),
                         sizeLabel(job.size),
                     )
 
@@ -752,6 +753,8 @@ private fun statusLabel(status: String): String = stringResource(
         "sending" -> R.string.status_sending
         "receiving" -> R.string.status_receiving
         "hashing" -> R.string.status_hashing
+        "connecting" -> R.string.connecting
+        "packing" -> R.string.preparing
         "verifying" -> R.string.status_verifying
         "waiting" -> R.string.status_waiting
         else -> R.string.transfer_failed

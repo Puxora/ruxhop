@@ -21,6 +21,7 @@ export interface Center {
   relay?: string | null
   url: string
   account: string
+  watchEnabled?: boolean
   disconnected?: boolean
   expires: number
   blocked?: boolean
@@ -68,6 +69,8 @@ export interface BatchItem {
   size?: number
   status: 'queued' | 'sending' | 'done' | 'failed' | 'cancelled' | 'denied'
   error?: string
+  phase?: string
+  progress?: number
 }
 export interface Batch {
   id?: string

@@ -90,6 +90,7 @@ const isDataTransferring = computed(
     isActive.value &&
     (props.phase === 'sending' ||
       props.phase === 'receiving' ||
+      (props.phase === 'hashing' && displayTotalBytes.value > 0) ||
       (isMultiBatch.value && displayDoneBytes.value > 0)),
 )
 const isIndeterminate = computed(() => isActive.value && !isDataTransferring.value)

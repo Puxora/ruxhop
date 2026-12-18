@@ -87,9 +87,10 @@ impl Engine {
             hints: vec![*addr],
         })
     }
-    fn beacon(&self) -> Option<String> {
+    fn beacon(&self, invite: bool) -> Option<String> {
         let s = self.lock();
-        if let Some(inv) = &s.invite
+        if invite
+            && let Some(inv) = &s.invite
             && inv.until > now()
         {
             // The locator is public. The TLS channel comparison, never this number, authenticates a LAN join.
@@ -99,7 +100,11 @@ impl Engine {
                 self.id(),
                 inv.locator
             ))
-        } else if s.authorized() && s.members().count() > 1 && s.member(&self.id()).is_some() {
+        } else if !invite
+            && s.authorized()
+            && s.members().count() > 1
+            && s.member(&self.id()).is_some()
+        {
             Some(format!(
                 "{BEACON} {} {}",
                 self.port(),
@@ -109,7 +114,7 @@ impl Engine {
             None
         }
     }
-    fn observe(&self, buf: &[u8], src: SocketAddr) -> Option<()> {
+    fn observe(&self, buf: &[u8], src: SocketAddr) -> Option<bool> {
         let mut fields = std::str::from_utf8(buf).ok()?.split_ascii_whitespace();
         if fields.next()? != BEACON {
             return None;
@@ -119,7 +124,9 @@ impl Engine {
             return None;
         }
         let tag = fields.next()?;
-        let key = if let Some(code) = fields.next() {
+        let next = fields.next();
+        let request = next == Some("?");
+        let key = if let Some(code) = next.filter(|_| !request) {
             if tag == self.id() || code.len() != 6 || !code.bytes().all(|c| c.is_ascii_digit()) {
                 return None;
             }
@@ -139,41 +146,87 @@ impl Engine {
         if hints.len() < 128 {
             let prev = hints.insert(key.clone(), (a, now()));
             if key.len() == 64 && prev.map(|v| v.0) != Some(a) {
-                self.wake.notify_one()
+                drop(hints);
+                self.lock().probing.remove(&key);
+                self.wake.notify_one();
             }
         }
-        Some(())
+        Some(request)
     }
     pub(crate) fn discovery(self: &Arc<Self>) {
         if cfg!(any(test, target_os = "ios")) {
             return;
         }
-        for port in PORTS {
-            self.listen_on(port);
-        }
-    }
-    fn listen_on(self: &Arc<Self>, port: u16) {
-        let Ok((sock, senders)) = listener(port) else {
-            return;
-        };
         let app = self.clone();
         tokio::spawn(async move {
-            let mut clock = interval(Duration::from_secs(3));
-            let mut buf = [0u8; 200];
+            let mut previous = app.local_hints();
+            previous.sort_unstable();
+            let mut tick = interval(Duration::from_secs(2));
+            let mut last = std::time::Instant::now();
             loop {
                 tokio::select! {
                     _=app.closed()=>break,
-                    _=clock.tick()=>{
-                        if let Some(message)=app.beacon(){
-                            for tx in &senders{let _=tx.send_to(message.as_bytes(),(MULTICAST,port)).await;}
+                    _=tick.tick()=>{}
+                }
+                let mut current = app.local_hints();
+                current.sort_unstable();
+                if previous != current || last.elapsed() > Duration::from_secs(5) {
+                    previous = current;
+                    if let Ok(mut hints) = app.hints.lock() {
+                        hints.clear();
+                    }
+                    app.resume();
+                }
+                last = std::time::Instant::now();
+            }
+        });
+        for port in PORTS {
+            let engine = self.clone();
+            tokio::spawn(async move {
+                let mut changes = engine.rediscover.subscribe();
+                loop {
+                    changes.borrow_and_update();
+                    tokio::select! {
+                        _=engine.closed()=>break,
+                        _=changes.changed()=>{},
+                        _=engine.listen_on(port)=>tokio::time::sleep(Duration::from_millis(500)).await,
+                    }
+                }
+            });
+        }
+    }
+
+    async fn listen_on(&self, port: u16) {
+        let Ok((sock, senders)) = listener(port) else {
+            return;
+        };
+        let mut buf = [0u8; 200];
+        let mut count = 0;
+        let mut next = tokio::time::Instant::now();
+        loop {
+            tokio::select! {
+                _=tokio::time::sleep_until(next)=>{
+                    for message in [self.beacon(false), self.beacon(true)].into_iter().flatten() {
+                        let request=if count<3 && message.split_ascii_whitespace().count()==3 {
+                            Some(format!("{message} ?"))
+                        } else {None};
+                        for tx in &senders {
+                            let _=tx.send_to(message.as_bytes(),(MULTICAST,port)).await;
+                            if let Some(q)=&request {
+                                let _=tx.send_to(q.as_bytes(),(MULTICAST,port)).await;
+                            }
                         }
                     }
-                    result=sock.recv_from(&mut buf)=>{
-                        let Ok((len,src))=result else{break};
-                        app.observe(&buf[..len],src);
+                    count=(count+1).min(4);
+                    next=tokio::time::Instant::now()+if count<3 {Duration::from_millis(300)} else {Duration::from_secs(3)};
+                }
+                result=sock.recv_from(&mut buf)=>{
+                    let Ok((len,src))=result else{break};
+                    if self.observe(&buf[..len],src)==Some(true) && let Some(answer)=self.beacon(false) {
+                        let _=sock.send_to(answer.as_bytes(),(src.ip(),port)).await;
                     }
                 }
             }
-        });
+        }
     }
 }

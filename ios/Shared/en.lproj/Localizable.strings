@@ -147,6 +147,7 @@
 "statusDenied" = "Declined";
 "statusCancelled" = "Cancelled";
 "statusDone" = "Complete";
+"sentCount" = "Sent %d/%d";
 "statusSending" = "Sending";
 "statusReceiving" = "Receiving";
 "statusHashing" = "Hashing";

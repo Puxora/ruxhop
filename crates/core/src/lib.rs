@@ -7,6 +7,7 @@ mod discovery;
 pub mod mobile;
 mod network;
 mod pairing;
+mod presence;
 mod route_scope;
 mod state;
 #[cfg(test)]
@@ -61,6 +62,8 @@ pub struct Engine {
     internet: bool,
     data: Mutex<State>,
     wake: Notify,
+    rediscover: tokio::sync::watch::Sender<u64>,
+    hash_slots: Semaphore,
     directory_wake: Notify,
     directory_updates: tokio::sync::watch::Sender<()>,
     heartbeat_cancel: tokio::sync::watch::Sender<u64>,
@@ -109,6 +112,8 @@ impl Engine {
             inbox,
             internet,
             wake: Notify::new(),
+            rediscover: tokio::sync::watch::channel(0).0,
+            hash_slots: Semaphore::new(2),
             directory_wake: Notify::new(),
             directory_updates: tokio::sync::watch::channel(()).0,
             heartbeat_cancel: tokio::sync::watch::channel(0).0,
@@ -122,6 +127,7 @@ impl Engine {
         });
         this.start();
         this.heartbeat();
+        this.watch_directory();
         Ok(this)
     }
     pub fn id(&self) -> String {
@@ -163,13 +169,15 @@ impl Engine {
             "leaveGroup" => self.leave_group()?,
             "preference" => self.preference(id, name, args["auto"] == true)?,
             "autoAll" => self.set_auto_all(args["value"] == true)?,
-            "refresh" => self.wake.notify_one(),
+            "refresh" => self.refresh_routes(),
+            "resume" => self.resume(),
             "refreshDirectory" => self.directory_wake.notify_one(),
             "dismiss" => self.lock().error = None,
             "clear" => self.clear_history()?,
             "removeHistory" => self.remove_history(id)?,
             "clipboardRemove" => self.remove_clipboard(id)?,
             "clipboardClear" => self.clear_clipboard(),
+            "cancelBatch" => self.cancel_transfer(id, true)?,
             "cancel" => {
                 let mut s = self.lock();
                 if s.jobs.contains_key(id) {
@@ -221,11 +229,12 @@ impl Engine {
         }
         let code = e.to_string();
         match code.as_str() {
-            "name" | "owner" | "busy" | "expired" | "bound" | "invalid" | "no_group"
-            | "unknown" | "invite" | "filename" | "file" | "denied" | "offline" | "save"
-            | "cancelled" | "limit" | "address" | "removed" | "centerOffline" | "credentials"
-            | "centerConnect" | "centerTimeout" | "rate" | "conflict" | "clock" | "missing"
-            | "oauthFailed" | "updateCheckFailed" | "shortcutConflict" | "shortcutInvalid" => code,
+            "batchCancelled" | "sourceRead" | "sourceChanged" | "name" | "owner" | "busy"
+            | "expired" | "bound" | "invalid" | "no_group" | "unknown" | "invite" | "filename"
+            | "file" | "denied" | "offline" | "save" | "cancelled" | "limit" | "address"
+            | "removed" | "centerOffline" | "credentials" | "centerConnect" | "centerTimeout"
+            | "rate" | "conflict" | "clock" | "missing" | "oauthFailed" | "updateCheckFailed"
+            | "shortcutConflict" | "shortcutInvalid" => code,
             _ => "failed".into(),
         }
     }

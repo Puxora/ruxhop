@@ -151,6 +151,8 @@
     "queued": "Queued"
   },
   "error": {
+    "sourceRead": "Could not read the file. Check its location and access permissions.",
+    "sourceChanged": "The file changed. Select it again.",
     "guestModule": "Could not load the connection module. Refresh the page and try again.",
     "guestInit": "Could not create a guest identity. Try an up-to-date browser.",
     "guestLookup": "Owner device not found. Check that internet transfers are enabled.",
@@ -498,6 +500,7 @@
   "navCode": "Code",
   "navClipboard": "Clipboard",
   "navHistory": "Transfers",
+  "batchActivity": "{active} active · {saved}/{count} complete",
   "navSettings": "Settings",
   "navSignIn": "Sign in",
   "connectHeading": "Connect your devices",

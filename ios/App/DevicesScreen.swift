@@ -169,15 +169,18 @@ struct DevicesScreen: View {
     }
 
     private func deviceRow(_ device: Device) -> some View {
-        HStack(spacing: 8) {
+        let activity = model.sendingPeers[device.id].map { progress in
+            progress.count == 1 ? t("statusSending") : String(format: t("sentCount"), progress.saved, progress.count)
+        }
+        return HStack(spacing: 8) {
             Button {
-                if model.sending {
+                if activity != nil {
                     model.activeTab = .transfers
                 } else {
                     sendTarget = device
                 }
             } label: {
-                DeviceRowView(device: device, center: state.center)
+                DeviceRowView(device: device, center: state.center, activity: activity)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

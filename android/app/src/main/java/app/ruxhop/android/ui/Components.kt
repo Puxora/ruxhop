@@ -381,6 +381,7 @@ internal fun DeviceRowView(
     device: Device,
     center: Center? = null,
     showChevron: Boolean = false,
+    activity: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = RuxHopUi.palette
@@ -443,7 +444,9 @@ internal fun DeviceRowView(
             )
         }
 
-        device.latencyMs?.let { ms ->
+        if (activity != null) {
+            Text(text = activity, style = MaterialTheme.typography.labelMedium, color = accent)
+        } else device.latencyMs?.let { ms ->
             Text(
                 text = stringResource(R.string.latency_only, ms),
                 style = MaterialTheme.typography.labelMedium.copy(

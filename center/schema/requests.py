@@ -53,6 +53,11 @@ class Poll(Member):
     transferring: bool = False
 
 
+class Watch(Member):
+    cursor: Token
+    announce: bool = False
+
+
 class Remove(Member):
     target: Key
 

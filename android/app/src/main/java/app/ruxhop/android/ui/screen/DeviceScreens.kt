@@ -78,6 +78,7 @@ import app.ruxhop.android.ui.clockTimeLabel
 import app.ruxhop.android.ui.deviceConnectionLabel
 import app.ruxhop.android.ui.resolveRouteLabelRes
 import app.ruxhop.android.ui.sizeLabel
+import app.ruxhop.android.data.SendProgress
 import app.ruxhop.android.ui.theme.RuxHopUi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,7 +88,7 @@ import java.util.Locale
 @Composable
 internal fun DevicesScreen(
     state: DeviceState,
-    sending: Boolean,
+    sendingPeers: Map<String, SendProgress>,
     showOfflineDevices: Boolean,
     onToggleShowOffline: (Boolean) -> Unit,
     onManualRefresh: suspend () -> Unit,
@@ -230,8 +231,9 @@ internal fun DevicesScreen(
                                         DeviceActionRow(
                                             device = device,
                                             center = state.center,
+                                            progress = sendingPeers[device.id],
                                             onTap = {
-                                                if (sending) onGoTransfers() else sendTarget = device
+                                                if (device.id in sendingPeers) onGoTransfers() else sendTarget = device
                                             },
                                             onInfo = { onOpenDetails(device) },
                                         )
@@ -287,8 +289,9 @@ internal fun DevicesScreen(
                                             DeviceActionRow(
                                                 device = device,
                                                 center = state.center,
+                                                progress = sendingPeers[device.id],
                                                 onTap = {
-                                                    if (sending) onGoTransfers() else sendTarget = device
+                                                    if (device.id in sendingPeers) onGoTransfers() else sendTarget = device
                                                 },
                                                 onInfo = { onOpenDetails(device) },
                                             )
@@ -426,6 +429,7 @@ internal fun DevicesScreen(
 private fun DeviceActionRow(
     device: Device,
     center: Center?,
+    progress: SendProgress?,
     onTap: () -> Unit,
     onInfo: () -> Unit,
 ) {
@@ -438,7 +442,12 @@ private fun DeviceActionRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(modifier = Modifier.weight(1f)) {
-            DeviceRowView(device = device, center = center)
+            val activity = when {
+                progress == null -> null
+                progress.count == 1 -> stringResource(R.string.status_sending)
+                else -> stringResource(R.string.sent_count, progress.saved, progress.count)
+            }
+            DeviceRowView(device = device, center = center, activity = activity)
         }
         IconButton(
             onClick = onInfo,

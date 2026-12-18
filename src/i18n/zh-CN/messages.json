@@ -151,6 +151,8 @@
     "queued": "排队中"
   },
   "error": {
+    "sourceRead": "无法读取源文件，请检查文件位置和访问权限",
+    "sourceChanged": "源文件已更改，请重新选择文件",
     "guestModule": "连接模块加载失败，请刷新网页后重试",
     "guestInit": "浏览器无法创建临时身份，请用最新版浏览器重试",
     "guestLookup": "未查到管理设备，请确认电脑已开启互联网互传",
@@ -497,7 +499,8 @@
   "navDevices": "我的设备",
   "navCode": "连接码",
   "navClipboard": "剪贴板",
-  "navHistory": "传输记录",
+  "navHistory": "传输",
+  "batchActivity": "{active} 项进行中 · 已完成 {saved}/{count}",
   "navSettings": "设置",
   "navSignIn": "登录账号",
   "connectHeading": "连接你的设备",

@@ -50,6 +50,18 @@ test('3 then 9 photos completed between desktop polls, no stale replay or duplic
   assert.equal(ledger.state.value, undefined)
 })
 
+test('the highest index can arrive first without ending a parallel batch', t => {
+  mockValue(t, 'window', { setTimeout, clearTimeout })
+  const ledger = useIncomingBatch()
+  const [a,b,c] = group('a','parallel',3)
+  const finish = job => ledger.finishItem(received(job), () => assert.fail('stale timeout'))
+  assert.equal(finish(c), null)
+  assert.equal(finish(b), null)
+  assert.equal(finish(b), null)
+  assert.equal(finish(a).outcomeCount, 3)
+  assert.equal(ledger.state.value, undefined)
+})
+
 test('slow pauses, retries and interleaved peers count only distinct saved indices', async t => {
   mockValue(t,'window',{setTimeout,clearTimeout})
   const ledger = useIncomingBatch(12)

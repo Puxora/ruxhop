@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 pub struct Mobile {
     runtime: Runtime,
     engine: Arc<Engine>,
+    send_slots: tokio::sync::Semaphore,
 }
 #[derive(Deserialize)]
 struct Options {
@@ -74,7 +75,11 @@ impl Mobile {
                 return Err(err);
             }
         }
-        Ok(Self { runtime, engine })
+        Ok(Self {
+            runtime,
+            engine,
+            send_slots: tokio::sync::Semaphore::new(3),
+        })
     }
     fn call(&self, input: &[u8]) -> Result<Value> {
         let args: Value = serde_json::from_slice(input)?;
@@ -122,6 +127,7 @@ impl Mobile {
                     .get("batch")
                     .map(|v| serde_json::from_value(v.clone()))
                     .transpose()?;
+                let _slot = self.runtime.block_on(self.send_slots.acquire())?;
                 self.runtime.block_on(self.engine.send_with_batch(
                     value("id")?,
                     path,

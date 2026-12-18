@@ -1,5 +1,5 @@
-import { ref } from 'vue'
-import type { Batch, BatchInfo } from '../account'
+import { computed, reactive, shallowReactive } from 'vue'
+import type { Batch, BatchInfo, BatchItem } from '../account'
 import type { Guest } from '../wasm/ruxhop_web'
 
 export const WEB_LIMIT = 128 * 1024 * 1024 * 1024
@@ -14,176 +14,171 @@ function nextBatchId(): string {
   return `b${Date.now().toString(16)}${Math.random().toString(16).slice(2, 6)}`
 }
 
-type BatchAwareGuest = Guest & {
-  send_file: (name: string, size: number, reader: unknown, batchJson?: string) => Promise<void>
-  send_file_to: (
-    peer: string,
-    name: string,
-    size: number,
-    reader: unknown,
-    batchJson?: string,
-  ) => Promise<void>
-}
-
 export interface BatchRecord {
+  peer: string
   name: string
   size: number
   status: 'done' | 'failed' | 'cancelled' | 'denied'
 }
 
-export function useBatch(onRecord?: (record: BatchRecord) => void) {
-  const batch = ref<Batch>()
-  const progress = ref(0)
-  const total = ref(0)
-  const phase = ref<'hashing' | 'connecting' | 'waiting' | 'sending' | 'verifying'>('sending')
+interface Lane {
+  batch: Batch
+  files: (File | undefined)[]
+  endpoint: Guest
+}
+interface Upload {
+  lane: Lane
+  item: BatchItem
+  timer?: number
+}
 
-  let files: (File | undefined)[] = []
-  let stopped = false
-  let running: Guest | undefined
-  let idleTimer = 0
+export function useBatch(selected: () => string, onRecord?: (record: BatchRecord) => void) {
+  const lanes = shallowReactive(new Map<string, Lane>())
+  const tasks = new Map<string, Upload>()
+  const batches = computed(() => Array.from(lanes.values(), lane => lane.batch))
+  const batch = computed(() => lanes.get(selected())?.batch)
+  const busy = computed(() => batches.value.some(b => b.running))
+  const current = computed(() => batch.value?.items.find(i => i.status === 'sending'))
+  const progress = computed(() => current.value?.progress || 0)
+  const total = computed(() => current.value?.size || 0)
+  const phase = computed(() => current.value?.phase)
 
-  function clearIdleTimer() {
-    if (idleTimer) {
-      clearTimeout(idleTimer)
-      idleTimer = 0
-    }
+  // Each slot owns one file stream. Hand it directly to the oldest waiting worker.
+  const waiters: Array<() => void> = []
+  let available = 6
+  async function acquire() {
+    if (available) available--
+    else await new Promise<void>(resolve => waiters.push(resolve))
+  }
+  function release() {
+    const next = waiters.shift()
+    if (next) next()
+    else available++
   }
 
-  function touchProgress(done: number, nextPhase?: string, nextTotal?: number) {
-    progress.value = done
-    if (typeof nextTotal === 'number') total.value = nextTotal
-    if (
-      nextPhase === 'hashing' ||
-      nextPhase === 'connecting' ||
-      nextPhase === 'waiting' ||
-      nextPhase === 'sending' ||
-      nextPhase === 'verifying'
-    ) {
-      phase.value = nextPhase
-    }
-    if (running) {
-      clearIdleTimer()
-      // Waiting for recipient approval uses a longer window; active streaming uses idle timeout.
-      const waitMs = phase.value === 'waiting' ? 130_000 : IDLE_TIMEOUT_MS
-      idleTimer = window.setTimeout(() => running?.cancel(), waitMs)
-    }
+  function touchProgress(key: string, done: number, nextPhase: string) {
+    const task = tasks.get(key)
+    if (!task || task.item.status !== 'sending') return
+    task.item.progress = done
+    task.item.phase = nextPhase
+    clearTimeout(task.timer)
+    const timeout = nextPhase === 'waiting' ? 130_000 : IDLE_TIMEOUT_MS
+    task.timer = window.setTimeout(() => task.lane.endpoint.cancel_file(key), timeout)
   }
 
-  function stop() {
-    stopped = true
-    clearIdleTimer()
-    running?.cancel()
-    batch.value?.items.forEach((i) => {
-      if (i.status === 'queued') i.status = 'cancelled'
-    })
+  function cancelItem(id: string, index: number) {
+    const lane = Array.from(lanes.values()).find(lane => lane.batch.id === id)
+    const item = lane?.batch.items[index]
+    if (!lane || !item || !['sending', 'queued'].includes(item.status)) return
+    const key = id + ':' + (index + 1)
+    if (item.status === 'sending') lane.endpoint.cancel_file(key)
+    item.status = 'cancelled'
   }
 
+  function stop(id = batch.value?.id) {
+    const group = batches.value.find(b => b.id === id)
+    if (group?.running && id) group.items.forEach((_, index) => cancelItem(id, index))
+  }
   function clear() {
-    stop()
-    files = []
-    batch.value = undefined
+    if (!batch.value?.running) lanes.delete(selected())
+  }
+  function clearFinished() {
+    for (const group of batches.value) {
+      if (!group.running) lanes.delete(group.peer)
+    }
+  }
+  function resetBatches() {
+    for (const group of batches.value) stop(group.id)
+    lanes.clear()
   }
 
-  async function send(endpoint: Guest, peer: string, picked?: File[]) {
-    if (running) throw 'busy'
-    if (picked) {
-      if (picked.length > 500) throw 'limit'
-      files = picked
-      const allImages = picked.length > 0 && picked.every(isImageFile)
-      const totalBytes = picked.reduce((sum, f) => sum + (f?.size || 0), 0)
-      batch.value = {
-        id: nextBatchId(),
-        peer,
-        kind: allImages ? 'image' : undefined,
-        totalBytes,
-        doneBytes: 0,
-        running: false,
-        items: files.map((file) => ({ name: file!.name, size: file!.size, status: 'queued' })),
-      }
+  async function upload(lane: Lane, index: number) {
+    const { batch: group, files, endpoint } = lane
+    const item = group.items[index]!
+    const file = files[index]!
+    const key = group.id + ':' + (index + 1)
+    const info: BatchInfo = {
+      id: group.id!, index: index + 1, count: group.items.length,
+      totalBytes: group.totalBytes!, offsetBytes: group.doneBytes!, kind: group.kind,
     }
-    const current = batch.value
-    if (!current || current.peer !== peer) return
-    current.id = current.id || nextBatchId()
-    let totalBytes = 0
-    let completedBytes = 0
-    for (const [idx, item] of current.items.entries()) {
-      const size = files[idx]?.size ?? item.size ?? 0
-      item.size = size
-      totalBytes += size
-      if (item.status === 'done' || item.status === 'denied') {
-        completedBytes += size
-      } else {
-        item.status = 'queued'
-        item.error = undefined
-      }
-    }
-    current.totalBytes = totalBytes
-    current.doneBytes = completedBytes
-    current.running = true
-    running = endpoint
-    stopped = false
-    const sender = endpoint as BatchAwareGuest
+    const task: Upload = { lane, item }
+    tasks.set(key, task)
+    item.status = 'sending'
+    touchProgress(key, 0, 'hashing')
     try {
-      const totalCount = current.items.length
-      for (const [index, item] of current.items.entries()) {
-        if (stopped || batch.value !== current) break
-        const file = files[index]
-        if (item.status !== 'queued' || !file) continue
-        item.status = 'sending'
-        phase.value = 'hashing'
-        progress.value = 0
-        total.value = file.size
-        const batchMeta: BatchInfo | undefined =
-          totalCount > 1
-            ? {
-                id: current.id!,
-                index: index + 1,
-                count: totalCount,
-                totalBytes: current.totalBytes || file.size,
-                offsetBytes: Math.min(current.doneBytes || 0, current.totalBytes || file.size),
-                kind: current.kind,
-              }
-            : undefined
-        const batchJson = batchMeta ? JSON.stringify(batchMeta) : undefined
-        try {
-          if (file.size > WEB_LIMIT) throw 'limit'
-          const reader = async (offset: number, length: number) =>
-            new Uint8Array(await file.slice(offset, offset + length).arrayBuffer())
-          touchProgress(0, 'hashing', file.size)
-          if (peer) await sender.send_file_to(peer, file.name, file.size, reader, batchJson)
-          else await sender.send_file(file.name, file.size, reader, batchJson)
-          item.status = 'done'
-          current.doneBytes = (current.doneBytes || 0) + file.size
-          files[index] = undefined
-          onRecord?.({ name: file.name, size: file.size, status: 'done' })
-        } catch (e) {
-          if (stopped || e === 'cancelled') {
-            item.status = 'cancelled'
-            onRecord?.({ name: file.name, size: file.size, status: 'cancelled' })
-          } else if (e === 'denied') {
-            item.status = 'denied'
-            current.doneBytes = (current.doneBytes || 0) + file.size
-            files[index] = undefined
-            onRecord?.({ name: file.name, size: file.size, status: 'denied' })
-          } else {
-            item.status = 'failed'
-            current.doneBytes = (current.doneBytes || 0) + file.size
-            item.error =
-              typeof e === 'string' && ['limit', 'filename', 'offline', 'file', 'save'].includes(e)
-                ? e
-                : 'failed'
-            onRecord?.({ name: file.name, size: file.size, status: 'failed' })
-          }
-        } finally {
-          clearIdleTimer()
-        }
+      if (file.size > WEB_LIMIT) throw 'limit'
+      const reader = async (offset: number, length: number) =>
+        new Uint8Array(await file.slice(offset, offset + length).arrayBuffer())
+      const meta = JSON.stringify(info)
+      if (group.peer) await endpoint.send_file_to(group.peer, file.name, file.size, reader, meta)
+      else await endpoint.send_file(file.name, file.size, reader, meta)
+      item.status = 'done'
+      group.doneBytes = (group.doneBytes || 0) + file.size
+      files[index] = undefined
+    } catch (e) {
+      if (e === 'cancelled') item.status = 'cancelled'
+      else if (e === 'denied') {
+        item.status = 'denied'
+        files[index] = undefined
+      } else {
+        item.status = 'failed'
+        item.error = typeof e === 'string' && ['limit', 'filename', 'offline', 'file', 'save'].includes(e)
+          ? e : 'failed'
       }
     } finally {
-      clearIdleTimer()
-      current.running = false
-      running = undefined
+      clearTimeout(task.timer)
+      tasks.delete(key)
+    }
+    if (lanes.get(group.peer) === lane) {
+      onRecord?.({ peer: group.peer, name: file.name, size: file.size, status: item.status })
     }
   }
 
-  return { batch, send, stop, clear, progress, total, phase, touchProgress }
+  async function worker(lane: Lane) {
+    const group = lane.batch
+    while (group.items.some(item => item.status === 'queued')) {
+      await acquire()
+      try {
+        // Older receivers key partial files by name. Never write two namesakes together.
+        const index = group.items.findIndex(item => item.status === 'queued' &&
+          !group.items.some(other => other.status === 'sending' && other.name === item.name))
+        if (index < 0) return
+        await upload(lane, index)
+      } finally {
+        release()
+      }
+    }
+  }
+
+  async function send(endpoint: Guest, peer: string, picked?: File[], width = 2) {
+    if (lanes.get(peer)?.batch.running) throw 'busy'
+    if (picked) {
+      if (!picked.length || picked.length > 500) throw 'limit'
+      const group = reactive<Batch>({
+        id: nextBatchId(), peer, running: false,
+        kind: picked.every(isImageFile) ? 'image' : undefined,
+        totalBytes: picked.reduce((sum, file) => sum + file.size, 0),
+        doneBytes: 0,
+        items: picked.map(file => ({ name: file.name, size: file.size, status: 'queued' })),
+      })
+      lanes.set(peer, { batch: group, files: [...picked], endpoint })
+    }
+    const lane = lanes.get(peer)
+    if (!lane) return
+    lane.endpoint = endpoint
+    const group = lane.batch
+    for (const item of group.items) {
+      if (item.status === 'done' || item.status === 'denied') continue
+      item.status = 'queued'
+      item.error = item.phase = item.progress = undefined
+    }
+    group.running = true
+    try {
+      await Promise.all(Array.from({ length: Math.min(width, group.items.length) }, () => worker(lane)))
+    } finally {
+      group.running = false
+    }
+  }
+
+  return { batch, batches, busy, send, stop, clear, clearFinished, cancelItem, resetBatches, progress, total, phase, touchProgress }
 }

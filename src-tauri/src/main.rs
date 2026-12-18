@@ -339,9 +339,20 @@ impl Host {
                     .directory_action(request.clone())
                     .await;
             }
-            "batchStop" => self.queue.stop(&app)?,
+            "clear" => {
+                app.action(a)?;
+                self.queue.clear_finished();
+            }
+            "batchStop" => self.queue.stop_batch(&app, peer)?,
             "batchRetry" => self.queue.run(app.clone(), peer, None).await?,
-            "batchClear" => self.queue.clear()?,
+            "batchClear" => self
+                .queue
+                .clear_peer(peer, a["batchId"].as_str().context("invalid")?)?,
+            "batchCancelItem" => self.queue.cancel_item(
+                &app,
+                peer,
+                a["index"].as_u64().context("invalid")? as usize,
+            )?,
             "labels" => {
                 self.show.set_text(a["show"].as_str().context("invalid")?)?;
                 if let Some(settings_label) = a["settings"].as_str()

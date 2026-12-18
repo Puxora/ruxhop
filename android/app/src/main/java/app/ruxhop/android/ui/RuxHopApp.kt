@@ -117,7 +117,8 @@ internal fun RuxHopApp(model: DeviceController) {
     val activeTab by model.activeTab.collectAsStateWithLifecycle()
     val clipboardUnread by model.clipboardUnread.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
-    val sending by model.isSending.collectAsStateWithLifecycle()
+    val sendingPeers by model.sendingPeers.collectAsStateWithLifecycle()
+    val sending = sendingPeers.isNotEmpty()
     val providers by model.loginProviders.collectAsStateWithLifecycle()
     val shared by model.shared.collectAsStateWithLifecycle()
     val grant by model.grant.collectAsStateWithLifecycle()
@@ -413,7 +414,7 @@ internal fun RuxHopApp(model: DeviceController) {
 
                 MainTab.Devices -> DevicesScreen(
                     state = current,
-                    sending = sending,
+                    sendingPeers = sendingPeers,
                     showOfflineDevices = showOfflineDevices,
                     onToggleShowOffline = model::setShowOfflineDevices,
                     onManualRefresh = model::manualRefresh,

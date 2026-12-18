@@ -104,6 +104,8 @@ impl Engine {
             }
         })?;
         s.online(&t.owner);
+        self.rediscover
+            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
         self.wake.notify_one();
         Ok(())
     }
@@ -175,6 +177,8 @@ impl Engine {
             Reply::Group { group: pair_group }
         };
         s.online(peer);
+        self.rediscover
+            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
         self.wake.notify_one();
         Ok(reply)
     }

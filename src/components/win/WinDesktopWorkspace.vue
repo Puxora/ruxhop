@@ -12,6 +12,7 @@ import AppTooltip from '../AppTooltip.vue'
 import Artwork from '../../Artwork.vue'
 import ClipboardPanel, { type ClipboardDisplayItem } from '../ClipboardPanel.vue'
 import DesktopSettings from '../DesktopSettings.vue'
+import BatchActivity from '../BatchActivity.vue'
 import TransferCard from '../TransferCard.vue'
 import type { StageMode } from '../TransferStage.vue'
 import WinCodeView from './WinCodeView.vue'
@@ -96,6 +97,9 @@ const emit = defineEmits<{
   pickFiles: []
   pickFolder: []
   cancelTransfer: []
+  stopBatch: [id: string]
+  cancelItem: [id: string, index: number]
+  retryBatch: [peer: string]
   retryTransfer: []
   revealTransfer: []
   resetTransfer: []
@@ -135,6 +139,12 @@ const emit = defineEmits<{
 const { t, te, locale } = useI18n()
 const { syncFromActiveCenter } = useServiceConfig()
 
+const transferGroups = computed(() => (props.view?.batches || []).filter(b =>
+  b.running || b.items.some(item => item.status === 'cancelled' || item.status === 'failed')))
+const otherJobs = computed(() => props.activeJobs.filter(job =>
+  job.incoming || !transferGroups.value.some(group => group.id === job.batch?.id && group.peer === job.peer)))
+const transferCount = computed(() => otherJobs.value.length + transferGroups.value.reduce(
+  (n, b) => n + b.items.filter(i => i.status === 'queued' || i.status === 'sending').length, 0))
 const activeNav = ref<WinNavKey>('home')
 const initializedLanding = ref(false)
 const clipboardSearchOpen = ref(false)
@@ -349,12 +359,12 @@ async function handleBlockedLogout() {
     :active="activeNav"
     :mac="mac"
     :clipboard-badge="clipboardUnread"
-    :history-badge="activeJobs.length"
+    :history-badge="transferCount"
     :has-update="hasUpdate"
     :account-label="accountLabel"
     :account-provider="accountProvider"
     :toast="message"
-    :mini-transfer="miniTransfer"
+    :mini-transfer="activeNav === 'history' || activeNav === 'devices' ? undefined : miniTransfer"
     @select="selectNav"
     @open-mini-transfer="emit('openMiniJob')"
   >
@@ -434,6 +444,9 @@ async function handleBlockedLogout() {
       @back="emit('leaveStage')"
       @pick-files="emit('pickFiles')"
       @pick-folder="emit('pickFolder')"
+      :batches="view?.batches || []"
+      :jobs="activeJobs"
+      @cancel-item="(id, index) => emit('cancelItem', id, index)"
       @cancel-transfer="emit('cancelTransfer')"
       @retry-transfer="emit('retryTransfer')"
       @reveal-transfer="emit('revealTransfer')"
@@ -499,18 +512,26 @@ async function handleBlockedLogout() {
         </button>
       </div>
 
-      <div v-if="activeJobs.length" class="win-history-group">
+      <BatchActivity
+        v-for="group in transferGroups" :key="group.id" :batch="group" compact :collapsible="transferGroups.length > 1"
+        :peer-name="devices.find(p => p.id === group.peer)?.name"
+        :jobs="activeJobs"
+        @cancel-item="(id, index) => emit('cancelItem', id, index)"
+        @stop="emit('stopBatch', $event)"
+        @retry="emit('retryBatch', $event)"
+      />
+      <div v-if="otherJobs.length" class="win-history-group">
         <div class="section-bar">
           <span class="section-label">{{ t('activeTransfers') }}</span>
         </div>
         <div class="group-card">
           <TransferCard
-            v-for="job in activeJobs"
+            v-for="job in otherJobs"
             :key="job.id"
             :name="job.name"
             :peer-name="jobPeerName(job)"
             :bytes="job.size"
-            :done-bytes="job.done"
+            :done-bytes="job.status === 'hashing' ? job.prepared : job.done"
             :status="job.status"
             :incoming="job.incoming"
             active
@@ -543,7 +564,7 @@ async function handleBlockedLogout() {
         </div>
       </template>
 
-      <div v-else-if="!activeJobs.length" class="win-empty-history">
+      <div v-else-if="!transferGroups.length && !otherJobs.length" class="win-empty-history">
         <span class="win-muted-copy">{{ t('emptyHistory') }}</span>
       </div>
     </section>

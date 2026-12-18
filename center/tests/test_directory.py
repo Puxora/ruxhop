@@ -87,6 +87,61 @@ def test_sync_equal_rights_and_remove(hub):
     assert len(b.call("/v1/device/list").members) == 3
 
 
+def test_watch_is_signed_isolated_and_wakes_on_join_resume_and_removal(hub, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import sleep
+
+    from service import presence
+
+    a, b, c = (Client(hub) for _ in range(3))
+    a.login("A")
+    path = "/v1/device/watch"
+    current = a.call("/v1/device/list").presence
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(a.call, path, cursor=current)
+        c.login("C", username="other")
+        sleep(0.25)
+        assert not pending.done()
+        b.login("B")
+        assert pending.result(timeout=2).changed
+    current = a.call("/v1/device/list").presence
+    packet = b.packet(path, cursor=current, announce=True)
+    assert hub.post(path, json=packet).json()["data"] == {"changed": True}
+    assert hub.post(path, json=packet).status_code == 409
+    assert a.call(path, cursor=current).changed
+    current = a.call("/v1/device/list").presence
+    monkeypatch.setattr(presence, "_WAIT_SECONDS", 0)
+    assert not a.call(path, cursor=current).changed
+    a.call("/v1/device/remove", target=b.id)
+    assert a.call(path, cursor=current).changed
+    b.call(path, 403, cursor=current)
+
+
+def test_redis_watches_coalesce_without_sharing_cursors(monkeypatch):
+    import asyncio
+    from unittest.mock import Mock
+
+    from fakeredis import FakeRedis
+
+    from service import presence
+
+    cache = FakeRedis()
+    cache.mget = Mock(wraps=cache.mget)
+    monkeypatch.setattr(presence.shared, "connection", lambda: cache)
+    monkeypatch.setattr(presence, "_POLL_SECONDS", 0.01)
+    cache.set("ruxhop:presence:left", "a" * 32)
+    cache.set("ruxhop:presence:right", "b" * 32)
+
+    async def read():
+        return await asyncio.gather(
+            *(presence._shared_cursor(account) for account in ["left", "right", "left"])
+        )
+
+    assert asyncio.run(read()) == ["a" * 32, "b" * 32, "a" * 32]
+    assert cache.mget.call_count == 1
+    assert not presence._pending
+
+
 def test_isolation_reset_and_temporary(hub):
     a, b, c = [Client(hub) for _ in range(3)]
     a.login("A")

@@ -7,7 +7,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const PEER_DIRECTORY_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 const PEER_DIRECTORY_WAIT: Duration = Duration::from_millis(800);
 
-fn origin(value: &str) -> Result<String> {
+pub(crate) fn origin(value: &str) -> Result<String> {
     let url = Url::parse(value).context("address")?;
     ensure!(
         matches!(url.scheme(), "http" | "https")
@@ -21,7 +21,7 @@ fn origin(value: &str) -> Result<String> {
     );
     Ok(url.origin().ascii_serialization())
 }
-async fn post(client: &Client, url: &str, packet: &Value) -> Result<Value> {
+pub(crate) async fn post(client: &Client, url: &str, packet: &Value) -> Result<Value> {
     let mut response = client
         .post(url)
         .header("Content-Type", "application/json")
@@ -159,18 +159,7 @@ impl Engine {
             .secret_key()
             .sign(ruxhop_wire::center_message(path, &body).as_bytes());
         let packet = json!({"id":self.id(),"body":body,"signature":hex::encode(proof.to_bytes())});
-        let client = self
-            .http
-            .get_or_try_init(|| async {
-                // Use the same provider as the iroh transport built with tls-ring.
-                #[allow(deprecated)]
-                let _ = rustls::crypto::ring::default_provider().install_default();
-                Client::builder()
-                    .redirect(Policy::none())
-                    .timeout(REQUEST_TIMEOUT)
-                    .build()
-            })
-            .await?;
+        let client = self.center_client().await?;
         let endpoint = format!("{url}{path}");
         let result = if let Some(rx) = cancel.as_mut() {
             tokio::select! {
@@ -183,6 +172,32 @@ impl Engine {
         } else {
             post(client, &endpoint, &packet).await
         };
+        self.apply_center_result(result, login, op, &args, current, url)
+            .await
+    }
+    pub(crate) async fn center_client(&self) -> Result<&Client> {
+        self.http
+            .get_or_try_init(|| async {
+                // Use the same provider as the iroh transport built with tls-ring.
+                #[allow(deprecated)]
+                let _ = rustls::crypto::ring::default_provider().install_default();
+                Client::builder()
+                    .redirect(Policy::none())
+                    .timeout(REQUEST_TIMEOUT)
+                    .build()
+            })
+            .await
+            .map_err(Into::into)
+    }
+    async fn apply_center_result(
+        &self,
+        result: Result<Value>,
+        login: bool,
+        op: &str,
+        args: &Value,
+        current: Option<Directory>,
+        url: String,
+    ) -> Result<Value> {
         ensure!(!self.ep().is_closed(), "busy");
         let response = result.map_err(|error| {
             if !login {

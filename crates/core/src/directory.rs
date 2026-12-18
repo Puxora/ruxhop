@@ -16,6 +16,8 @@ pub struct PoolInfo {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Directory {
     #[serde(default)]
+    pub presence: Option<String>,
+    #[serde(default)]
     pub pool: Option<PoolInfo>,
     #[serde(default)]
     pub providers: std::collections::BTreeMap<String, bool>,
@@ -145,6 +147,7 @@ impl Engine {
             d.center_auto.clear();
             Ok(())
         })?;
+        self.directory_updates.send_replace(());
         self.wake.notify_one();
         Ok(())
     }
@@ -153,6 +156,7 @@ impl Engine {
         if let Some(c) = s.disk.center.as_mut() {
             c.blocked = true;
             s.boundary();
+            self.directory_updates.send_replace(());
             let _ = s.disk.save(&self.dir);
         }
     }
@@ -168,6 +172,20 @@ impl Engine {
                     .map(|e| &e.device)
                     .ne(data.members.iter().map(|e| &e.device))
         });
+        let mut retry = Vec::new();
+        if let Some(previous) = s.disk.center.as_ref() {
+            let signal = previous.presence != data.presence;
+            for entry in &data.members {
+                let id = &entry.device.id;
+                if id == &self.id() || !entry.recently_seen_at(now()) {
+                    continue;
+                }
+                let fresh = previous.entry(id).is_none_or(|old| old.last != entry.last);
+                if signal || (fresh && self.warm_conn(id).is_none()) {
+                    retry.push(id.clone());
+                }
+            }
+        }
         let new_login = s
             .disk
             .center
@@ -192,10 +210,16 @@ impl Engine {
             d.center = Some(data);
             Ok(())
         })?;
+        for id in &retry {
+            s.probing.remove(id);
+        }
         s.disconnected = false;
         drop(s);
         self.directory_updates.send_replace(());
-        if changed {
+        if new_login || changed || !retry.is_empty() {
+            if new_login {
+                self.rediscover.send_modify(|n| *n = n.wrapping_add(1));
+            }
             self.wake.notify_one();
         }
         Ok(())

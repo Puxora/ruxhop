@@ -5,7 +5,7 @@ use ruxhop_wire::{Reply, Request, read, write};
 use std::time::Instant;
 use tokio::time::{Duration, sleep, timeout};
 
-const WARM_SYNC_GRACE: Duration = Duration::from_millis(900);
+const WARM_SYNC_GRACE: Duration = Duration::from_millis(450);
 const SYNC_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 
 async fn request_sync(conn: &Connection) -> Result<Reply> {
@@ -59,6 +59,8 @@ impl Engine {
         });
         let this = self.clone();
         tokio::spawn(async move {
+            let mut burst = Instant::now();
+            let mut retry_only = false;
             loop {
                 let probe = Instant::now();
                 let peers = {
@@ -66,32 +68,76 @@ impl Engine {
                     let peers: Vec<_> = s
                         .members()
                         .filter(|m| s.trusted(&this.id(), &m.id) && !s.probing.contains_key(&m.id))
+                        .filter(|m| !retry_only || !s.active.contains_key(&m.id))
                         .cloned()
                         .collect();
-                    for peer in &peers {
-                        s.probing.insert(peer.id.clone(), probe);
-                    }
                     peers
+                        .into_iter()
+                        .map(|peer| {
+                            let (cancel, cancelled) = tokio::sync::oneshot::channel();
+                            s.probing.insert(peer.id.clone(), (probe, cancel));
+                            (peer, cancelled)
+                        })
+                        .collect::<Vec<_>>()
                 };
-                for peer in peers {
+                for (peer, cancelled) in peers {
                     let app = this.clone();
                     tokio::spawn(async move {
-                        let _ = app.sync(&peer, probe).await;
+                        let completed = tokio::select! {
+                            _ = cancelled => return,
+                            _ = app.closed() => return,
+                            result = app.sync(&peer, probe) => result.is_ok()
+                        };
                         let mut s = app.lock();
-                        if s.probing.get(&peer.id) == Some(&probe) {
+                        if s.probing.get(&peer.id).map(|p| p.0) == Some(probe) {
                             s.probing.remove(&peer.id);
+                            if !completed && app.warm_conn(&peer.id).is_none() {
+                                s.active.remove(&peer.id);
+                            }
                         }
                     });
                 }
-                tokio::select! {
+                let fast = burst.elapsed() < Duration::from_secs(4) && this.pending_presence();
+                let delay = if fast {
+                    Duration::from_millis(850)
+                } else {
+                    Duration::from_secs(12)
+                };
+                retry_only = tokio::select! {
                     _=this.closed()=>break,
-                    _=this.wake.notified()=>{},
-                    _=sleep(Duration::from_secs(18))=>{}
-                }
+                    _=this.wake.notified()=>{burst=Instant::now();false},
+                    _=sleep(delay)=>fast
+                };
             }
         });
         self.discovery();
     }
+    fn pending_presence(&self) -> bool {
+        let s = self.lock();
+        s.disk.center.as_ref().is_some_and(|c| {
+            c.valid()
+                && c.members.iter().any(|e| {
+                    e.device.id != self.id()
+                        && e.recently_seen_at(now())
+                        && !s.active.contains_key(&e.device.id)
+                })
+        })
+    }
+
+    pub(crate) fn refresh_routes(&self) {
+        // Dropping a probe sender cancels only the old attempt, never a live transfer.
+        self.lock().probing.clear();
+        self.wake.notify_one();
+    }
+
+    pub(crate) fn resume(&self) {
+        self.rediscover.send_modify(|n| *n = n.wrapping_add(1));
+        self.directory_wake.notify_one();
+        self.refresh_routes();
+        let ep = self.ep();
+        tokio::spawn(async move { ep.network_change().await });
+    }
+
     pub(crate) fn cache_conn(&self, peer: &str, conn: &Connection) {
         let _ = self.track_connection(peer, conn);
     }
@@ -225,7 +271,7 @@ impl Engine {
     fn check_probe(&self, peer: &str, probe: Instant) -> Result<()> {
         let s = self.lock();
         ensure!(
-            s.trusted(&self.id(), peer) && s.probing.get(peer) == Some(&probe),
+            s.trusted(&self.id(), peer) && s.probing.get(peer).map(|p| p.0) == Some(probe),
             "unknown"
         );
         Ok(())
@@ -264,14 +310,15 @@ impl Engine {
         match reply {
             Reply::Group { .. } | Reply::Pong => {
                 let mut s = self.lock();
-                if s.trusted(&self.id(), &m.id) && s.probing.get(&m.id) == Some(&probe) {
+                if s.trusted(&self.id(), &m.id) && s.probing.get(&m.id).map(|p| p.0) == Some(probe)
+                {
                     s.online(&m.id);
                 }
             }
             Reply::Denied { .. } => {
                 // In peer-to-peer local mode, a denial from an authenticated peer
                 // removes only that peer while keeping all other local pairings intact.
-                let current = self.lock().probing.get(&m.id) == Some(&probe);
+                let current = self.lock().probing.get(&m.id).map(|p| p.0) == Some(probe);
                 if current {
                     let _ = self.remove_local_peer(&m.id);
                 }

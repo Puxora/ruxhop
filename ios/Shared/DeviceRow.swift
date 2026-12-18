@@ -4,6 +4,7 @@ struct DeviceRowView: View {
     let device: Device
     var center: CenterState? = nil
     var showChevron: Bool = false
+    var activity: String? = nil
 
     private var subtitleText: String {
         if device.online || device.centerOnline == true {
@@ -61,7 +62,12 @@ struct DeviceRowView: View {
 
             Spacer(minLength: 6)
 
-            if let ms = device.latencyMs {
+            if let activity {
+                Text(activity)
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                    .layoutPriority(1)
+            } else if let ms = device.latencyMs {
                 Text(String(format: t("latencyOnly"), ms))
                     .font(.caption.monospacedDigit().weight(.medium))
                     .foregroundStyle(ms < 120 ? Color.green : Color.orange)

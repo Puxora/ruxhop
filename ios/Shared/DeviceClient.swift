@@ -171,6 +171,8 @@ struct Transfer: Decodable, Identifiable {
     let peer: String?
     let peerName: String?
     let size, done: Int64
+    let prepared: Int64?
+    var processed: Int64 { status == "hashing" ? prepared ?? 0 : done }
     let incoming: Bool
     let time: UInt64?
     let path: String?
@@ -463,6 +465,47 @@ final class DeviceClient: @unchecked Sendable {
         }
     }
 
+    // Limit each destination separately. The shared native bridge caps the total at three.
+    @MainActor
+    func sendFiles(_ files: [URL], to peer: String, browser: Bool,
+                   saved: (Int) -> Void = { _ in }) async throws {
+        guard !files.isEmpty, files.count <= 500 else { throw ClientFailure("limit") }
+        let batch = FileBatch(files)
+        let width = browser ? 1 : 2
+        var failure: String?
+        await withTaskGroup(of: (Int, String?).self) { group in
+            var pending = Array(files.indices)
+            var active = Set<String>()
+            var offset: Int64 = 0
+            while !pending.isEmpty || !active.isEmpty {
+                while active.count < width,
+                      let slot = pending.firstIndex(where: { !active.contains(files[$0].lastPathComponent) }) {
+                    let index = pending.remove(at: slot)
+                    let file = files[index]
+                    active.insert(file.lastPathComponent)
+                    group.addTask { [offset] in
+                        do {
+                            try await self.send(file, to: peer, batch: batch.info(index, offset: offset))
+                            return (index, nil)
+                        } catch {
+                            return (index, (error as? ClientFailure)?.code ?? "failed")
+                        }
+                    }
+                }
+                guard let (index, error) = await group.next() else { break }
+                active.remove(files[index].lastPathComponent)
+                if let error {
+                    failure = failure ?? error
+                    if error == "batchCancelled" { pending.removeAll() }
+                } else {
+                    offset += batch.sizes[index]
+                    saved(index)
+                }
+            }
+        }
+        if let failure { throw ClientFailure(failure) }
+    }
+
     private func closeLocked() {
         if let handle { ruxhop_close(handle) }
         handle = nil
@@ -479,9 +522,9 @@ final class DeviceClient: @unchecked Sendable {
     }
 }
 
-struct FileBatch {
+struct FileBatch: Sendable {
     private let id = UUID().uuidString
-    private let sizes: [Int64]
+    let sizes: [Int64]
     private let kind: String
     init(_ urls: [URL]) {
         sizes = urls.map { url in
@@ -491,14 +534,14 @@ struct FileBatch {
         }
         kind = urls.allSatisfy { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true } ? "image" : "file"
     }
-    func info(_ index: Int) -> [String: Any] {
+    func info(_ index: Int, offset: Int64) -> [String: Any] {
         guard sizes.count > 1, sizes.count <= 500 else { return [:] }
         return [
             "id": id,
             "count": sizes.count,
             "index": index + 1,
             "kind": kind,
-            "offsetBytes": sizes.prefix(index).reduce(0, +),
+            "offsetBytes": offset,
             "totalBytes": sizes.reduce(0, +)
         ]
     }

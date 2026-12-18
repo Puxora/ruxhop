@@ -25,11 +25,15 @@ export function useAutoRefresh(
   }
 
   onMounted(() => {
+    window.addEventListener('online', onFocus)
+    window.addEventListener('pageshow', onFocus)
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
   })
 
   onBeforeUnmount(() => {
+    window.removeEventListener('online', onFocus)
+    window.removeEventListener('pageshow', onFocus)
     window.removeEventListener('focus', onFocus)
     document.removeEventListener('visibilitychange', onVisibility)
   })

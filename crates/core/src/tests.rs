@@ -1,4 +1,5 @@
 use super::*;
+mod resume;
 use ruxhop_wire::{ALPN, Reply, Request, read, write};
 use std::{fs, path::Path};
 use tempfile::TempDir;
@@ -297,6 +298,8 @@ async fn relay_only_invite_and_transfer() {
             internet: true,
             data: Mutex::new(State::default()),
             wake: Notify::new(),
+            rediscover: tokio::sync::watch::channel(0).0,
+            hash_slots: Semaphore::new(2),
             directory_wake: Notify::new(),
             directory_updates: tokio::sync::watch::channel(()).0,
             heartbeat_cancel: tokio::sync::watch::channel(0).0,

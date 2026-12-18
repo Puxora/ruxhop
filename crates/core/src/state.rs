@@ -136,6 +136,8 @@ pub struct Job {
     pub name: String,
     pub size: u64,
     pub done: u64,
+    #[serde(default)]
+    pub prepared: u64,
     pub incoming: bool,
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,7 +168,7 @@ pub struct State {
     pub receiving: HashSet<String>,
     pub guests: HashMap<String, (Member, u64)>,
     pub active: HashMap<String, u64>,
-    pub probing: HashMap<String, std::time::Instant>,
+    pub probing: HashMap<String, (std::time::Instant, oneshot::Sender<()>)>,
     pub peer_directory_refresh_at: Option<std::time::Instant>,
     pub invite: Option<Invite>,
     pub joining: Option<String>,
@@ -259,7 +261,7 @@ impl Engine {
         let mut jobs: Vec<_> = s.jobs.values().collect();
         jobs.sort_by_key(|j| std::cmp::Reverse(j.time));
         json!({"id":me,"me":s.member(&me).map(|m|&m.name),"owner":group.map(|g|&g.owner),"revoked":revoked,
-            "center":center.map(|c|json!({"url":c.url,"account":c.account,"relay":c.relay,"pool":c.pool,"providers":c.providers,"identities":c.identities,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
+            "center":center.map(|c|json!({"url":c.url,"account":c.account,"relay":c.relay,"pool":c.pool,"watchEnabled":c.presence.is_some(),"providers":c.providers,"identities":c.identities,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
             "internet":self.internet,"autoAll":s.disk.auto_all,"devices":devices,"invite":invite,"joining":s.joining,
             "requests":s.pending.values().map(|p|&p.details).collect::<Vec<_>>(),
             "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox,
@@ -328,6 +330,8 @@ impl Engine {
             until: now() + 300,
             locator,
         });
+        self.rediscover
+            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
         Ok(())
     }
     pub fn keep_invite(&self) -> Result<()> {
@@ -612,6 +616,7 @@ impl Engine {
                 name: file.name.clone(),
                 size: file.size,
                 done: 0,
+                prepared: 0,
                 status: "denied".into(),
                 error: Some(reason.code().into()),
                 time: now(),

@@ -14,6 +14,9 @@ import {
   X,
 } from 'lucide-vue-next'
 import type { Device, Job } from '../../desktop'
+import type { Batch } from '../../account'
+import TransferBadge from '../TransferBadge.vue'
+import BatchActivity from '../BatchActivity.vue'
 import TransferStage, { type StageMode } from '../TransferStage.vue'
 
 const props = defineProps<{
@@ -26,6 +29,8 @@ const props = defineProps<{
   droppedPreview: string
   dragging: boolean
   stageDevice?: Device
+  batches: Batch[]
+  jobs: Job[]
   stageMode: StageMode
   stageDirection: 'send' | 'receive'
   stageActiveJob?: Job
@@ -58,6 +63,7 @@ const emit = defineEmits<{
   pickFiles: []
   pickFolder: []
   cancelTransfer: []
+  cancelItem: [id: string, index: number]
   retryTransfer: []
   revealTransfer: []
   resetTransfer: []
@@ -68,6 +74,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const currentBatch = computed(() => props.batches.find(b => b.peer === props.stageDevice?.id))
 const menuOpen = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
 
@@ -175,7 +182,14 @@ function triggerRemove(device: Device) {
     </div>
 
     <div class="win-detail-stage">
+      <BatchActivity
+        v-if="stageDirection === 'send' && currentBatch?.running && currentBatch.items.length > 1"
+        :batch="currentBatch" :jobs="jobs"
+        @stop="emit('cancelTransfer')"
+        @cancel-item="(id, index) => emit('cancelItem', id, index)"
+      />
       <TransferStage
+        v-else
         :peer-name="stageDevice.name"
         :peer-kind="stageDevice.kind"
         :peer-meta="deviceMeta(stageDevice)"
@@ -184,7 +198,7 @@ function triggerRemove(device: Device) {
         :incoming="stageDirection === 'receive'"
         :phase="stageActiveJob?.status"
         :file-name="stageActiveJob?.name || stageOutcome?.fileName"
-        :done-bytes="stageActiveJob?.done"
+        :done-bytes="stageActiveJob?.status === 'hashing' ? stageActiveJob.prepared : stageActiveJob?.done"
         :total-bytes="stageActiveJob?.size || stageOutcome?.totalBytes"
         :batch-id="stageBatchMeta.id"
         :batch-kind="stageBatchMeta.kind"
@@ -268,6 +282,7 @@ function triggerRemove(device: Device) {
           <div class="win-tile-icon">
             <component :is="hardwareIcon(device.kind)" />
           </div>
+          <TransferBadge :peer="device.id" :batch="batches.find(b => b.peer === device.id)" :jobs="jobs" />
         </div>
         <div class="win-tile-foot-row">
           <div class="win-tile-foot">

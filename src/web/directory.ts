@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { Credentials, Grant, Center, LinkProof } from '../account'
 import type { Guest } from '../wasm/ruxhop_web'
 import { readIdentity, saveIdentity, forgetIdentity } from './identity'
@@ -12,6 +12,7 @@ export interface Member {
   online: boolean
 }
 interface Directory extends Center {
+  presence?: string
   registration: string
   members: Member[]
 }
@@ -33,13 +34,12 @@ function relayUrl(data: Directory) {
   return data.relay
 }
 
-async function post<T>(endpoint: Signer, path: string, params: object) {
+async function post<T>(endpoint: Signer, path: string, params: object, controller = new AbortController()) {
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
   const body = JSON.stringify({ ...params, time: now(), nonce })
   const packet = { id: endpoint.id, body, signature: endpoint.sign(path, body) }
-  const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 12000)
   try {
     const res = await fetch(path, {
@@ -216,6 +216,45 @@ export function useDirectory(
       refreshing = false
     }
   }
+  // Notifications are hints only. Membership always comes from an authenticated list.
+  let announced: Guest | undefined
+  let lastResume = -1
+  watch([endpoint, () => directory.value?.presence, resumedAt], ([ep, cursor, wake], _, cleanup) => {
+    const registration = directory.value?.registration
+    if (!ep || !registration || !cursor) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    let backoff = 1000
+    cleanup(() => {
+      controller.abort()
+      clearTimeout(timer)
+    })
+    async function poll() {
+      if (!ep || controller.signal.aborted) return
+      let delay = 0
+      try {
+        const announce = announced !== ep || lastResume !== wake
+        const response = await post<{ changed: boolean }>(ep, '/v1/device/watch',
+          { registration, cursor, announce }, controller)
+        if (controller.signal.aborted) return
+        announced = ep
+        lastResume = wake
+        backoff = 1000
+        if (response.changed) {
+          await sync()
+          delay = 1000
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (error === 'removed') await sync()
+        delay = backoff
+        backoff = Math.min(15000, backoff * 2)
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(poll, delay)
+    }
+    void poll()
+  })
+
   async function reconnect(): Promise<boolean> {
     if (reconnecting) return reconnecting
     if (!seed || !directory.value) return false

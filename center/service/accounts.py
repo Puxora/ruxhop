@@ -16,8 +16,9 @@ from model.tables import Account, Device, Grant
 from repository.directory import transaction
 from schema.identity import ConfirmLink
 from schema.pool import Preference
-from schema.requests import Login, Member, Poll, Redeem, Remove, Rename, Username
+from schema.requests import Login, Member, Poll, Redeem, Remove, Rename, Username, Watch
 from service import identity, pool, providers
+from service.presence import cursor, publish
 from utils.security import check_password, digest, hasher, now, verify
 
 ACTIONS = {
@@ -26,6 +27,7 @@ ACTIONS = {
     "/v1/grant/create": Member,
     "/v1/oauth/link/confirm": ConfirmLink,
     "/v1/device/list": Poll,
+    "/v1/device/watch": Watch,
     "/v1/pool/preference/update": Preference,
     "/v1/device/rename": Rename,
     "/v1/device/remove": Remove,
@@ -93,9 +95,13 @@ def member(store, key, cmd, at):
         or (device.until and device.until <= at)
     ):
         raise Problem(403, "这台设备的授权已失效，请重新登录")
-    if at - device.last >= 5:
+    returning = at - device.last >= ONLINE_WINDOW
+    if isinstance(cmd, Watch):
+        if cmd.announce:
+            device.last = at
+    elif at - device.last >= 5:
         device.last = at
-    return device
+    return device, returning
 
 
 def provider_status(store, me):
@@ -129,6 +135,7 @@ def roster(store, me, at, transferring=False):
         "account": me.username,
         "login_provider": me.login_provider,
         "registration": me.registration,
+        "presence": cursor(me.username),
         "expires": expiry,
         "temporary": bool(me.until),
         "providers": provider_status(store, me),
@@ -148,12 +155,20 @@ def roster(store, me, at, transferring=False):
     }
 
 
-def execute(store, key, cmd, path, at, encoded):
+def execute(store, key, cmd, path, at, encoded, changes):
     if not store.register_nonce(cmd.nonce, at, cmd.time + CLOCK_WINDOW + 1):
         raise Problem(409, "该请求已处理")
     if isinstance(cmd, (Login, Redeem)):
-        return roster(store, enroll(store, key, cmd, at, encoded), at)
-    me = member(store, key, cmd, at)
+        me = enroll(store, key, cmd, at, encoded)
+        changes.add(me.username)
+        return roster(store, me, at)
+    me, returning = member(store, key, cmd, at)
+    if isinstance(cmd, Watch):
+        if cmd.announce:
+            changes.add(me.username)
+        return me.username, cmd.cursor
+    if returning or isinstance(cmd, Remove):
+        changes.add(me.username)
     if path == "/v1/grant/create":
         if me.until:
             raise Problem(401, "请在常用设备上授权")
@@ -211,7 +226,12 @@ def dispatch(packet, path):
         if not check_password(encoded, cmd.password.get_secret_value()):
             raise Problem(401, "账号或密码无效")
     try:
+        changes = set()
         with transaction() as store:
-            return execute(store, packet.id, cmd, path, at, encoded)
+            result = execute(store, packet.id, cmd, path, at, encoded, changes)
+        # Only announce commits. A watcher always re-reads the authenticated roster.
+        for username in changes:
+            publish(username)
+        return result
     except IntegrityError:
         raise Problem(409, "设备或请求已存在") from None

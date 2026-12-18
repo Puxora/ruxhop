@@ -13,6 +13,8 @@ import AppTooltip from '../AppTooltip.vue'
 import Artwork from '../../Artwork.vue'
 import ClipboardPanel, { type ClipboardDisplayItem } from '../ClipboardPanel.vue'
 import DesktopSettings from '../DesktopSettings.vue'
+import BatchActivity from '../BatchActivity.vue'
+import type { Batch } from '../../account'
 import TransferCard from '../TransferCard.vue'
 import type { StageMode } from '../TransferStage.vue'
 import type { WinNavKey } from '../win/WinShell.vue'
@@ -35,6 +37,7 @@ const props = defineProps<{
   localDevice?: { id: string; name: string }
   deviceName: string
   peers: Member[]
+  batches: Batch[]
   links: Record<string, LinkInfo>
   guestOwner?: string
   guestRemaining?: number
@@ -111,6 +114,9 @@ const emit = defineEmits<{
   leaveStage: []
   pickFiles: []
   cancelTransfer: []
+  stopBatch: [id: string]
+  cancelItem: [id: string, index: number]
+  retryBatch: [peer: string]
   retryTransfer: []
   saveReceived: [url?: string, all?: boolean]
   resetTransfer: []
@@ -139,6 +145,10 @@ const emit = defineEmits<{
 
 const { t, locale, te } = useI18n()
 
+const transferGroups = computed(() => (props.batches).filter(b =>
+  b.running || b.items.some(item => item.status === 'cancelled' || item.status === 'failed')))
+const transferCount = computed(() => (props.receiving ? 1 : 0) + transferGroups.value.reduce(
+  (n, b) => n + b.items.filter(i => i.status === 'queued' || i.status === 'sending').length, 0))
 const activeNav = ref<WinNavKey>('home')
 const initializedLanding = ref(false)
 const connecting = ref(false)
@@ -303,11 +313,11 @@ async function handleSignIn(data: Credentials) {
   <WebShell
     :active="activeNav"
     :clipboard-badge="clipboardUnread"
-    :history-badge="receiving ? 1 : 0"
+    :history-badge="transferCount"
     :account-label="accountLabel"
     :account-provider="accountProvider"
     :toast="message"
-    :mini-transfer="miniTransfer"
+    :mini-transfer="activeNav === 'history' || activeNav === 'devices' ? undefined : miniTransfer"
     @select="selectNav"
     @open-mini-transfer="emit('openMiniTransfer')"
     @dismiss-toast="emit('dismissToast')"
@@ -376,6 +386,8 @@ async function handleSignIn(data: Credentials) {
       @open-peer="(id, name, kind) => emit('openPeer', id, name, kind)"
       @leave-stage="emit('leaveStage')"
       @pick-files="emit('pickFiles')"
+      :batches="batches"
+      @cancel-item="(id, index) => emit('cancelItem', id, index)"
       @cancel-transfer="emit('cancelTransfer')"
       @retry-transfer="emit('retryTransfer')"
       @save-received="(url, all) => emit('saveReceived', url, all)"
@@ -457,6 +469,13 @@ async function handleSignIn(data: Credentials) {
         </button>
       </div>
 
+      <BatchActivity
+        v-for="group in transferGroups" :key="group.id" :batch="group" compact :collapsible="transferGroups.length > 1"
+        :peer-name="peers.find(p => p.id === group.peer)?.name || guestOwner"
+        @cancel-item="(id, index) => emit('cancelItem', id, index)"
+        @stop="emit('stopBatch', $event)"
+        @retry="emit('retryBatch', $event)"
+      />
       <div v-if="receiving" class="win-history-group">
         <div class="section-bar">
           <span class="section-label">{{ t('activeTransfers') }}</span>
@@ -499,7 +518,7 @@ async function handleSignIn(data: Credentials) {
         </div>
       </template>
 
-      <div v-else-if="!receiving" class="win-empty-history">
+      <div v-else-if="!transferGroups.length && !receiving" class="win-empty-history">
         <span class="win-muted-copy">{{ t('webHistoryEmpty') }}</span>
       </div>
     </section>

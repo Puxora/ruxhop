@@ -48,10 +48,8 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.buildJsonObject
 import java.io.File
 import java.security.SecureRandom
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 internal enum class MainTab {
@@ -72,7 +70,7 @@ internal class DeviceController(private val context: Context) {
     private val snapshot = MutableStateFlow<DeviceState?>(null)
     private val notices = MutableSharedFlow<Int>(extraBufferCapacity = 16)
     private val foreground = MutableStateFlow(false)
-    private val outgoing = MutableStateFlow(false)
+    private val outgoing = MutableStateFlow<Map<String, SendProgress>>(emptyMap())
     private val changing = MutableStateFlow(false)
     private val providers = MutableStateFlow<List<String>>(emptyList())
     private val incomingShare = MutableStateFlow<List<Uri>>(emptyList())
@@ -108,7 +106,7 @@ internal class DeviceController(private val context: Context) {
 
     private var poll: Job? = null
     private var idleClose: Job? = null
-    private var activeSend: Job? = null
+    private val fileQueue = FileSendQueue(repository)
     private var oauthJob: Job? = null
     private var oauthRequestId: String? = null
     private var providersLookup: Job? = null
@@ -119,7 +117,7 @@ internal class DeviceController(private val context: Context) {
     val state = snapshot.asStateFlow()
     val messages = notices.asSharedFlow()
     val busy = changing.asStateFlow()
-    val isSending = outgoing.asStateFlow()
+    val sendingPeers = outgoing.asStateFlow()
     val isStarting = starting.asStateFlow()
     val startupError = startError.asStateFlow()
     val activeTab = currentTab.asStateFlow()
@@ -194,7 +192,8 @@ internal class DeviceController(private val context: Context) {
         foreground.value = value
         if (value) {
             idleClose?.cancel()
-            start()
+            if (opened && poll?.isActive == true) scope.launch { silentRefresh(force = true) }
+            else start()
         } else {
             closeWhenIdle()
         }
@@ -236,7 +235,7 @@ internal class DeviceController(private val context: Context) {
         poll = scope.launch {
             var lastNotificationSecond = -1L
             while (isActive && opened) {
-                delay(if (isTransferring()) 300 else 800)
+                delay(if (isTransferring() || snapshot.value?.devices?.any { it.probing && it.centerOnline } == true) 300 else 650)
                 try {
                     val next = refreshSnapshot()
                     val err = next.error
@@ -257,7 +256,7 @@ internal class DeviceController(private val context: Context) {
                             }
                             runCatching { TransferService.update(context, current, speedText) }
                         }
-                        if (!outgoing.value && current == null && next.requests.none { it.type == "offer" }) {
+                        if (outgoing.value.isEmpty() && current == null && next.requests.none { it.type == "offer" }) {
                             stopNotifications()
                         }
                     }
@@ -359,10 +358,7 @@ internal class DeviceController(private val context: Context) {
     suspend fun manualRefresh() {
         runCatching {
             ensureStarted()
-            if (snapshot.value?.center != null) {
-                repository.center("list")
-            }
-            repository.action("refresh")
+            repository.action("resume")
             delay(850)
             refreshSnapshot()
         }.onFailure { failure ->
@@ -372,23 +368,19 @@ internal class DeviceController(private val context: Context) {
         }
     }
 
-    private suspend fun silentRefresh() {
+    private suspend fun silentRefresh(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (now - lastSilentRefreshMs < 3_000) return
+        if (!force && now - lastSilentRefreshMs < 1_000) return
         lastSilentRefreshMs = now
         runCatching {
             ensureStarted()
-            if (snapshot.value?.center != null) {
-                repository.center("list")
-            }
-            repository.action("refresh")
+            repository.action("resume")
             refreshSnapshot()
         }
     }
 
     fun refresh() = task {
-        if (snapshot.value?.center != null) repository.center("list")
-        repository.action("refresh")
+        repository.action("resume")
     }
 
     suspend fun ensureCodeReady() {
@@ -796,36 +788,20 @@ internal class DeviceController(private val context: Context) {
     }
 
     fun send(peer: String, selection: List<Uri>) {
-        if (selection.isEmpty() || activeSend?.isActive == true) return
-        outgoing.value = true
+        if (selection.isEmpty() || peer in outgoing.value) return
+        outgoing.value += peer to SendProgress(selection.size)
         currentTab.value = MainTab.Transfers
         startNotifications()
-        activeSend = scope.launch {
+        scope.launch {
             var batch: File? = null
             try {
                 ensureStarted()
                 val stage = withContext(Dispatchers.IO) { files.newBatch() }
                 batch = stage
                 val staged = files.stage(selection, stage)
-                val total = staged.sumOf { it.size }
-                val batchId = UUID.randomUUID().toString()
-                val batchKind = if (staged.all { it.isImage }) "image" else "file"
-                var offset = 0L
-                for ((index, item) in staged.withIndex()) {
-                    repository.action("send") {
-                        put("id", peer)
-                        put("path", item.file.path)
-                        put("name", item.name)
-                        if (staged.size > 1) put("batch", buildJsonObject {
-                            put("id", batchId)
-                            put("index", index + 1)
-                            put("count", staged.size)
-                            put("total_bytes", total)
-                            put("offset_bytes", offset)
-                            put("kind", batchKind)
-                        })
-                    }
-                    offset += item.size
+                fileQueue.send(peer, snapshot.value?.devices?.find { it.id == peer }, staged) {
+                    val previous = outgoing.value.getValue(peer)
+                    outgoing.value += peer to previous.copy(saved = previous.saved + 1)
                 }
                 notices.tryEmit(R.string.send_done)
             } catch (cancelled: CancellationException) {
@@ -834,7 +810,7 @@ internal class DeviceController(private val context: Context) {
                 report(failure)
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { batch?.deleteRecursively() }
-                outgoing.value = false
+                outgoing.value -= peer
                 runCatching { refreshSnapshot() }
                 if (!isTransferring()) stopNotifications()
                 closeWhenIdle()
@@ -969,7 +945,7 @@ internal class DeviceController(private val context: Context) {
     }
 
     private fun isTransferring(): Boolean =
-        outgoing.value || snapshot.value?.jobs?.any { it.status in activeStatuses } == true
+        outgoing.value.isNotEmpty() || snapshot.value?.jobs?.any { it.status in activeStatuses } == true
 
     private fun exclusive(block: suspend () -> Unit) {
         if (changing.value) return
@@ -1021,6 +997,6 @@ internal class DeviceController(private val context: Context) {
         }
 
     private companion object {
-        val activeStatuses = setOf("offered", "waiting", "sending", "receiving", "verifying")
+        val activeStatuses = setOf("offered", "hashing", "connecting", "waiting", "sending", "receiving", "verifying")
     }
 }

@@ -150,6 +150,7 @@ internal data class Transfer(
     val name: String,
     val size: Long,
     val done: Long,
+    val prepared: Long = 0,
     val incoming: Boolean,
     val status: String,
     val error: String? = null,

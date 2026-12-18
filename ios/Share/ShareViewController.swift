@@ -71,7 +71,7 @@ final class ShareViewController: UIViewController {
                     self.model.center = next.center
                     if let job = next.jobs.first(where: { !$0.incoming }) {
                         self.model.activeFileName = job.name
-                        self.model.activeDone = job.done
+                        self.model.activeDone = job.processed
                         self.model.activeSize = job.size
                     }
                 }
@@ -117,14 +117,12 @@ final class ShareViewController: UIViewController {
         model.message = nil
         Task {
             do {
-                let batch = FileBatch(files)
-                var index = 0
-                while let file = files.first {
-                    model.activeFileName = file.lastPathComponent
-                    try await client.send(file, to: device.id, batch: batch.info(index))
-                    index += 1
-                    files.removeFirst()
-                    model.sentCount = index
+                let selection = files
+                var saved = Set<Int>()
+                defer { files = selection.indices.filter { !saved.contains($0) }.map { selection[$0] } }
+                try await client.sendFiles(selection, to: device.id, browser: device.kind == "web") { index in
+                    saved.insert(index)
+                    model.sentCount = saved.count
                 }
                 finish(cancel: false)
             } catch {
