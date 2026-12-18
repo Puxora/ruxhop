@@ -163,6 +163,10 @@
     <string name="from_peer">From %1$s</string>
     <string name="to_peer">To %1$s</string>
     <string name="transfer_bytes">%1$s / %2$s</string>
+    <string name="transfer_speed">%1$s/s</string>
+    <string name="eta_almost">Almost done</string>
+    <string name="eta_seconds">~%1$ds left</string>
+    <string name="eta_minutes">~%1$dm left</string>
     <string name="stop_transfer">Cancel transfer</string>
     <string name="clear_history_title">Clear history</string>
     <string name="clear_history_body">Clear local transfer history?</string>

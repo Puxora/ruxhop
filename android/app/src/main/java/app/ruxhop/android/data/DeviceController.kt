@@ -21,6 +21,8 @@ import app.ruxhop.android.core.ParsedConnectionCode
 import app.ruxhop.android.core.RuxHopFailure
 import app.ruxhop.android.core.ServiceMode
 import app.ruxhop.android.core.Transfer
+import app.ruxhop.android.core.TransferSpeedTracker
+import app.ruxhop.android.core.TransferTelemetry
 import app.ruxhop.android.core.centerOrigin
 import app.ruxhop.android.core.normalizeOriginOrNull
 import app.ruxhop.android.core.parseConnectionCode
@@ -92,7 +94,9 @@ internal class DeviceController(private val context: Context) {
     private val loginError = MutableStateFlow<Int?>(null)
     private val thumbMap = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     private val loadingThumbIds = MutableStateFlow<Set<String>>(emptySet())
+    private val transferSpeeds = MutableStateFlow<Map<String, TransferTelemetry>>(emptyMap())
 
+    private val speedTracker = TransferSpeedTracker()
     private val providerCache = ConcurrentHashMap<String, List<String>>()
 
     private var initializedLanding = false
@@ -136,6 +140,7 @@ internal class DeviceController(private val context: Context) {
     val authError = loginError.asStateFlow()
     val thumbnails = thumbMap.asStateFlow()
     val loadingThumbs = loadingThumbIds.asStateFlow()
+    val speeds = transferSpeeds.asStateFlow()
     val activeCenterUrl: String
         get() = if (mode.value == ServiceMode.Official) repository.activeCenterUrl else customUrl.value.trim()
 
@@ -244,7 +249,13 @@ internal class DeviceController(private val context: Context) {
                         val tick = android.os.SystemClock.elapsedRealtime() / 1000
                         if (current != null && tick != lastNotificationSecond) {
                             lastNotificationSecond = tick
-                            runCatching { TransferService.update(context, current) }
+                            val speedText = transferSpeeds.value[current.id]?.let { telemetry ->
+                                android.text.format.Formatter.formatShortFileSize(
+                                    context,
+                                    telemetry.bytesPerSec.toLong().coerceAtLeast(0L),
+                                ) + "/s"
+                            }
+                            runCatching { TransferService.update(context, current, speedText) }
                         }
                         if (!outgoing.value && current == null && next.requests.none { it.type == "offer" }) {
                             stopNotifications()
@@ -337,6 +348,7 @@ internal class DeviceController(private val context: Context) {
             initializedJobs = true
         }
         seenIncomingJobIds = incomingIds
+        transferSpeeds.value = speedTracker.updateAll(next.jobs)
         snapshot.value = next
     }
 

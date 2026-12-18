@@ -163,6 +163,10 @@
     <string name="from_peer">来自 %1$s</string>
     <string name="to_peer">发给 %1$s</string>
     <string name="transfer_bytes">%1$s / %2$s</string>
+    <string name="transfer_speed">%1$s/s</string>
+    <string name="eta_almost">即将完成</string>
+    <string name="eta_seconds">约 %1$d 秒</string>
+    <string name="eta_minutes">约 %1$d 分钟</string>
     <string name="stop_transfer">取消传输</string>
     <string name="clear_history_title">清空记录</string>
     <string name="clear_history_body">清空本机传输历史记录？</string>

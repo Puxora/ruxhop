@@ -134,6 +134,7 @@ internal fun RuxHopApp(model: DeviceController) {
     val authError by model.authError.collectAsStateWithLifecycle()
     val thumbnails by model.thumbnails.collectAsStateWithLifecycle()
     val loadingThumbs by model.loadingThumbs.collectAsStateWithLifecycle()
+    val speeds by model.speeds.collectAsStateWithLifecycle()
 
     var loginOpen by rememberSaveable { mutableStateOf(false) }
     var destinationPeerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -455,6 +456,7 @@ internal fun RuxHopApp(model: DeviceController) {
                     jobs = current.jobs,
                     recent = current.recent,
                     devices = current.devices,
+                    speeds = speeds,
                     sending = sending,
                     inboxFiles = remember(current.recent, current.inbox) { model.listInboxFiles() },
                     resolveLocalFile = model::resolveInboxFile,

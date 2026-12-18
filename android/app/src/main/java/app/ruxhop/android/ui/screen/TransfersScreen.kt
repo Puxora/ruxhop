@@ -3,7 +3,10 @@ package app.ruxhop.android.ui.screen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -43,14 +47,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ruxhop.android.R
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.Transfer
+import app.ruxhop.android.core.TransferTelemetry
 import app.ruxhop.android.ui.CircularIconButton
 import app.ruxhop.android.ui.ConfirmDialog
 import app.ruxhop.android.ui.DirectionBadge
@@ -62,7 +69,9 @@ import app.ruxhop.android.ui.SectionHeader
 import app.ruxhop.android.ui.SegmentedControl
 import app.ruxhop.android.ui.clockTimeLabel
 import app.ruxhop.android.ui.dateClockLabel
+import app.ruxhop.android.ui.etaLabel
 import app.ruxhop.android.ui.sizeLabel
+import app.ruxhop.android.ui.speedLabel
 import app.ruxhop.android.ui.theme.RuxHopUi
 import java.io.File
 import java.util.Calendar
@@ -84,6 +93,7 @@ internal fun TransfersScreen(
     jobs: List<Transfer>,
     recent: List<Transfer>,
     devices: List<Device>,
+    speeds: Map<String, TransferTelemetry>,
     sending: Boolean,
     inboxFiles: List<File>,
     resolveLocalFile: (Transfer) -> File?,
@@ -212,6 +222,7 @@ internal fun TransfersScreen(
                                 ActiveTransferRow(
                                     job = job,
                                     peerLabel = resolvePeerLabel(job, devices),
+                                    telemetry = speeds[job.id],
                                     onCancel = { onCancelJob(job) },
                                 )
                             }
@@ -337,20 +348,27 @@ private fun SwipeToDeleteHistoryRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActiveTransferRow(
     job: Transfer,
     peerLabel: String?,
+    telemetry: TransferTelemetry?,
     onCancel: () -> Unit,
 ) {
     val palette = RuxHopUi.palette
     val accent = MaterialTheme.colorScheme.primary
+    val fontScale = LocalDensity.current.fontScale
+    val isDataPhase = job.status == "sending" || job.status == "receiving"
+    val speedText = if (isDataPhase && telemetry != null) speedLabel(telemetry.bytesPerSec) else null
+    val etaText = if (isDataPhase && telemetry != null) etaLabel(telemetry.etaSeconds) else null
+    val percent = if (job.size > 0L) ((job.done.toDouble() / job.size.toDouble()) * 100.0).toInt().coerceIn(0, 100) else 0
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -388,34 +406,14 @@ private fun ActiveTransferRow(
                         )
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (peerLabel != null) {
-                        Text(
-                            text = peerLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (job.size > 0L) {
-                            Text("·", style = MaterialTheme.typography.bodySmall, color = palette.tertiaryLabel)
-                        }
-                    }
-                    if (job.size > 0L) {
-                        Text(
-                            text = stringResource(
-                                R.string.transfer_bytes,
-                                sizeLabel(job.done),
-                                sizeLabel(job.size),
-                            ),
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                if (peerLabel != null) {
+                    Text(
+                        text = peerLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             IconButton(onClick = onCancel, modifier = Modifier.size(32.dp)) {
@@ -427,12 +425,84 @@ private fun ActiveTransferRow(
                 )
             }
         }
+
         if (job.size > 0L) {
-            LinearProgressIndicator(
-                progress = { job.fraction },
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                strokeCap = StrokeCap.Round,
-            )
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LinearProgressIndicator(
+                        progress = { job.fraction },
+                        modifier = Modifier.weight(1f),
+                        strokeCap = StrokeCap.Round,
+                    )
+                    Text(
+                        text = "$percent%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(min = 34.dp),
+                    )
+                }
+
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val allowEta = maxWidth >= 280.dp && fontScale < 1.25f
+                    val bytesText = stringResource(
+                        R.string.transfer_bytes,
+                        sizeLabel(job.done),
+                        sizeLabel(job.size),
+                    )
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (speedText != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = speedText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = accent,
+                                    maxLines = 1,
+                                )
+                                if (allowEta && etaText != null) {
+                                    Text("·", style = MaterialTheme.typography.bodySmall, color = palette.tertiaryLabel)
+                                    Text(
+                                        text = etaText,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.widthIn(min = 1.dp))
+                        }
+
+                        Text(
+                            text = bytesText,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }

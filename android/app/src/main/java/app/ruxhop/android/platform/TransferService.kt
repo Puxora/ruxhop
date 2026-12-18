@@ -46,12 +46,12 @@ internal class TransferService : Service() {
             context.stopService(Intent(context, TransferService::class.java))
         }
 
-        fun update(context: Context, job: Transfer) {
+        fun update(context: Context, job: Transfer, speedText: String? = null) {
             context.getSystemService(NotificationManager::class.java)
-                .notify(TRANSFER_ID, notification(context, job))
+                .notify(TRANSFER_ID, notification(context, job, speedText))
         }
 
-        private fun notification(context: Context, job: Transfer?): Notification {
+        private fun notification(context: Context, job: Transfer?, speedText: String? = null): Notification {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, context.getString(R.string.tab_transfers), NotificationManager.IMPORTANCE_LOW),
             )
@@ -61,10 +61,11 @@ internal class TransferService : Service() {
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+            val detailText = listOfNotNull(job?.name, speedText).joinToString(" · ").ifEmpty { null }
             return NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setContentTitle(context.getString(R.string.transfer_in_progress))
-                .setContentText(job?.name)
+                .setContentText(detailText)
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)

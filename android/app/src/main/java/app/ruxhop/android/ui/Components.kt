@@ -649,6 +649,25 @@ internal fun centerDisplayHost(center: Center): String {
 @Composable
 internal fun sizeLabel(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
 
+@Composable
+internal fun speedLabel(bytesPerSec: Double): String {
+    val rounded = kotlin.math.round(bytesPerSec).toLong().coerceAtLeast(0L)
+    return stringResource(
+        R.string.transfer_speed,
+        Formatter.formatShortFileSize(LocalContext.current, rounded),
+    )
+}
+
+@Composable
+internal fun etaLabel(etaSeconds: Long?): String? {
+    if (etaSeconds == null) return null
+    return when {
+        etaSeconds <= 1L -> stringResource(R.string.eta_almost)
+        etaSeconds < 60L -> stringResource(R.string.eta_seconds, etaSeconds)
+        else -> stringResource(R.string.eta_minutes, (etaSeconds + 59L) / 60L)
+    }
+}
+
 internal fun timeLabel(seconds: Long): String = DateFormat.getDateTimeInstance(
     DateFormat.SHORT,
     DateFormat.SHORT,
