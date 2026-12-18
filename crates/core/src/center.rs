@@ -1,9 +1,11 @@
 use super::*;
 use crate::directory::Directory;
 use reqwest::{Client, Url, redirect::Policy};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const PEER_DIRECTORY_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+const PEER_DIRECTORY_WAIT: Duration = Duration::from_millis(800);
 
 fn origin(value: &str) -> Result<String> {
     let url = Url::parse(value).context("address")?;
@@ -66,10 +68,13 @@ impl Engine {
 
     async fn directory_action_inner(&self, args: Value, background: bool) -> Result<Value> {
         let mut cancel = background.then(|| self.heartbeat_cancel.subscribe());
-        let _guard = if background {
-            match self.management.try_lock() {
-                Ok(guard) => guard,
-                Err(_) => return Ok(json!({})),
+        let _guard = if let Some(cancel) = cancel.as_mut() {
+            // A peer can ask for a roster while a foreground request holds the lock.
+            tokio::select! {
+                biased;
+                _ = cancel.changed() => return Ok(json!({})),
+                _ = self.closed() => return Ok(json!({})),
+                guard = self.management.lock() => guard,
             }
         } else {
             self.heartbeat_cancel
@@ -242,6 +247,45 @@ impl Engine {
         self.refresh_transport().await?;
         Ok(json!({}))
     }
+    pub(crate) async fn refresh_directory_for_peer(&self, peer: &str) {
+        let mut updates = self.directory_updates.subscribe();
+        let me = self.id();
+        {
+            let mut state = self.lock();
+            if state
+                .disk
+                .center
+                .as_ref()
+                .is_none_or(|center| !center.valid())
+                || state.trusted(&me, peer)
+            {
+                return;
+            }
+            let now = Instant::now();
+            if state
+                .peer_directory_refresh_at
+                .is_none_or(|last| now.duration_since(last) >= PEER_DIRECTORY_REFRESH_INTERVAL)
+            {
+                state.peer_directory_refresh_at = Some(now);
+                // Reuse the signed heartbeat and coalesce requests from concurrent peers.
+                self.directory_wake.notify_one();
+            }
+        }
+        let _ = tokio::time::timeout(PEER_DIRECTORY_WAIT, async {
+            loop {
+                let pending = {
+                    let state = self.lock();
+                    state.disk.center.as_ref().is_some_and(Directory::valid)
+                        && !state.trusted(&me, peer)
+                };
+                if !pending || updates.changed().await.is_err() {
+                    break;
+                }
+            }
+        })
+        .await;
+    }
+
     pub(crate) fn heartbeat(self: &Arc<Self>) {
         let app = self.clone();
         tokio::spawn(async move {

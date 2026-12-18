@@ -298,6 +298,7 @@ async fn relay_only_invite_and_transfer() {
             data: Mutex::new(State::default()),
             wake: Notify::new(),
             directory_wake: Notify::new(),
+            directory_updates: tokio::sync::watch::channel(()).0,
             heartbeat_cancel: tokio::sync::watch::channel(0).0,
             management: Default::default(),
             http: Default::default(),
@@ -476,12 +477,44 @@ async fn consecutive_fast_batches_preserve_every_receipt_and_safe_name() {
     b.close().await;
 }
 
+async fn read_center_request(stream: &mut tokio::net::TcpStream) -> (String, Value) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    let mut stream = BufReader::new(stream);
+    let mut request_line = String::new();
+    stream.read_line(&mut request_line).await.unwrap();
+    let mut length = None;
+    loop {
+        let mut line = String::new();
+        assert!(stream.read_line(&mut line).await.unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some((key, value)) = line.split_once(':')
+            && key.eq_ignore_ascii_case("content-length")
+        {
+            length = Some(value.trim().parse().unwrap());
+        }
+    }
+    let mut body = vec![0; length.unwrap()];
+    stream.read_exact(&mut body).await.unwrap();
+    (request_line, serde_json::from_slice(&body).unwrap())
+}
+
+async fn reply_with_roster(stream: &mut tokio::net::TcpStream, roster: Value) {
+    use tokio::io::AsyncWriteExt;
+
+    let body = json!({"code": 0, "data": roster}).to_string();
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_visible_roster_refresh_wakes_the_heartbeat_after_redemption() {
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-        net::TcpListener,
-    };
+    use tokio::net::TcpListener;
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -498,30 +531,12 @@ async fn a_visible_roster_refresh_wakes_the_heartbeat_after_redemption() {
             ("/v1/auth/redeem", "token", "fixture-grant"),
             ("/v1/device/list", "registration", "fixture-registration"),
         ] {
-            let (connection, _) = timeout(Duration::from_secs(4), listener.accept())
+            let (mut connection, _) = timeout(Duration::from_secs(4), listener.accept())
                 .await
                 .unwrap()
                 .unwrap();
-            let mut stream = BufReader::new(connection);
-            let mut line = String::new();
-            stream.read_line(&mut line).await.unwrap();
-            assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
-            let mut length = None;
-            loop {
-                line.clear();
-                assert!(stream.read_line(&mut line).await.unwrap() > 0);
-                if line == "\r\n" {
-                    break;
-                }
-                if let Some((key, value)) = line.split_once(':')
-                    && key.eq_ignore_ascii_case("Content-Length")
-                {
-                    length = Some(value.trim().parse().unwrap());
-                }
-            }
-            let mut request = vec![0; length.unwrap()];
-            stream.read_exact(&mut request).await.unwrap();
-            let envelope: Value = serde_json::from_slice(&request).unwrap();
+            let (request, envelope) = read_center_request(&mut connection).await;
+            assert_eq!(request, format!("POST {path} HTTP/1.1\r\n"));
             assert_eq!(envelope["id"], id);
             let payload: Value = serde_json::from_str(envelope["body"].as_str().unwrap()).unwrap();
             assert_eq!(payload[expected_key], expected_value);
@@ -530,18 +545,14 @@ async fn a_visible_roster_refresh_wakes_the_heartbeat_after_redemption() {
                     "id": next_member, "kind": "web", "name": "New peer", "last": now(), "until": 0,
                 }));
             }
-            let body = json!({
-                "code": 0, "data": {
+            reply_with_roster(
+                &mut connection,
+                json!({
                     "account": "test", "registration": "fixture-registration",
                     "members": members, "expires": now() + 100,
-                },
-            })
-            .to_string();
-            let reply = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.get_mut().write_all(reply.as_bytes()).await.unwrap();
+                }),
+            )
+            .await;
         }
     });
 
@@ -557,6 +568,167 @@ async fn a_visible_roster_refresh_wakes_the_heartbeat_after_redemption() {
     assert_eq!(view["devices"][0]["online"], false);
     service.await.unwrap();
     app.close().await;
+}
+
+#[tokio::test]
+async fn a_new_center_member_and_existing_peer_confirm_each_other_within_two_seconds() {
+    use tokio::{net::TcpListener, sync::oneshot, time::Instant};
+
+    let root = TempDir::new().unwrap();
+    let existing = app(&root.path().join("existing"), new_secret()).await;
+    let joining = app(&root.path().join("joining"), new_secret()).await;
+    let unlisted = app(&root.path().join("unlisted"), new_secret()).await;
+    local(&existing, &joining);
+    local(&existing, &unlisted);
+    let unlisted_conn = unlisted.connect(&existing.id(), &[]).await.unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let old_id = existing.id();
+    let new_id = joining.id();
+    let old =
+        json!({"id": old_id, "kind": "desktop", "name": "Existing", "last": now(), "until": 0});
+    let new =
+        json!({"id": new_id, "kind": "desktop", "name": "Joining", "last": now(), "until": 0});
+    let roster = |members: Value| {
+        json!({"url": url, "account": "test", "registration": "test",
+            "members": members, "expires": now() + 100})
+    };
+    let updated = roster(json!([old, new]));
+    existing
+        .update_directory(serde_json::from_value(roster(json!([old]))).unwrap())
+        .unwrap();
+    assert!(!existing.lock().trusted(&old_id, &new_id));
+
+    let (requested, first_request) = oneshot::channel();
+    let response = updated.clone();
+    let request_id = old_id.clone();
+    let center = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let (request, envelope) = read_center_request(&mut stream).await;
+        assert_eq!(request, "POST /v1/device/list HTTP/1.1\r\n");
+        assert_eq!(envelope["id"], request_id);
+        requested.send(()).unwrap();
+        sleep(Duration::from_millis(100)).await;
+        reply_with_roster(&mut stream, response).await;
+        drop(stream);
+        assert!(
+            timeout(Duration::from_secs(1), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+
+    let foreground = existing.management.lock().await;
+    let started = Instant::now();
+    joining
+        .update_directory(serde_json::from_value(updated).unwrap())
+        .unwrap();
+    let (time_to_existing, time_to_route, denied, ()) = timeout(Duration::from_secs(2), async {
+        tokio::join!(
+            async {
+                wait(&existing, |view| view["devices"][0]["id"] == new_id).await;
+                started.elapsed()
+            },
+            async {
+                wait(&joining, |view| {
+                    view["devices"][0]["online"] == true && view["devices"][0]["route"].is_string()
+                })
+                .await;
+                wait(&existing, |view| {
+                    view["devices"][0]["online"] == true && view["devices"][0]["route"].is_string()
+                })
+                .await;
+                started.elapsed()
+            },
+            async {
+                first_request.await.unwrap();
+                let (mut tx, mut rx) = unlisted_conn.open_bi().await.unwrap();
+                write(&mut tx, &Request::Sync { group: None })
+                    .await
+                    .unwrap();
+                tx.finish().unwrap();
+                read::<Reply>(&mut rx).await.unwrap()
+            },
+            async {
+                sleep(Duration::from_millis(150)).await;
+                drop(foreground);
+            },
+        )
+    })
+    .await
+    .expect("active local devices should confirm their routes before the next heartbeat");
+    assert!(matches!(denied, Reply::Denied { .. }));
+    assert!(!existing.lock().trusted(&old_id, &unlisted.id()));
+    eprintln!("Existing peer roster: {time_to_existing:?}; both routes: {time_to_route:?}");
+
+    center.await.unwrap();
+    joining.close().await;
+    existing.close().await;
+    unlisted.close().await;
+}
+
+#[tokio::test]
+async fn a_stalled_cached_connection_uses_a_fresh_route_in_the_first_probe() {
+    let root = TempDir::new().unwrap();
+    let a = app(root.path(), new_secret()).await;
+    let peer = Transport::bind(SecretKey::from_bytes(&new_secret()), false, None)
+        .await
+        .unwrap();
+    let id = peer.ep.id().to_string();
+    a.hints.lock().unwrap().insert(
+        id.clone(),
+        (SocketAddr::from(([127, 0, 0, 1], peer.port)), now()),
+    );
+    let endpoint = peer.ep.clone();
+    let (resolved, keep_connections) = tokio::sync::oneshot::channel();
+    let responder = tokio::spawn(async move {
+        let stalled = endpoint.accept().await.unwrap().await.unwrap();
+        let (_stalled_tx, mut rx) = stalled.accept_bi().await.unwrap();
+        assert!(matches!(
+            read::<Request>(&mut rx).await.unwrap(),
+            Request::Sync { .. }
+        ));
+        let fresh = endpoint.accept().await.unwrap().await.unwrap();
+        let (mut tx, mut rx) = fresh.accept_bi().await.unwrap();
+        assert!(matches!(
+            read::<Request>(&mut rx).await.unwrap(),
+            Request::Sync { .. }
+        ));
+        write(&mut tx, &Reply::Pong).await.unwrap();
+        tx.finish().unwrap();
+        keep_connections.await.unwrap();
+    });
+
+    let cached = a.connect(&id, &[]).await.unwrap();
+    a.attach_outbound(&id, &cached);
+    let started = tokio::time::Instant::now();
+    a.update_directory(
+        serde_json::from_value(json!({
+            "account": "test", "url": "http://127.0.0.1:0",
+            "registration": "test", "expires": now() + 100,
+            "members": [
+                {"id": a.id(), "name": "Local", "kind": "desktop", "last": now(), "until": 0},
+                {"id": id, "name": "Remote", "kind": "desktop", "last": now(), "until": 0}
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    timeout(
+        Duration::from_secs(2),
+        wait(&a, |view| {
+            view["devices"][0]["online"] == true && view["devices"][0]["route"].is_string()
+        }),
+    )
+    .await
+    .expect("a stalled cached stream should not hold up a healthy new connection");
+    assert_ne!(a.warm_conn(&id).unwrap().stable_id(), cached.stable_id());
+    eprintln!("Fallback route: {:?}", started.elapsed());
+    resolved.send(()).unwrap();
+    responder.await.unwrap();
+    a.close().await;
+    peer.ep.close().await;
 }
 
 #[tokio::test]

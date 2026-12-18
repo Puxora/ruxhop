@@ -6,7 +6,7 @@ struct DeviceRowView: View {
     var showChevron: Bool = false
 
     private var subtitleText: String {
-        if device.online {
+        if device.online || device.centerOnline == true {
             return device.routeLabel(center: center)
         }
         if let last = device.last, last > 0 {

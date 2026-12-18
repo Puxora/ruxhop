@@ -101,6 +101,8 @@
 "connecting" = "正在连接…";
 "latency" = "%@ · %d ms";
 "detecting" = "正在检测线路";
+"centerConnectionUnconfirmed" = "近期在线 · 线路待确认";
+"connectionUnconfirmed" = "线路待确认";
 "virtualDirect" = "虚拟网络直连";
 "publicRelay" = "公共加密中继";
 "privateRelay" = "自建加密中继";

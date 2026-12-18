@@ -129,6 +129,7 @@ impl State {
         self.pending.clear();
         self.active.clear();
         self.probing.clear();
+        self.peer_directory_refresh_at = None;
         self.guests.clear();
         self.invite = None;
         self.cancelled.extend(self.jobs.keys().cloned());
@@ -192,6 +193,8 @@ impl Engine {
             Ok(())
         })?;
         s.disconnected = false;
+        drop(s);
+        self.directory_updates.send_replace(());
         if changed {
             self.wake.notify_one();
         }

@@ -514,9 +514,10 @@ function openUpdateDownload() {
 
 function deviceMeta(d: Device) {
   if (d.guest || (!v.value?.center && d.kind === 'web')) return t('guest')
-  if (d.online) return d.link ? linkLabel(d.link, t, centerLinkContext(v.value?.center)) : t('detecting')
-  if (d.probing && (d.centerOnline || !d.last)) return t('detecting')
-  if (d.centerOnline) return t('centerDeviceUnreachable')
+  if (d.online && d.link?.route) return linkLabel(d.link, t, centerLinkContext(v.value?.center))
+  if (d.centerOnline) return t('centerConnectionUnconfirmed')
+  if (d.online) return t('connectionUnconfirmed')
+  if (d.probing && !d.last) return t('detecting')
   if (d.last) return t('last', { date: fmt(d.last) })
   return t('offline')
 }

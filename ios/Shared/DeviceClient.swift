@@ -104,6 +104,7 @@ struct Device: Decodable, Identifiable {
     let id, name, kind: String
     let route: String?
     let online: Bool
+    let centerOnline: Bool?
     let link: LinkInfo?
     let auto: Bool
     let guest: Bool?
@@ -114,9 +115,11 @@ struct Device: Decodable, Identifiable {
     }
 
     func routeLabel(center: CenterState?) -> String {
-        guard online else { return t("offline") }
-        let raw = link?.label ?? route ?? "detecting"
-        return t(resolveRouteLabelKey(raw, center: center))
+        if online, let route {
+            return t(resolveRouteLabelKey(link?.label ?? route, center: center))
+        }
+        if centerOnline == true { return t("centerConnectionUnconfirmed") }
+        return t(online ? "connectionUnconfirmed" : "offline")
     }
 
     var latencyMs: Int? {

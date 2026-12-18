@@ -167,6 +167,7 @@ pub struct State {
     pub guests: HashMap<String, (Member, u64)>,
     pub active: HashMap<String, u64>,
     pub probing: HashMap<String, std::time::Instant>,
+    pub peer_directory_refresh_at: Option<std::time::Instant>,
     pub invite: Option<Invite>,
     pub joining: Option<String>,
     pub error: Option<String>,

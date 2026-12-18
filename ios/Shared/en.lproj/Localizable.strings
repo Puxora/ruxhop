@@ -101,6 +101,8 @@
 "connecting" = "Connecting…";
 "latency" = "%@ · %d ms";
 "detecting" = "Checking connection";
+"centerConnectionUnconfirmed" = "Recently online · Connection unconfirmed";
+"connectionUnconfirmed" = "Connection unconfirmed";
 "virtualDirect" = "Direct via virtual network";
 "publicRelay" = "Public encrypted relay";
 "privateRelay" = "Self-hosted encrypted relay";

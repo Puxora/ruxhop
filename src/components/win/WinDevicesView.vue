@@ -276,8 +276,8 @@ function triggerRemove(device: Device) {
               <span
                 class="win-status-dot"
                 :class="{
-                  'is-online': device.online,
-                  'is-checking': !device.online && device.probing && device.centerOnline,
+                  'is-online': device.online && Boolean(device.route),
+                  'is-checking': !device.online && !device.centerOnline && device.probing && !device.last,
                 }"
               />
               <span>{{ deviceMeta(device) }}</span>

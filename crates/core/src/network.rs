@@ -1,8 +1,24 @@
 use super::*;
+use futures_util::future::{BoxFuture, select_ok};
 use iroh::endpoint::Connection;
 use ruxhop_wire::{Reply, Request, read, write};
 use std::time::Instant;
 use tokio::time::{Duration, sleep, timeout};
+
+const WARM_SYNC_GRACE: Duration = Duration::from_millis(900);
+const SYNC_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
+
+async fn request_sync(conn: &Connection) -> Result<Reply> {
+    timeout(SYNC_REQUEST_TIMEOUT, async {
+        let (mut tx, mut rx) = conn.open_bi().await?;
+        write(&mut tx, &Request::Sync { group: None }).await?;
+        tx.finish()?;
+        read(&mut rx).await
+    })
+    .await
+    .context("offline")?
+}
+
 fn local_source(addr: &SocketAddr) -> bool {
     let ip = addr.ip().to_canonical();
     // QUIC can select a virtual adapter on the same machine. Do not whitelist a VPN subnet.
@@ -60,7 +76,7 @@ impl Engine {
                 for peer in peers {
                     let app = this.clone();
                     tokio::spawn(async move {
-                        let _ = timeout(Duration::from_secs(12), app.sync(&peer, probe)).await;
+                        let _ = app.sync(&peer, probe).await;
                         let mut s = app.lock();
                         if s.probing.get(&peer.id) == Some(&probe) {
                             s.probing.remove(&peer.id);
@@ -206,37 +222,44 @@ impl Engine {
             .map_err(|_| anyhow::anyhow!("offline"))?
             .map_err(Into::into)
     }
-    async fn sync(self: &Arc<Self>, m: &Member, probe: Instant) -> Result<()> {
-        let mut c = self.connect_warm(&m.id, &m.hints).await?;
-        {
-            let s = self.lock();
-            ensure!(
-                s.trusted(&self.id(), &m.id) && s.probing.get(&m.id) == Some(&probe),
-                "unknown"
-            );
+    fn check_probe(&self, peer: &str, probe: Instant) -> Result<()> {
+        let s = self.lock();
+        ensure!(
+            s.trusted(&self.id(), peer) && s.probing.get(peer) == Some(&probe),
+            "unknown"
+        );
+        Ok(())
+    }
+
+    async fn sync_fresh(self: &Arc<Self>, m: &Member, probe: Instant) -> Result<Reply> {
+        self.check_probe(&m.id, probe)?;
+        let conn = self.connect(&m.id, &m.hints).await?;
+        self.check_probe(&m.id, probe)?;
+        let reply = request_sync(&conn).await?;
+        if matches!(&reply, Reply::Group { .. } | Reply::Pong) {
+            self.check_probe(&m.id, probe)?;
+            self.attach_outbound(&m.id, &conn);
         }
-        let (mut tx, mut rx) = match timeout(Duration::from_secs(6), c.open_bi()).await {
-            Ok(Ok(pair)) => pair,
-            _ => {
-                self.evict_conn(&m.id, &c);
-                let fresh = self.connect(&m.id, &m.hints).await?;
-                self.attach_outbound(&m.id, &fresh);
-                c = fresh;
-                c.open_bi().await?
+        Ok(reply)
+    }
+
+    async fn sync(self: &Arc<Self>, m: &Member, probe: Instant) -> Result<()> {
+        self.check_probe(&m.id, probe)?;
+        let reply = if let Some(conn) = self.warm_conn(&m.id) {
+            let warm = request_sync(&conn);
+            tokio::pin!(warm);
+            match timeout(WARM_SYNC_GRACE, &mut warm).await {
+                Ok(Ok(reply)) => reply,
+                Ok(Err(_)) => self.sync_fresh(m, probe).await?,
+                Err(_) => {
+                    // Keep a slow cached path eligible while testing a fresh connection.
+                    let attempts: [BoxFuture<'_, Result<Reply>>; 2] =
+                        [Box::pin(warm), Box::pin(self.sync_fresh(m, probe))];
+                    select_ok(attempts).await?.0
+                }
             }
-        };
-        write(&mut tx, &Request::Sync { group: None }).await?;
-        tx.finish()?;
-        let reply = match timeout(Duration::from_secs(8), read::<Reply>(&mut rx)).await {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => {
-                self.evict_conn(&m.id, &c);
-                return Err(e);
-            }
-            Err(_) => {
-                self.evict_conn(&m.id, &c);
-                anyhow::bail!("offline");
-            }
+        } else {
+            self.sync_fresh(m, probe).await?
         };
         match reply {
             Reply::Group { .. } | Reply::Pong => {
@@ -325,10 +348,12 @@ impl Engine {
                 r
             }
             Request::Sync { .. } => {
+                self.refresh_directory_for_peer(peer).await;
                 let mut s = self.lock();
                 if !s.trusted(&self.id(), peer) {
                     Reply::DENIED
                 } else {
+                    self.cache_conn(peer, c);
                     s.online(peer);
                     Reply::Pong
                 }
