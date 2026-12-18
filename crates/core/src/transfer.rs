@@ -201,6 +201,7 @@ impl Engine {
                     offset,
                     progress,
                     listing,
+                    ..
                 } => (offset, progress, listing),
                 Reply::Denied { reason } => return Err(reason.into()),
                 _ => bail!("file"),
@@ -469,6 +470,7 @@ impl Engine {
                 offset: done,
                 progress,
                 listing,
+                direct_answer: None,
             },
         )
         .await?;

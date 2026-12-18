@@ -9,6 +9,7 @@ import { useAutoRefresh } from './composables/useAutoRefresh'
 import { sendOutcome } from './utils/sendOutcome'
 import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDirectory, type Member } from './web/directory'
+import { createDirectFileChannel } from './web/directFile'
 import { useWebClipboard } from './web/clipboard'
 import { useWebRecords } from './web/records'
 import type { BatchInfo, Credentials } from './account'
@@ -213,6 +214,7 @@ const sortedPeers = computed(() => {
 const links = useWebLinks(() => guest.value || endpoint.value,
   () => guest.value ? [ownerPeerId.value] : peers.value.map(p => p.id))
 const stageLink = computed(() => links.value[stagePeerId.value || ownerPeerId.value])
+const filePaths = ref<Record<string, Partial<Record<'send' | 'receive', boolean>>>>({})
 const stagePeerOnline = computed(() => {
   if (stageLink.value) return true
   if (guest.value) return true
@@ -221,6 +223,9 @@ const stagePeerOnline = computed(() => {
 })
 
 const stagePeerMeta = computed(() => {
+  const path = filePaths.value[stagePeerId.value || ownerPeerId.value]?.[stageDirection.value]
+  if (path === true) return t('webFileDirect')
+  if (path === false && stageLink.value?.route !== 'relay') return t('relayActive')
   if (stageLink.value) return linkLabel(stageLink.value, t, centerLinkContext(directory.value))
   if (guest.value) return t('until', { n: remaining.value })
   if (directory.value?.disconnected) return t('unknownPresence')
@@ -472,6 +477,7 @@ function reset() {
   void answer(false)
   resetIncomingBatch()
   receiving.value = undefined
+  filePaths.value = {}
   stageOpen.value = false
   stageOutcome.value = undefined
   panel.value = ''
@@ -564,6 +570,15 @@ function cancelReceive() {
 function handle(raw: string, bytes?: Uint8Array) {
   const e = JSON.parse(raw)
   switch (e.type) {
+    case 'directFile':
+      return directory.value && peers.value.some((peer) => peer.id === e.peer && peer.kind === 'web')
+        ? createDirectFileChannel(e.offer, e.receiveWindow)
+        : null
+    case 'filePath': {
+      const path = filePaths.value[e.peer] ??= {}
+      path[e.incoming ? 'receive' : 'send'] = e.direct === true
+      break
+    }
     case 'clipboard': {
       const senderName = peers.value.find((m) => m.id === e.peer)?.name || owner.value
       const kind = e.kind === 'image/png' ? 'image/png' : 'text/plain'
@@ -625,6 +640,7 @@ function handle(raw: string, bytes?: Uint8Array) {
         sender: peers.value.find((m) => m.id === e.peer)?.name || owner.value,
         batch: e.file.batch,
       }
+      delete filePaths.value[incoming.peerId]?.receive
       if (autoReceive.value && directory.value) {
         return acceptIntoSink(incoming)
       }
@@ -735,6 +751,7 @@ async function joinWithTicket(ticket: string) {
 async function runSend(ep: Guest, peerId: string, files?: File[]) {
   message.value = ''
   stageOutcome.value = undefined
+  delete filePaths.value[peerId]?.send
   try {
     await send(ep, peerId, files)
   } catch (e) {
@@ -759,6 +776,11 @@ async function pick() {
 async function retry() {
   const ep = guest.value || endpoint.value
   if (ep && batch.value) await runSend(ep, batch.value.peer)
+}
+
+function closeModal() {
+  if (panel.value === 'logout' && loggingOut.value) return
+  panel.value = ''
 }
 
 async function confirmLogout() {
@@ -898,7 +920,7 @@ onUnmounted(() => {
     :grant="grant"
     :rename="rename"
     :logout="logout"
-    @close="if (!(panel === 'logout' && loggingOut)) panel = ''"
+    @close="closeModal"
     @answer="answer"
     @edit="edit"
     @clear-records="clearRecords"

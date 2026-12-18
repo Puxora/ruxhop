@@ -84,6 +84,7 @@ impl FileInfo {
             progress: true,
             listing,
             preferred_name,
+            direct_offer: None,
         }
     }
 

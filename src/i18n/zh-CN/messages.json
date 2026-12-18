@@ -40,6 +40,7 @@
   "direct": "P2P 直连",
   "privateRelay": "自建加密中继",
   "officialRelay": "官方加密中继",
+  "webFileDirect": "WebRTC 文件直连",
   "communityRelayRoute": "社区加密中继",
   "relay": "加密中继",
   "guest": "临时设备",

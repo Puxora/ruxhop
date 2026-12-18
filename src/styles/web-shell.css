@@ -188,6 +188,10 @@
     z-index: 20;
   }
 
+  .web-keyboard-open .web-mobile-tabbar {
+    display: none;
+  }
+
   .web-tab-btn {
     position: relative;
     height: 44px;

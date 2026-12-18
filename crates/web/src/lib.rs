@@ -1,7 +1,7 @@
 #![cfg(target_arch = "wasm32")]
 //! Ephemeral paired guest or account endpoint with streaming transfers and breakpoint resume.
 use anyhow::{Context, Result, bail, ensure};
-use futures_util::future::{AbortHandle, Either, abortable, select, try_join};
+use futures_util::future::{AbortHandle, Either, abortable, select, try_join, try_join3};
 use iroh::{
     Endpoint, EndpointId, SecretKey,
     endpoint::{Connection, RecvStream, SendStream, presets},
@@ -21,6 +21,8 @@ use std::{
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
+
+mod direct;
 
 const HASH_CHUNK: u64 = 1024 * 1024;
 const STREAM_CHUNK: usize = 256 * 1024;
@@ -94,7 +96,7 @@ async fn read_slice(reader: &Function, offset: u64, len: u64) -> Result<Vec<u8>>
     Ok(arr.to_vec())
 }
 
-async fn call_sink(sink: &JsValue, method: &str, args: &[JsValue]) -> Result<JsValue> {
+fn call_method(sink: &JsValue, method: &str, args: &[JsValue]) -> Result<JsValue> {
     let prop =
         Reflect::get(sink, &JsValue::from_str(method)).map_err(|_| anyhow::anyhow!("save"))?;
     let func: Function = prop.dyn_into().map_err(|_| anyhow::anyhow!("save"))?;
@@ -102,9 +104,12 @@ async fn call_sink(sink: &JsValue, method: &str, args: &[JsValue]) -> Result<JsV
     for a in args {
         js_args.push(a);
     }
-    let ret = func
-        .apply(sink, &js_args)
-        .map_err(|_| anyhow::anyhow!("save"))?;
+    func.apply(sink, &js_args)
+        .map_err(|_| anyhow::anyhow!("save"))
+}
+
+async fn call_sink(sink: &JsValue, method: &str, args: &[JsValue]) -> Result<JsValue> {
+    let ret = call_method(sink, method, args)?;
     JsFuture::from(Promise::resolve(&ret))
         .await
         .map_err(|_| anyhow::anyhow!("save"))
@@ -554,7 +559,16 @@ impl Guest {
             );
             Ok::<_, anyhow::Error>(hash)
         };
-        let (hash, (_conn, tx, rx)) = try_join(hashing, self.open_warm_bi(peer)).await?;
+        let prepare_direct = async {
+            let channel = if self.owner.is_none() {
+                direct::Channel::prepare(&self.events, peer, None).await
+            } else {
+                None
+            };
+            Ok::<_, anyhow::Error>(channel)
+        };
+        let (hash, (_conn, tx, rx), prepared) =
+            try_join3(hashing, self.open_warm_bi(peer), prepare_direct).await?;
         let file = FileInfo {
             name,
             size: total,
@@ -571,14 +585,29 @@ impl Guest {
             json!({"type":"progress","phase":"waiting","done":0,"size":total}),
             JsValue::NULL,
         );
-        write(tx, &file.into_offer()).await?;
+        let mut offer = file.into_offer();
+        if let (Request::Offer { direct_offer, .. }, Some((_, sdp))) = (&mut offer, &prepared) {
+            *direct_offer = Some(sdp.clone());
+        }
+        write(tx, &offer).await?;
         let Reply::Ready {
-            offset, progress, ..
+            offset,
+            progress,
+            direct_answer,
+            ..
         } = read(rx).await?
         else {
             bail!("denied")
         };
         ensure!(offset <= total, "file");
+        let channel = direct::choose(
+            prepared.filter(|_| progress).map(|(channel, _)| channel),
+            direct_answer.as_deref(),
+            tx,
+            rx,
+        )
+        .await?;
+        direct::report_path(&self.events, peer, channel.is_some(), false);
 
         tx.set_priority(-1)?;
         let report = |done| {
@@ -590,26 +619,47 @@ impl Guest {
             Ok::<_, anyhow::Error>(())
         };
         report(offset)?;
-        let send = async {
-            let mut done = offset;
-            while done < total {
-                ensure!(allowed(&self.peers, peer), "denied");
-                let take = (total - done).min(STREAM_CHUNK as u64);
-                let chunk = read_slice(&reader, done, take).await?;
-                ensure!(chunk.len() as u64 == take, "file");
-                tx.write_all(&chunk).await?;
-                done += take;
-                if !progress {
-                    report(done)?;
+        if let Some(channel) = &channel {
+            let result = channel
+                .send_file(
+                    &reader,
+                    offset..total,
+                    tx,
+                    || allowed(&self.peers, peer),
+                    report,
+                )
+                .await;
+            if let Err(error) = channel.resolve_io_failure(result, tx).await {
+                if !transport::cancelled(&error) {
+                    let _ = tx.reset(FAILED.into());
+                    let _ = rx.stop(FAILED.into());
+                    guard.armed = false;
                 }
+                return Err(error);
             }
             tx.finish()?;
-            Ok::<_, anyhow::Error>(())
-        };
-        if progress {
-            try_join(send, transport::receipts(rx, offset, total, report)).await?;
         } else {
-            send.await?;
+            let send = async {
+                let mut done = offset;
+                while done < total {
+                    ensure!(allowed(&self.peers, peer), "denied");
+                    let take = (total - done).min(STREAM_CHUNK as u64);
+                    let chunk = read_slice(&reader, done, take).await?;
+                    ensure!(chunk.len() as u64 == take, "file");
+                    tx.write_all(&chunk).await?;
+                    done += take;
+                    if !progress {
+                        report(done)?;
+                    }
+                }
+                tx.finish()?;
+                Ok::<_, anyhow::Error>(())
+            };
+            if progress {
+                try_join(send, transport::receipts(rx, offset, total, report)).await?;
+            } else {
+                send.await?;
+            }
         }
         event(
             &self.events,
@@ -765,11 +815,14 @@ async fn stream_into_sink(
     rx: &mut RecvStream,
     peers: &Peers,
     cb: &Function,
+    channel: Option<&direct::Channel>,
 ) -> Result<()> {
     let mut done = offset;
     let mut buf = vec![
         0u8;
-        if progress {
+        if channel.is_some() {
+            direct::CHUNK_BYTES
+        } else if progress {
             RECEIPT_CHUNK
         } else {
             STREAM_CHUNK
@@ -783,11 +836,19 @@ async fn stream_into_sink(
     while done < file.size {
         ensure!(allowed(peers, peer), "denied");
         let need = (file.size - done).min(buf.len() as u64) as usize;
-        rx.read_exact(&mut buf[..need]).await?;
-        let chunk = Uint8Array::from(&buf[..need]);
+        let chunk = if let Some(channel) = channel {
+            let chunk = channel.read(tx).await?.context("file")?;
+            ensure!(chunk.length() as usize == need, "file");
+            chunk
+        } else {
+            rx.read_exact(&mut buf[..need]).await?;
+            Uint8Array::from(&buf[..need])
+        };
         call_sink(sink, "write", &[chunk.into()]).await?;
         done += need as u64;
-        if progress {
+        if let Some(channel) = channel {
+            channel.acknowledge(done)?;
+        } else if progress {
             write(tx, &Reply::Progress { done }).await?;
         }
         event(
@@ -795,6 +856,9 @@ async fn stream_into_sink(
             json!({"type":"recvProgress","phase":"receiving","done":done,"size":file.size,"name":file.name,"batch":file.batch}),
             JsValue::NULL,
         );
+    }
+    if let Some(channel) = channel {
+        ensure!(channel.read(tx).await?.is_none(), "file");
     }
     let extra = rx.read(&mut buf[..1]).await?;
     ensure!(extra.is_none(), "file");
@@ -829,6 +893,7 @@ async fn stream_into_sink(
         let _ = call_sink(sink, "discard", &[]).await;
         bail!("file");
     }
+    ensure!(allowed(peers, peer), "denied");
     call_sink(sink, "commit", &[]).await?;
     Ok(())
 }
@@ -912,7 +977,7 @@ async fn handle_bi_stream(
     let Ok(request) = read(rx).await else {
         return Ok(());
     };
-    let (file, progress) = match request {
+    let (file, progress, direct_offer) = match request {
         Request::Sync { group: None } if allowed(peers, peer) => {
             let _ = finish_reply(tx, Reply::Pong).await;
             return Ok(());
@@ -925,9 +990,10 @@ async fn handle_bi_stream(
             file,
             progress,
             preferred_name,
+            direct_offer,
             ..
         } if allowed(peers, peer) && !busy.replace(true) => {
-            (file.incoming(preferred_name), progress)
+            (file.incoming(preferred_name), progress, direct_offer)
         }
         _ => {
             let _ = finish_reply(tx, Reply::DENIED).await;
@@ -969,19 +1035,45 @@ async fn handle_bi_stream(
         return finish_reply(tx, Reply::DENIED).await;
     }
 
-    write(
-        tx,
-        &Reply::Ready {
+    let (task, handle) = abortable(async {
+        let prepared = match direct_offer.as_deref() {
+            Some(sdp) if progress => direct::Channel::prepare(cb, peer, Some(sdp)).await,
+            _ => None,
+        };
+        let (channel, direct_answer) = prepared
+            .map(|(channel, sdp)| (Some(channel), Some(sdp)))
+            .unwrap_or_default();
+        ensure!(allowed(peers, peer), "denied");
+        write(
+            tx,
+            &Reply::Ready {
+                offset,
+                progress,
+                listing: false,
+                direct_answer,
+            },
+        )
+        .await?;
+        let channel = direct::accept(channel, tx, rx).await?;
+        direct::report_path(cb, peer, channel.is_some(), true);
+        let result = stream_into_sink(
+            peer,
+            &file,
             offset,
+            &sink,
+            tx,
             progress,
-            listing: false,
-        },
-    )
-    .await?;
-
-    let (task, handle) = abortable(stream_into_sink(
-        peer, &file, offset, &sink, tx, progress, rx, peers, cb,
-    ));
+            rx,
+            peers,
+            cb,
+            channel.as_ref(),
+        )
+        .await;
+        match channel.as_ref() {
+            Some(channel) => channel.resolve_io_failure(result, tx).await,
+            None => result,
+        }
+    });
     *recv_cancel.borrow_mut() = Some(handle);
     let outcome = task.await;
     recv_cancel.borrow_mut().take();

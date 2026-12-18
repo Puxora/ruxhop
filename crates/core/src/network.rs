@@ -367,6 +367,7 @@ impl Engine {
                 progress,
                 preferred_name,
                 listing,
+                ..
             } => {
                 if self.lock().trusted(&self.id(), peer) {
                     self.lock().online(peer);

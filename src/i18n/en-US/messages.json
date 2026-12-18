@@ -40,6 +40,7 @@
   "direct": "P2P direct",
   "privateRelay": "Self-hosted encrypted relay",
   "officialRelay": "Official encrypted relay",
+  "webFileDirect": "WebRTC direct file transfer",
   "communityRelayRoute": "Community encrypted relay",
   "relay": "Encrypted relay",
   "guest": "Guest",

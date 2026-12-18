@@ -279,6 +279,8 @@ pub enum Request {
         progress: bool,
         #[serde(default)]
         listing: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direct_offer: Option<String>,
     },
     Clipboard {
         item: ClipboardInfo,
@@ -316,6 +318,8 @@ pub enum Reply {
         progress: bool,
         #[serde(default)]
         listing: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direct_answer: Option<String>,
     },
     Progress {
         done: u64,

@@ -137,6 +137,7 @@ mod tests {
                 offset: 7,
                 progress: false,
                 listing: false,
+                direct_answer: None,
             }
         ));
         let offer = serde_json::json!({
@@ -148,6 +149,7 @@ mod tests {
             crate::Request::Offer {
                 progress: false,
                 listing: false,
+                direct_offer: None,
                 ..
             }
         ));

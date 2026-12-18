@@ -8,24 +8,25 @@ if (isTauri()) {
   document.documentElement.classList.toggle('mac-window', /Macintosh/i.test(navigator.userAgent))
 } else if (typeof window !== 'undefined' && window.visualViewport) {
   const vv = window.visualViewport
+  const root = document.documentElement
   const syncViewport = () => {
-    if (window.innerWidth < 760) {
-      const keyboardOpen = window.innerHeight - vv.height > 120
-      if (keyboardOpen) {
-        document.documentElement.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
-      } else {
-        document.documentElement.style.removeProperty('--app-height')
-      }
-      if (window.scrollY !== 0 || window.scrollX !== 0) {
-        window.scrollTo(0, 0)
-      }
+    const mobileLayout = window.innerWidth < 760
+    const unzoomedHeight = vv.height * vv.scale
+    const keyboardOpen = mobileLayout && window.innerHeight - unzoomedHeight > 120
+    root.classList.toggle('web-keyboard-open', keyboardOpen)
+    if (keyboardOpen) {
+      root.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
     } else {
-      document.documentElement.style.removeProperty('--app-height')
+      root.style.removeProperty('--app-height')
+    }
+    if (mobileLayout && (window.scrollY !== 0 || window.scrollX !== 0)) {
+      window.scrollTo(0, 0)
     }
   }
   syncViewport()
   vv.addEventListener('resize', syncViewport)
   vv.addEventListener('scroll', syncViewport)
+  window.addEventListener('resize', syncViewport)
   window.addEventListener('orientationchange', syncViewport)
 }
 createApp(App).use(i18n).mount('#app')
