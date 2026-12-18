@@ -4724,6 +4724,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruxhop-android"
+version = "0.5.3"
+dependencies = [
+ "anyhow",
+ "jni 0.22.4",
+ "rustls-platform-verifier",
+ "ruxhop-client",
+ "ruxhop-core",
+ "serde_json",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "ruxhop-cli"
 version = "0.5.3"
 dependencies = [

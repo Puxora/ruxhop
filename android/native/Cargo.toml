@@ -1,0 +1,19 @@
+[package]
+name = "ruxhop-android"
+version.workspace = true
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow.workspace = true
+jni = { version = "0.22", default-features = false }
+ruxhop-client = { path = "../../crates/client" }
+ruxhop-core = { path = "../../crates/core" }
+serde_json.workspace = true
+tokio.workspace = true
+zeroize = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls-platform-verifier = "0.7"

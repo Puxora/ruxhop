@@ -1,4 +1,4 @@
-//! Synchronous C bridge, called from a dedicated Swift actor. Each handle owns its runtime.
+//! Synchronous C bridge, used by the native mobile clients. Each handle owns its runtime.
 use crate::{Disk, Engine, directory::Directory};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};

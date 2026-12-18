@@ -4,7 +4,7 @@ mod center;
 pub mod clipboard;
 mod directory;
 mod discovery;
-mod mobile;
+pub mod mobile;
 mod network;
 mod pairing;
 mod route_scope;
