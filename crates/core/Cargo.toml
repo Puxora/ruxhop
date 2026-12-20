@@ -27,5 +27,9 @@ futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features=["rustls-no-provider"] }
 rustls = { version="0.23", default-features=false, features=["ring"] }
 
+[target.'cfg(windows)'.dependencies]
+# Windows desktop requests use the user's system proxy settings.
+reqwest = { version = "0.13", default-features = false, features = ["system-proxy"] }
+
 [dev-dependencies]
 iroh = {workspace = true, features = ["test-utils"]}

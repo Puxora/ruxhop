@@ -154,14 +154,20 @@ export function useDesktop(receive: (job: Job) => void) {
     notice = window.setTimeout(() => (message.value = ''), 3600)
   }
 
-  async function act(op: string, args: Record<string, unknown> = {}) {
+  async function updateView(op: string, args: Record<string, unknown> = {}) {
     const n = ++stamp
+    const data = await call(op, args)
+    // The committed logout snapshot supersedes every poll started while
+    // waiting for confirmation, including one that finished out of order.
+    if (op === 'center' || n >= rendered) {
+      rendered = op === 'center' ? ++stamp : n
+      view.value = data
+    }
+  }
+
+  async function act(op: string, args: Record<string, unknown> = {}) {
     try {
-      const data = await call(op, args)
-      if (n >= rendered) {
-        view.value = data
-        rendered = n
-      }
+      await updateView(op, args)
       return true
     } catch (e) {
       notify(t(te('error.' + e) ? 'error.' + e : 'error.failed'))
@@ -320,9 +326,13 @@ export function useDesktop(receive: (job: Job) => void) {
         void checkUpdate(true)
       }, 2400)
     }
+    let polling = false
     const tick = () => {
       clock.value = Date.now() / 1000
-      void act('view')
+      if (!polling) {
+        polling = true
+        void act('view').finally(() => { polling = false })
+      }
       const busyNow = Boolean(view.value?.jobs.length || sending.value)
       timer = window.setTimeout(tick, busyNow ? 200 : view.value?.devices.some(d => d.probing && d.centerOnline) ? 300 : 600)
     }
@@ -349,6 +359,7 @@ export function useDesktop(receive: (job: Job) => void) {
 
   return {
     view,
+    updateView,
     message,
     clock,
     pending,

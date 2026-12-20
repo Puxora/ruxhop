@@ -27,6 +27,7 @@ async def watch_devices(packet: Signed, request: Request):
 
 @router.post("/v1/auth/login")
 @router.post("/v1/auth/redeem")
+@router.post("/v1/auth/registration/get")
 @router.post("/v1/pool/preference/update")
 @router.post("/v1/device/list")
 @router.post("/v1/device/rename")

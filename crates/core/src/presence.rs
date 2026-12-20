@@ -7,18 +7,13 @@ const PATH: &str = "/v1/device/watch";
 
 impl Engine {
     async fn watch_once(&self, directory: &directory::Directory, announce: bool) -> Result<bool> {
-        let body = json!({
+        let payload = json!({
             "nonce":state::token(), "time":now(), "registration":directory.registration,
             "cursor":directory.presence, "announce":announce
-        })
-        .to_string();
-        let proof = self
-            .ep()
-            .secret_key()
-            .sign(ruxhop_wire::center_message(PATH, &body).as_bytes());
-        let packet = json!({"id":self.id(),"body":body,"signature":hex::encode(proof.to_bytes())});
-        let url = format!("{}{PATH}", center::origin(&directory.url)?);
-        let reply = center::post(self.center_client().await?, &url, &packet).await?;
+        });
+        let reply = self
+            .center_request("watch", &center::origin(&directory.url)?, PATH, payload)
+            .await?;
         if reply["code"] == 403 {
             return Ok(true);
         }

@@ -3,8 +3,8 @@ from loguru import logger
 
 
 class Problem(Exception):
-    def __init__(self, code: int, message: str):
-        self.code, self.message = code, message
+    def __init__(self, code: int, message: str, data: dict | None = None):
+        self.code, self.message, self.data = code, message, data
 
 
 def response(code=0, message="", data=None):
@@ -16,7 +16,7 @@ def response(code=0, message="", data=None):
 
 
 async def expected(request, exc):
-    return response(exc.code, exc.message)
+    return response(exc.code, exc.message, exc.data)
 
 
 async def invalid(request, exc):

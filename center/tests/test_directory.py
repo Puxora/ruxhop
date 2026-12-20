@@ -55,7 +55,7 @@ class Client:
         assert set(result) == {"code", "message", "data"}
         assert result["code"] == code, result["message"]
         assert response.headers["cache-control"] == "no-store"
-        if code == 0 and path.startswith("/v1/auth"):
+        if code == 0 and path.startswith("/v1/auth") and "registration" in result["data"]:
             self.registration = result["data"]["registration"]
         return SimpleNamespace(**result["data"])
 
@@ -85,6 +85,65 @@ def test_sync_equal_rights_and_remove(hub):
     d.call("/v1/device/list", 403)
     Client(hub).call("/v1/auth/redeem", 401, token=grant.token, name="late", kind="web")
     assert len(b.call("/v1/device/list").members) == 3
+
+
+def test_registration_status_recovers_a_grant_only_on_the_enrolled_device(hub):
+    from concurrent.futures import ThreadPoolExecutor
+
+    issuer, enrolled, other = (Client(hub) for _ in range(3))
+    issuer.login("Issuer")
+    grant = issuer.call("/v1/grant/create")
+    redeem, status = "/v1/auth/redeem", "/v1/auth/registration/get"
+    assert enrolled.call(status, token=grant.token).pending
+    assert len(issuer.call("/v1/device/list").members) == 1
+
+    def enroll():
+        packet = enrolled.packet(redeem, token=grant.token, name="Enrolled", kind="desktop")
+        return hub.post(redeem, json=packet)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(enroll), pool.submit(enroll)
+        responses = [first.result(), second.result()]
+    assert sorted(response.status_code for response in responses) == [200, 401]
+    original = next(response.json()["data"] for response in responses if response.status_code == 200)
+    recovered = enrolled.call(status, token=grant.token)
+    assert recovered.registration == original["registration"]
+    assert len(recovered.members) == 2
+    other.call(status, 401, token=grant.token)
+
+    enrolled.login("Enrolled again")
+    assert enrolled.registration != recovered.registration
+    enrolled.call(status, 401, token=grant.token)
+
+
+def test_registration_conflicts_preserve_the_existing_account_and_authorization(hub, monkeypatch):
+    joined, issuer = Client(hub), Client(hub)
+    existing = joined.login("Joined")
+    issuer.login("Issuer", username="other")
+    token = issuer.call("/v1/grant/create").token
+    redeem = "/v1/auth/redeem"
+    payload = {"token": token, "name": "Joining", "kind": "desktop"}
+    assert joined.call(redeem, 409, **payload).reason == "deviceBound"
+    assert joined.call("/v1/device/list").registration == existing.registration
+
+    joined.call("/v1/device/remove", target=joined.id)
+    monkeypatch.setattr("service.accounts.MAX_DEVICES", 1)
+    assert joined.call(redeem, 409, **payload).reason == "deviceLimit"
+    monkeypatch.setattr("service.accounts.MAX_DEVICES", 2)
+    assert joined.call(redeem, **payload).account == "other"
+
+
+def test_retried_self_removal_cannot_remove_a_later_registration(hub):
+    device = Client(hub)
+    original = device.login("Device")
+    remove = "/v1/device/remove"
+    delayed_retry = device.packet(remove, target=device.id)
+    device.call(remove, target=device.id)
+
+    current = device.login("Device")
+    assert current.registration != original.registration
+    assert hub.post(remove, json=delayed_retry).status_code == 403
+    assert device.call("/v1/device/list").registration == current.registration
 
 
 def test_watch_is_signed_isolated_and_wakes_on_join_resume_and_removal(hub, monkeypatch):

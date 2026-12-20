@@ -12,11 +12,21 @@ from constants.limits import (
     TEMPORARY_LIFETIME,
 )
 from core.errors import Problem
-from model.tables import Account, Device, Grant
+from model.tables import Account, Device, Grant, RegistrationReceipt
 from repository.directory import transaction
 from schema.identity import ConfirmLink
 from schema.pool import Preference
-from schema.requests import Login, Member, Poll, Redeem, Remove, Rename, Username, Watch
+from schema.requests import (
+    Login,
+    Member,
+    Poll,
+    Redeem,
+    RegistrationStatus,
+    Remove,
+    Rename,
+    Username,
+    Watch,
+)
 from service import identity, pool, providers
 from service.presence import cursor, publish
 from utils.security import check_password, digest, hasher, now, verify
@@ -24,6 +34,7 @@ from utils.security import check_password, digest, hasher, now, verify
 ACTIONS = {
     "/v1/auth/login": Login,
     "/v1/auth/redeem": Redeem,
+    "/v1/auth/registration/get": RegistrationStatus,
     "/v1/grant/create": Member,
     "/v1/oauth/link/confirm": ConfirmLink,
     "/v1/device/list": Poll,
@@ -53,10 +64,12 @@ def provision(username, password, reset=False):
 
 
 def enroll(store, key, cmd, at, encoded):
+    grant_digest = None
     if isinstance(cmd, Login):
         username, login_provider = cmd.username, "password"
     else:
-        grant = store.consume(digest(cmd.token), at)
+        grant_digest = digest(cmd.token)
+        grant = store.consume(grant_digest, at)
         if grant is None:
             raise Problem(401, "凭证无效或已过期")
         username, login_provider = grant
@@ -66,10 +79,10 @@ def enroll(store, key, cmd, at, encoded):
     previous = store.get_device(key)
     if previous:
         if previous.username != username and (not previous.until or previous.until > at):
-            raise Problem(409, "设备已绑定其他账号")
+            raise Problem(409, "设备已绑定其他账号", {"reason": "deviceBound"})
         store.forget(previous)
     if len(store.list_devices(username, at)) >= MAX_DEVICES:
-        raise Problem(409, "设备数已达上限")
+        raise Problem(409, "设备数已达上限", {"reason": "deviceLimit"})
     me = Device(
         id=key,
         username=username,
@@ -81,6 +94,15 @@ def enroll(store, key, cmd, at, encoded):
         until=0 if cmd.remember else at + TEMPORARY_LIFETIME,
     )
     store.save(me)
+    if grant_digest is not None:
+        store.save(
+            RegistrationReceipt(
+                grant_digest=grant_digest,
+                device_id=key,
+                registration=me.registration,
+                until=at + QR_LIFETIME,
+            )
+        )
     return me
 
 
@@ -155,6 +177,18 @@ def roster(store, me, at, transferring=False):
     }
 
 
+def registration_status(store, key, cmd, at):
+    grant_digest = digest(cmd.token)
+    # Check the unspent grant first. A concurrent redemption can commit between
+    # these reads, so an absent grant is followed by a fresh receipt lookup.
+    if store.grant_available(grant_digest, at):
+        return {"pending": True}
+    me = store.registered_device(grant_digest, key, at)
+    if me is None:
+        raise Problem(401, "授权无效或已过期，请重新登录")
+    return roster(store, me, at)
+
+
 def execute(store, key, cmd, path, at, encoded, changes):
     if not store.register_nonce(cmd.nonce, at, cmd.time + CLOCK_WINDOW + 1):
         raise Problem(409, "该请求已处理")
@@ -162,6 +196,8 @@ def execute(store, key, cmd, path, at, encoded, changes):
         me = enroll(store, key, cmd, at, encoded)
         changes.add(me.username)
         return roster(store, me, at)
+    if isinstance(cmd, RegistrationStatus):
+        return registration_status(store, key, cmd, at)
     me, returning = member(store, key, cmd, at)
     if isinstance(cmd, Watch):
         if cmd.announce:

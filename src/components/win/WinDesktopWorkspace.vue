@@ -9,6 +9,7 @@ import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
 import { isDesktopCopyableImage } from '../../utils/image'
 import { parseConnectionCode } from '../../utils/connectionCode'
 import { useMacShortcuts } from '../../composables/useMacShortcuts'
+import { activeCenter } from '../../composables/useDesktopGrants'
 import { useServiceConfig } from '../../composables/useServiceConfig'
 import AppTooltip from '../AppTooltip.vue'
 import Artwork from '../../Artwork.vue'
@@ -26,6 +27,7 @@ import WinShell, { type WinNavKey } from './WinShell.vue'
 const props = defineProps<{
   mac?: boolean
   modalOpen?: boolean
+  loggingOut: boolean
   view?: View
   devices: Device[]
   activeJobs: Job[]
@@ -77,7 +79,7 @@ const props = defineProps<{
   jobPeerName: (job: Job) => string
   canRevealJob: (job: Job) => boolean
   ensureLanCode: (fresh?: boolean) => Promise<boolean>
-  issueGrant: () => Promise<Grant>
+  issueGrant: (fresh?: boolean) => Promise<Grant>
   signIn: (data: Credentials) => Promise<void>
   linkIdentity: (proof: LinkProof) => Promise<void>
   updatePool: (community: boolean) => Promise<void>
@@ -161,8 +163,17 @@ const dateGroupLabels: Record<DateGroupKey, string> = {
 
 const localName = computed(() => props.view?.me?.trim() || props.preferredName || t('defaultName'))
 
-const accountProvider = computed(() => accountProviderFor(props.view?.center))
-const accountLabel = computed(() => accountLabelFor(props.view?.center, id => t('auth.' + id)))
+const account = computed(() => activeCenter(props.view?.center))
+const accountProvider = computed(() => accountProviderFor(account.value))
+const accountLabel = computed(() => accountLabelFor(account.value, id => t('auth.' + id)))
+// Legacy rosters can contain several linked providers. Settings should agree
+// with the sidebar even before a fresh roster supplies the login provider.
+const settingsAccount = computed(() => {
+  const center = account.value
+  const provider = accountProvider.value
+  if (!center || !provider) return center
+  return { ...center, providers: { [provider]: center.providers?.[provider] === true } }
+})
 
 const miniTransfer = computed(() => {
   if (!props.miniJob) return undefined
@@ -199,7 +210,7 @@ useMacShortcuts(Boolean(props.mac), {
 
 // Set smart initial page once view loads
 watch(
-  () => [Boolean(props.view), Boolean(props.view?.center), props.devices.length] as const,
+  () => [Boolean(props.view), Boolean(account.value), props.devices.length] as const,
   ([loaded, hasCenter, peerCount]) => {
     if (!loaded || initializedLanding.value) return
     initializedLanding.value = true
@@ -258,13 +269,17 @@ watch(
 
 // Auto-navigate from login -> devices once signed in
 watch(
-  () => Boolean(props.view?.center),
+  () => Boolean(account.value),
   (loggedIn, wasLoggedIn) => {
     if (loggedIn && !wasLoggedIn && activeNav.value === 'login') {
       activeNav.value = 'devices'
     }
   },
 )
+
+watch(() => Boolean(props.view?.center), (present, previous) => {
+  if (previous && !present) selectNav('home')
+})
 
 // Auto-navigate to devices when a LAN join succeeds
 watch(
@@ -288,17 +303,20 @@ function selectNav(next: WinNavKey) {
 }
 
 async function handleConnectCode(raw: string) {
-  if (connecting.value) return
+  if (connecting.value) return false
   const parsed = parseConnectionCode(raw)
   if (!parsed) {
     emit('notify', t('error.invite'))
-    return
+    return false
   }
 
-  // Security boundary: never silently overwrite an active center account.
-  if (props.view?.center) {
+  if (account.value) {
     emit('notify', t('error.bound'))
-    return
+    return false
+  }
+  if (props.view?.center?.blocked && parsed.kind !== 'grant') {
+    emit('notify', t('error.removed'))
+    return false
   }
 
   connecting.value = true
@@ -313,13 +331,15 @@ async function handleConnectCode(raw: string) {
       })
       syncFromActiveCenter(parsed.url)
       activeNav.value = 'devices'
-      return
+      return true
     }
     const ticket = parsed.kind === 'lan' ? parsed.code : parsed.ticket
-    await props.joinWithTicket(ticket)
+    return await props.joinWithTicket(ticket)
   } catch (e) {
     const key = typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'error.failed'
-    emit('notify', t(key))
+    const expiredGrant = parsed.kind === 'grant' && (e === 'credentials' || e === 'expired')
+    emit('notify', t(expiredGrant ? 'pool.expired' : key))
+    return false
   } finally {
     connecting.value = false
   }
@@ -359,8 +379,9 @@ async function handleBlockedLogout() {
     </div>
 
     <!-- Blocked / Revoked / Joining Priority States -->
-    <section v-else-if="view.center?.blocked" class="win-center-stage">
-      <div class="win-state-box win-stagger-1">
+    <section v-else-if="view.center?.blocked && activeNav !== 'login' && activeNav !== 'home'" class="win-center-stage">
+      <span v-if="loggingOut" class="win-muted-copy" role="status">{{ t('signingOut') }}</span>
+      <div v-else class="win-state-box win-stagger-1">
         <h2 class="win-state-title">{{ t('revoked') }}</h2>
         <div class="win-state-actions">
           <button type="button" class="win-soft-btn" @click="handleBlockedLogout">
@@ -402,10 +423,11 @@ async function handleBlockedLogout() {
       :center="view.center"
       :invite="view.invite"
       :clock="clock"
-      :busy="connecting"
+      :busy="connecting || loggingOut"
       :ensure-lan-code="ensureLanCode"
       :issue-grant="issueGrant"
-      @connect="handleConnectCode"
+      :connect="handleConnectCode"
+      @leave-blocked="handleBlockedLogout"
       @notify="emit('notify', $event)"
     />
 
@@ -570,7 +592,7 @@ async function handleBlockedLogout() {
       <DesktopSettings
         desktop
         hide-guest-account-card
-        :center="view.center"
+        :center="settingsAccount"
         :update-pool="updatePool"
         :link-identity="linkIdentity"
         :me="view.me"

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { UploadCloud } from 'lucide-vue-next'
 import QRCode from 'qrcode'
 import { invoke } from '@tauri-apps/api/core'
-import type { Credentials, Grant, LinkProof } from './account'
+import type { Center, Credentials, Grant, LinkProof } from './account'
 import type { ClipboardDisplayItem } from './components/ClipboardPanel.vue'
 import DesktopModals from './components/DesktopModals.vue'
 import type { StageMode } from './components/TransferStage.vue'
@@ -12,6 +12,7 @@ import WinDesktopWorkspace from './components/win/WinDesktopWorkspace.vue'
 import type { WinNavKey } from './components/win/WinShell.vue'
 import { isMacDesktop, useChrome } from './chrome'
 import { useAutoRefresh } from './composables/useAutoRefresh'
+import { useDesktopGrants } from './composables/useDesktopGrants'
 import { useDeviceOrder } from './composables/useDeviceOrder'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
 import { incomingBytes, summarizeBatch } from './utils/transfers'
@@ -27,6 +28,7 @@ const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
 
 const {
   view: v,
+  updateView,
   message,
   clock,
   pending: req,
@@ -57,8 +59,10 @@ const mac = isMacDesktop()
 const activeNav = ref<WinNavKey>('home')
 const clipboardUnread = ref(0)
 const clipboardSending = ref(false)
+let signingIn = false
 const loggingOut = ref(false)
 const logoutError = ref('')
+let unconfirmedLogout: Pick<Center, 'url' | 'account'> | undefined
 const panel = ref('')
 const selected = ref<Device>()
 const alias = ref('')
@@ -324,46 +328,76 @@ async function linkIdentity({ proof, provider }: LinkProof) {
 }
 
 async function signIn(data: Credentials) {
-  const previous = v.value?.center
+  if (signingIn || loggingOut.value) throw 'busy'
+  signingIn = true
   try {
-    await center(data)
-  } catch (error) {
-    // The registration can be stored before a subsequent transport rebind fails.
-    await act('view')
-    const current = v.value?.center
-    if (
-      (previous && !previous.blocked) ||
-      !current ||
-      current.blocked ||
-      current.url !== normalizeCenterUrl(data.url)
-    ) {
-      throw error
-    }
-  }
-  closeSettings()
-  close()
-  void act('refresh')
-  if (!v.value?.internet) panel.value = 'internet'
-}
-
-async function logout() {
-  if (v.value?.center) {
+    const previous = v.value?.center
+    clearGrants()
     try {
-      if (v.value.center.blocked) await center({ op: 'leave' })
-      else await center({ op: 'remove', target: v.value.id })
+      await center(data)
     } catch (error) {
+      // The registration can be stored before a subsequent transport rebind fails.
       await act('view')
-      if (v.value?.center?.blocked && error === 'removed') {
-        await center({ op: 'leave' })
-      } else if (v.value?.center) {
+      const current = v.value?.center
+      if (
+        (previous && !previous.blocked) ||
+        !current ||
+        current.blocked ||
+        current.url !== normalizeCenterUrl(data.url)
+      ) {
         throw error
       }
     }
+    unconfirmedLogout = undefined
+    closeSettings()
+    close()
+    void act('refresh')
+    if (!v.value?.internet) panel.value = 'internet'
+  } finally {
+    signingIn = false
   }
-  stagePeerId.value = ''
-  closeSettings()
-  if (panel.value === 'logout') panel.value = ''
-  else close()
+}
+
+function sameCenterAccount(first: Pick<Center, 'url' | 'account'>, second: Center) {
+  return first.url === second.url && first.account === second.account
+}
+
+async function logout(fromBackground = false) {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  clearGrants()
+  try {
+    const view = v.value
+    if (view?.center) {
+      const session = view.center
+      const request = session.blocked ? { op: 'leave' } : { op: 'remove', target: view.id }
+      try {
+        await updateView('center', { request })
+      } catch (error) {
+        if (!session.blocked && (error === 'centerTimeout' || error === 'centerOffline')) {
+          unconfirmedLogout = { url: session.url, account: session.account }
+        }
+        if (!(await act('view'))) throw error
+        const current = v.value?.center
+        if (current) {
+          if (!session.blocked && current.blocked && sameCenterAccount(session, current)) {
+            await updateView('center', { request: { op: 'leave' } })
+          } else {
+            throw error
+          }
+        }
+      }
+    }
+    unconfirmedLogout = undefined
+    stagePeerId.value = ''
+    closeSettings()
+    if (panel.value === 'logout') {
+      logoutError.value = ''
+      panel.value = ''
+    } else if (!fromBackground) close()
+  } finally {
+    loggingOut.value = false
+  }
 }
 
 function requestLogout() {
@@ -371,26 +405,47 @@ function requestLogout() {
   panel.value = 'logout'
 }
 
+function logoutErrorMessage(error: unknown) {
+  if (unconfirmedLogout && (error === 'centerTimeout' || error === 'centerOffline')) {
+    return t('signOutUnconfirmed')
+  }
+  const key = typeof error === 'string' ? `error.${error}` : ''
+  return t(key && error !== 'failed' && te(key) ? key : 'signOutFailed')
+}
+
 async function confirmLogout() {
   if (loggingOut.value) return
   logoutError.value = ''
-  loggingOut.value = true
   try {
     await logout()
   } catch (error) {
-    const key = typeof error === 'string' ? `error.${error}` : ''
-    logoutError.value = t(key && error !== 'failed' && te(key) ? key : 'signOutFailed')
-  } finally {
-    loggingOut.value = false
+    logoutError.value = logoutErrorMessage(error)
   }
 }
 
 watch(
   () => v.value?.center,
   (current, previous) => {
-    if (previous && !current && panel.value === 'logout') {
-      logoutError.value = ''
-      panel.value = ''
+    if (loggingOut.value) return
+    if (!current) {
+      unconfirmedLogout = undefined
+      if (previous && panel.value === 'logout') {
+        logoutError.value = ''
+        panel.value = ''
+      }
+    } else if (unconfirmedLogout && current.blocked && sameCenterAccount(unconfirmedLogout, current)) {
+      // A background roster check can confirm a removal after the dialog timed out.
+      const pending = unconfirmedLogout
+      unconfirmedLogout = undefined
+      void logout(true).catch((error) => {
+        if (error === 'busy' && v.value?.center?.blocked && sameCenterAccount(pending, v.value.center)) {
+          unconfirmedLogout = pending
+        } else if (panel.value === 'logout') {
+          logoutError.value = logoutErrorMessage(error)
+        } else {
+          notify(logoutErrorMessage(error))
+        }
+      })
     }
   },
 )
@@ -417,7 +472,10 @@ async function rename(nextName: string) {
 const updatePool = async (community: boolean) => {
   await center({ op: 'pool', community })
 }
-const issue = () => center<Grant>({ op: 'grant' })
+const { issue, clear: clearGrants } = useDesktopGrants(
+  () => v.value,
+  () => invoke<Grant>('device', { args: { op: 'center', request: { op: 'grant' } } }),
+)
 const fmt = (secs: number) =>
   new Date(secs * 1000).toLocaleString(locale.value, {
     month: 'short',
@@ -787,6 +845,11 @@ watch(
   (blocked) => {
     if (blocked) {
       stagePeerId.value = ''
+      if (panel.value === 'logout' && logoutError.value) {
+        // A later roster can confirm the removal after both requests timed out.
+        void confirmLogout()
+        return
+      }
       close()
     }
   },
@@ -819,6 +882,7 @@ watch(
 <template>
   <WinDesktopWorkspace
     :mac="mac"
+    :logging-out="loggingOut"
     :modal-open="Boolean(req || panel)"
     :view="v"
     :devices="devices"

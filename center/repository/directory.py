@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from config.settings import settings
 from core import shared
-from model.tables import Account, Base, Device, Grant, UsedNonce
+from model.tables import Account, Base, Device, Grant, RegistrationReceipt, UsedNonce
 from repository.identity import IdentityStore, ensure_identity_columns, import_legacy_identities
 from repository.pool import PoolStore
 
@@ -89,6 +89,24 @@ class Directory(PoolStore, IdentityStore):
             .returning(Grant.username, Grant.login_provider)
         ).one_or_none()
 
+    def grant_available(self, grant_digest, at):
+        return self.db.scalar(
+            select(Grant.digest).where(Grant.digest == grant_digest, Grant.until > at)
+        ) is not None
+
+    def registered_device(self, grant_digest, device_id, at):
+        return self.db.scalar(
+            select(Device)
+            .join(RegistrationReceipt, RegistrationReceipt.device_id == Device.id)
+            .where(
+                RegistrationReceipt.grant_digest == grant_digest,
+                RegistrationReceipt.until > at,
+                Device.id == device_id,
+                Device.registration == RegistrationReceipt.registration,
+                (Device.until == 0) | (Device.until > at),
+            )
+        )
+
     def new_grant(self, grant):
         self.db.execute(delete(Grant).where(Grant.issuer == grant.issuer))
         self.save(grant)
@@ -101,7 +119,7 @@ class Directory(PoolStore, IdentityStore):
                 _next_cleanup = monotonic() + 60
         if due:
             self.sweep_sessions(now)
-            for table in (UsedNonce, Grant):
+            for table in (UsedNonce, Grant, RegistrationReceipt):
                 self.db.execute(delete(table).where(table.until <= now))
             self.db.execute(delete(Device).where(Device.until > 0, Device.until <= now))
         if settings.redis_url:

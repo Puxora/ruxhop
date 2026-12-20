@@ -33,6 +33,8 @@ pub struct Directory {
     pub members: Vec<Entry>,
     #[serde(default)]
     pub blocked: bool,
+    #[serde(default)]
+    pub temporary: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
@@ -49,7 +51,7 @@ impl Entry {
 impl Directory {
     // Windows presents only the current identity. False entries are available
     // link actions, not identities. Older centers omit the login source.
-    #[cfg(any(target_os = "windows", test))]
+    #[cfg(any(target_os = "windows", target_os = "macos", test))]
     pub(crate) fn select_login_identity(&mut self, source: Option<&str>) {
         if let Some(provider) = source {
             self.providers
@@ -147,6 +149,7 @@ impl Engine {
             d.center_auto.clear();
             Ok(())
         })?;
+        s.disconnected = false;
         self.directory_updates.send_replace(());
         self.wake.notify_one();
         Ok(())

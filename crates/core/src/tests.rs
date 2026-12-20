@@ -1,5 +1,6 @@
 use super::*;
 mod resume;
+mod session;
 use ruxhop_wire::{ALPN, Reply, Request, read, write};
 use std::{fs, path::Path};
 use tempfile::TempDir;

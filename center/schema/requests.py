@@ -45,6 +45,10 @@ class Redeem(Enroll):
     token: Key
 
 
+class RegistrationStatus(Action):
+    token: Key
+
+
 class Member(Action):
     registration: Token
 

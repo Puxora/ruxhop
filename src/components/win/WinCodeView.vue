@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ArrowRight, Copy, Link2, Loader2, QrCode, RefreshCw } from 'lucide-vue-next'
 import QRCode from 'qrcode'
 import { encodeGrant, type Center, type Grant } from '../../account'
+import { GRANT_REFRESH_LEAD, grantRetryDelay } from '../../composables/useDesktopGrants'
 import { formatGrantPreview, formatLanCode } from '../../utils/connectionCode'
 
 const props = defineProps<{
@@ -12,11 +13,12 @@ const props = defineProps<{
   clock: number
   busy?: boolean
   ensureLanCode: (fresh?: boolean) => Promise<boolean>
-  issueGrant: () => Promise<Grant>
+  issueGrant: (fresh?: boolean) => Promise<Grant>
+  connect: (code: string) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
-  connect: [code: string]
+  leaveBlocked: []
   notify: [msg: string]
 }>()
 
@@ -30,23 +32,20 @@ const lanLoading = ref(false)
 const grantLoading = ref(false)
 const grant = ref<{ token: string; payload: string; qr: string; expires: number }>()
 
-const GRANT_REFRESH_LEAD = 20
-const GRANT_RETRY_MIN = 5_000
-const GRANT_RETRY_MAX = 30_000
-
 let copyTimer = 0
 let keepAliveTimer = 0
 let grantTimer = 0
-let grantRetryDelay = GRANT_RETRY_MIN
+let failures = 0
 let grantRequestSeq = 0
 let unmounted = false
 
 const isLoggedIn = computed(() => Boolean(props.center))
 const isTemporary = computed(() => Boolean(props.center?.temporary))
+const codeUnavailable = computed(() => Boolean(isTemporary.value || props.center?.blocked))
 const loading = computed(() => (isLoggedIn.value ? grantLoading.value : lanLoading.value))
 const invite = computed(() => (props.invite && props.invite.until > props.clock ? props.invite : undefined))
 const currentGrant = computed(() => {
-  if (!isLoggedIn.value || isTemporary.value) return undefined
+  if (!isLoggedIn.value || codeUnavailable.value) return undefined
   return grant.value && grant.value.expires > props.clock ? grant.value : undefined
 })
 const displayCode = computed(() => {
@@ -85,7 +84,7 @@ function scheduleGrantRefresh(delay: number) {
   }, delay)
 }
 
-async function refreshGrant() {
+async function refreshGrant(fresh = false) {
   const center = props.center
   if (!center || center.temporary || center.blocked || grantLoading.value || unmounted) return
 
@@ -93,7 +92,7 @@ async function refreshGrant() {
   const seq = ++grantRequestSeq
   grantLoading.value = true
   try {
-    const next = await props.issueGrant()
+    const next = await props.issueGrant(fresh)
     if (unmounted || seq !== grantRequestSeq) return
     const payload = encodeGrant(center.url, next.token)
     const qr = await makeQr(payload)
@@ -103,17 +102,18 @@ async function refreshGrant() {
 
     grant.value = { token: next.token, payload, qr, expires: next.expires }
     errorText.value = ''
-    grantRetryDelay = GRANT_RETRY_MIN
-    scheduleGrantRefresh(Math.max(GRANT_RETRY_MIN, (left - GRANT_REFRESH_LEAD) * 1000))
+    failures = 0
+    scheduleGrantRefresh(Math.max(5_000, (left - GRANT_REFRESH_LEAD) * 1000))
   } catch (error) {
     if (unmounted || seq !== grantRequestSeq) return
     if (error !== 'centerConnect' || (grant.value?.expires ?? 0) <= props.clock) grant.value = undefined
-    if (error === 'removed' || error === 'credentials' || error === 'clock') {
-      errorText.value = t('codeRefreshFailed')
+    const delay = grantRetryDelay(error, failures++)
+    if (delay === undefined) {
+      const key = typeof error === 'string' ? 'error.' + error : ''
+      errorText.value = t(key && te(key) ? key : 'codeRefreshFailed')
     } else {
       errorText.value = t('codeRefreshRetrying')
-      scheduleGrantRefresh(grantRetryDelay)
-      grantRetryDelay = Math.min(grantRetryDelay * 2, GRANT_RETRY_MAX)
+      scheduleGrantRefresh(delay)
     }
   } finally {
     if (seq === grantRequestSeq) grantLoading.value = false
@@ -140,8 +140,8 @@ async function refreshLanCode(fresh: boolean, silent = false) {
 
 function regenerateCode() {
   if (isLoggedIn.value) {
-    grantRetryDelay = GRANT_RETRY_MIN
-    void refreshGrant()
+    failures = 0
+    void refreshGrant(true)
   } else {
     void refreshLanCode(true)
   }
@@ -187,7 +187,7 @@ watch(
     clearGrantTimer()
     grant.value = undefined
     grantLoading.value = false
-    grantRetryDelay = GRANT_RETRY_MIN
+    failures = 0
     errorText.value = ''
     if (isLoggedIn.value) void refreshGrant()
     else void refreshLanCode(false)
@@ -227,11 +227,10 @@ async function handleCopy() {
   }
 }
 
-function submitPartner() {
+async function submitPartner() {
   const value = partnerCode.value.trim()
   if (!value || props.busy) return
-  emit('connect', value)
-  partnerCode.value = ''
+  if (await props.connect(value)) partnerCode.value = ''
 }
 </script>
 
@@ -241,7 +240,7 @@ function submitPartner() {
       <h1 class="win-page-title">{{ t('connectHeading') }}</h1>
       <div class="win-code-head-right">
         <button
-          v-if="!isTemporary"
+          v-if="!codeUnavailable"
           type="button"
           class="win-refresh-borderless"
           :title="t('refreshCode')"
@@ -258,7 +257,13 @@ function submitPartner() {
       <div class="win-hero-card">
         <div class="win-hero-top">
           <div class="win-hero-code-block">
-            <p v-if="isTemporary" class="win-code-note">{{ t('temporaryCodeBlocked') }}</p>
+            <template v-if="center?.blocked">
+              <p class="win-code-note">{{ t('revoked') }}</p>
+              <button type="button" class="win-soft-btn" :disabled="busy" @click="emit('leaveBlocked')">
+                {{ t('localMode') }}
+              </button>
+            </template>
+            <p v-else-if="isTemporary" class="win-code-note">{{ t('temporaryCodeBlocked') }}</p>
             <template v-else>
               <div v-if="displayCode" class="win-hero-code-row">
                 <span class="win-code-text" @click="handleCopy">{{ displayCode }}</span>
@@ -293,7 +298,7 @@ function submitPartner() {
             </template>
           </div>
 
-          <div v-if="!isTemporary" class="win-hero-qr" :class="{ 'is-pending': !qrUrl }">
+          <div v-if="!codeUnavailable" class="win-hero-qr" :class="{ 'is-pending': !qrUrl }">
             <template v-if="qrUrl">
               <div class="win-hero-qr-surface">
                 <img :src="qrUrl" :alt="t('qr')" draggable="false" class="win-hero-qr-img" />

@@ -3,6 +3,7 @@
 mod automation;
 mod clipboard;
 mod identity;
+mod session;
 mod shortcut;
 mod system;
 mod window;
@@ -211,6 +212,7 @@ fn measure_paths(paths: Vec<PathBuf>) -> (Vec<String>, u64, bool) {
 }
 
 fn forward_incoming(handle: &tauri::AppHandle, engine: &Engine) {
+    engine.enable_center_diagnostics();
     let mut events = engine.subscribe_incoming();
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
@@ -319,9 +321,22 @@ impl Host {
         match op {
             "center" => {
                 let request = &a["request"];
-                if matches!(request["op"].as_str(), Some("login" | "redeem" | "leave"))
-                    || (request["op"] == "remove" && request["target"] == app.id())
-                {
+                if request["op"] == "grant" {
+                    // A slow grant must not hold the host read lock against logout.
+                    return app.directory_action(request.clone()).await;
+                }
+                let signout = request["op"] == "leave"
+                    || (request["op"] == "remove" && request["target"] == app.id());
+                if signout {
+                    let view = session::sign_out(
+                        self.engine.clone(),
+                        self.queue.clone(),
+                        request["op"] == "leave",
+                    )
+                    .await?;
+                    return Ok(self.decorate(view));
+                }
+                if matches!(request["op"].as_str(), Some("login" | "redeem")) {
                     let engine = self
                         .engine
                         .try_write()
@@ -394,7 +409,10 @@ impl Host {
                 )?;
             }
             "loginOptions" => {
-                return ruxhop_client::oauth::options(a["url"].as_str().context("address")?).await;
+                return self
+                    .browser_login
+                    .options(a["url"].as_str().context("address")?)
+                    .await;
             }
             "cancelBrowserLogin" => {
                 self.browser_login
@@ -586,10 +604,9 @@ async fn device(
     state: tauri::State<'_, Host>,
     args: Value,
 ) -> Result<Value, String> {
-    state
-        .perform(&app, args)
-        .await
-        .map_err(|e| Engine::public_error(&e))
+    state.perform(&app, args).await.map_err(|e| {
+        Engine::registration_error(&e).map_or_else(|| Engine::public_error(&e), str::to_owned)
+    })
 }
 fn main() {
     tauri::Builder::default()
@@ -725,7 +742,7 @@ fn main() {
                     dir.clone(),
                 ));
             app.manage(Host {
-                browser_login: Default::default(),
+                browser_login: ruxhop_client::oauth::BrowserLogin::desktop(dir.clone()),
                 engine: engine_slot,
                 clipboard: clipboard_bridge,
                 dir,

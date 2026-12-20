@@ -1,7 +1,10 @@
 <script lang="ts">
 import type { Provider } from '../../account'
+import { createDesktopLoginOptions } from '../../pool/desktopLoginOptions'
+import { loginOptions } from '../../pool/oauth'
+import { providers } from '../../pool/providers'
 
-const providerCache = new Map<string, Provider[]>()
+const providerOptions = createDesktopLoginOptions(providers, origin => loginOptions(true, origin))
 </script>
 
 <script setup lang="ts">
@@ -10,8 +13,7 @@ import { useI18n } from 'vue-i18n'
 import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-vue-next'
 import type { Credentials, Grant } from '../../account'
 import { normalizeCenterUrl, useServiceConfig } from '../../composables/useServiceConfig'
-import { loginOptions, useBrowserLogin } from '../../pool/oauth'
-import { legacyProviders } from '../../pool/providers'
+import { useBrowserLogin } from '../../pool/oauth'
 import BrowserLoginWait from '../../pool/BrowserLoginWait.vue'
 import ProviderIcon from '../ProviderIcon.vue'
 
@@ -27,13 +29,14 @@ const emit = defineEmits<{
 const { t, te } = useI18n()
 const { serviceMode, activeCenterUrl } = useServiceConfig()
 const browser = useBrowserLogin()
+const REGISTRATION_RECOVERY_SECONDS = 120
 
 const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const pending = ref<Provider | 'password' | null>(null)
 const registering = ref(false)
-const retryGrant = ref<{ provider: Provider; url: string; grant: Grant }>()
+const retryGrant = ref<{ provider: Provider; url: string; grant: Grant; until: number }>()
 const problem = ref('')
 const availableProviders = ref<Provider[]>([])
 
@@ -55,15 +58,17 @@ async function probeProviders() {
     availableProviders.value = []
     return
   }
-  const origin = normalizeCenterUrl(activeCenterUrl.value)
-  const cached = providerCache.get(origin)
-  availableProviders.value = cached ?? (isOfficial.value ? [...legacyProviders] : [])
+  let origin: string
   try {
-    const enabled = await loginOptions(true, origin)
-    if (seq === probeSeq) {
-      providerCache.set(origin, enabled)
-      availableProviders.value = enabled
-    }
+    origin = normalizeCenterUrl(activeCenterUrl.value)
+  } catch {
+    availableProviders.value = []
+    return
+  }
+  availableProviders.value = providerOptions.initial(origin, isOfficial.value)
+  try {
+    const enabled = await providerOptions.refresh(origin)
+    if (seq === probeSeq) availableProviders.value = enabled
   } catch {
     // Keep the last known options for this origin on transient network errors.
   }
@@ -100,10 +105,11 @@ async function registerDevice(provider: Provider, url: string, grant: Grant) {
       token: grant.token,
     })
   } catch (error) {
-    if (error === 'centerConnect') {
-      if (grant.expires > Date.now() / 1000) {
-        retryGrant.value = { provider, url, grant }
-        problem.value = t('auth.registrationUnreachable')
+    if (error === 'registrationPending' || error === 'centerConnect') {
+      const until = error === 'registrationPending' ? grant.expires + REGISTRATION_RECOVERY_SECONDS : grant.expires
+      if (until > Date.now() / 1000) {
+        retryGrant.value = { provider, url, grant, until }
+        problem.value = t(error === 'registrationPending' ? 'error.registrationPending' : 'auth.registrationUnreachable')
       } else {
         problem.value = t('pool.expired')
       }
@@ -124,7 +130,7 @@ async function registerDevice(provider: Provider, url: string, grant: Grant) {
 async function retryRegistration() {
   const attempt = retryGrant.value
   if (pending.value || !attempt) return
-  if (attempt.grant.expires <= Date.now() / 1000) {
+  if (attempt.until <= Date.now() / 1000) {
     retryGrant.value = undefined
     problem.value = t('pool.expired')
     return
@@ -151,7 +157,7 @@ async function loginWithProvider(provider: Provider) {
     const origin = normalizeCenterUrl(activeCenterUrl.value)
     // The official portal checks the provider when it starts authorization.
     if (!isOfficial.value) {
-      const enabled = await loginOptions(true, origin)
+      const enabled = await providerOptions.refresh(origin)
       if (!enabled.includes(provider)) {
         problem.value = t('auth.notEnabled')
         return

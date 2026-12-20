@@ -16,6 +16,7 @@ mod transfer;
 mod transport;
 
 use anyhow::{Context, Result, ensure};
+pub use center::center_client_builder;
 #[cfg(test)]
 use iroh::endpoint::presets;
 use iroh::{Endpoint, RelayMode, SecretKey};
@@ -68,7 +69,7 @@ pub struct Engine {
     directory_updates: tokio::sync::watch::Sender<()>,
     heartbeat_cancel: tokio::sync::watch::Sender<u64>,
     management: tokio::sync::Mutex<()>,
-    http: tokio::sync::OnceCell<reqwest::Client>,
+    http: center::Http,
     limit: Arc<Semaphore>,
     hints: Mutex<HashMap<String, (SocketAddr, u64)>>,
     conns: Mutex<HashMap<String, Arc<ruxhop_wire::routes::Tracked>>>,
@@ -223,18 +224,54 @@ impl Engine {
         let s = self.lock();
         !s.jobs.is_empty() || !s.pending.is_empty() || s.joining.is_some()
     }
+    pub fn registration_error(e: &anyhow::Error) -> Option<&'static str> {
+        e.downcast_ref::<center::RegistrationConflict>()
+            .map(center::RegistrationConflict::code)
+    }
     pub fn public_error(e: &anyhow::Error) -> String {
         if let Some(reason) = e.downcast_ref::<ruxhop_wire::Refusal>() {
             return reason.code().into();
         }
         let code = e.to_string();
         match code.as_str() {
-            "batchCancelled" | "sourceRead" | "sourceChanged" | "name" | "owner" | "busy"
-            | "expired" | "bound" | "invalid" | "no_group" | "unknown" | "invite" | "filename"
-            | "file" | "denied" | "offline" | "save" | "cancelled" | "limit" | "address"
-            | "removed" | "centerOffline" | "credentials" | "centerConnect" | "centerTimeout"
-            | "rate" | "conflict" | "clock" | "missing" | "oauthFailed" | "updateCheckFailed"
-            | "shortcutConflict" | "shortcutInvalid" => code,
+            "batchCancelled"
+            | "sourceRead"
+            | "sourceChanged"
+            | "name"
+            | "owner"
+            | "busy"
+            | "expired"
+            | "bound"
+            | "invalid"
+            | "no_group"
+            | "unknown"
+            | "invite"
+            | "filename"
+            | "file"
+            | "denied"
+            | "offline"
+            | "save"
+            | "cancelled"
+            | "limit"
+            | "address"
+            | "removed"
+            | "centerOffline"
+            | "credentials"
+            | "centerConnect"
+            | "centerTimeout"
+            | "registrationPending"
+            | "rate"
+            | "conflict"
+            | "clock"
+            | "missing"
+            | "oauthFailed"
+            | "oauthConnect"
+            | "oauthGatewayTimeout"
+            | "oauthCollectTimeout"
+            | "oauthIncomplete"
+            | "updateCheckFailed"
+            | "shortcutConflict"
+            | "shortcutInvalid" => code,
             _ => "failed".into(),
         }
     }
