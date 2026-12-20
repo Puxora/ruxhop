@@ -5,7 +5,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="RUXHOP_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="RUXHOP_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
     database_url: str = "sqlite:///./data/ruxhop.db"
     static_dir: Path = Path("web")
     lease_seconds: int = Field(86400, ge=60, le=86400)
@@ -21,6 +23,8 @@ class Settings(BaseSettings):
     linuxdo_client_secret: SecretStr | None = None
     github_client_id: str | None = None
     github_client_secret: SecretStr | None = None
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
 
     @model_validator(mode="after")
     def deployment(self):
@@ -29,6 +33,7 @@ class Settings(BaseSettings):
         for name, client, secret in (
             ("Linux DO", self.linuxdo_client_id, self.linuxdo_client_secret),
             ("GitHub", self.github_client_id, self.github_client_secret),
+            ("Google", self.google_client_id, self.google_client_secret),
         ):
             if (client or secret) and not (self.public_url and client and secret):
                 raise ValueError(f"请完整配置 {name} 应用和设备中心公网地址")
@@ -43,11 +48,13 @@ class Settings(BaseSettings):
         "linuxdo_client_secret",
         "github_client_id",
         "github_client_secret",
+        "google_client_id",
+        "google_client_secret",
         mode="before",
     )
     @classmethod
     def empty_optional(cls, value):
-        return None if value == "" else value
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("relay_url", "public_url")
     @classmethod

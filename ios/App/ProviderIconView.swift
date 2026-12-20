@@ -1,11 +1,12 @@
 import SwiftUI
 
 struct ProviderIconView: View {
-    let provider: String
+    let provider: OAuthProvider
     var size: CGFloat = 18
 
     var body: some View {
-        if provider == "linuxdo" {
+        switch provider {
+        case .linuxdo:
             Image("LinuxDoIcon")
                 .resizable()
                 .scaledToFill()
@@ -15,7 +16,13 @@ struct ProviderIconView: View {
                     Circle()
                         .stroke(Color.primary.opacity(0.12), lineWidth: 0.75)
                 }
-        } else {
+        case .google:
+            Image("GoogleIcon")
+                .resizable()
+                .renderingMode(.original)
+                .scaledToFit()
+                .frame(width: size, height: size)
+        case .github:
             Image("GitHubIcon")
                 .resizable()
                 .renderingMode(.template)

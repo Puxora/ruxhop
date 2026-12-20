@@ -42,12 +42,15 @@ docker compose -p ruxhop-public -f compose.public.yaml exec center .venv/bin/pyt
 
 ## 登录方式与账号绑定
 
-在设备中心的环境变量中设置 `RUXHOP_PUBLIC_URL=https://center.example.com/`。以下两种授权可以独立开通。将示例域名换为浏览器和客户端都能访问且证书受信任的 HTTPS 地址，如有端口请一并保留。每个平台需登记自己的完整回调地址。
+在设备中心的环境变量中设置 `RUXHOP_PUBLIC_URL=https://center.example.com/`。以下登录方式可以独立开通。将示例域名换为浏览器和客户端都能访问且证书受信任的 HTTPS 地址，如有端口请一并保留。每个平台需登记自己的完整回调地址。
 
 | 登录方式 | 应用设置 | 回调地址 | 设备中心环境变量 |
 | --- | --- | --- | --- |
 | Linux DO | [Linux DO Connect](https://wiki.linux.do/Community/LinuxDoConnect) | `https://center.example.com/v1/oauth/callback` | `RUXHOP_LINUXDO_CLIENT_ID` 和 `RUXHOP_LINUXDO_CLIENT_SECRET` |
 | GitHub | [GitHub OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) | `https://center.example.com/v1/oauth/github/callback` | `RUXHOP_GITHUB_CLIENT_ID` 和 `RUXHOP_GITHUB_CLIENT_SECRET` |
+| Google | [Google OAuth Web 应用](https://developers.google.com/identity/protocols/oauth2/web-server) | `https://center.example.com/v1/oauth/google/callback` | `RUXHOP_GOOGLE_CLIENT_ID` 和 `RUXHOP_GOOGLE_CLIENT_SECRET` |
+
+Google 登录请求 `openid profile`，以 Google 返回的 `sub` 识别账号。网页和原生客户端共用设备中心回调。官方默认地址为 `https://app.ruxhop.com/v1/oauth/google/callback`，路径末尾没有斜线。原生客户端的本地端口仅用于浏览器返回登录结果。
 
 修改后重新创建中心容器，使新环境变量生效。`GET /v1/oauth/options` 返回已启用的登录方式。应用密钥只保存在服务端。登录通过提供方的固定用户 ID 识别身份，不申请仓库读写权限。反向代理应保留 Cookie、回调路径和查询参数，禁止缓存 `/v1/oauth/`，并避免记录授权码、认证头和请求体。
 

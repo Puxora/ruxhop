@@ -47,13 +47,13 @@ impl Entry {
     }
 }
 impl Directory {
-    // The Windows settings panel presents the current login, not the list of
-    // identities linked to the account. Older centers omit the login source.
+    // Windows presents only the current identity. False entries are available
+    // link actions, not identities. Older centers omit the login source.
     #[cfg(any(target_os = "windows", test))]
     pub(crate) fn select_login_identity(&mut self, source: Option<&str>) {
         if let Some(provider) = source {
             self.providers
-                .retain(|id, linked| *linked && id == provider);
+                .retain(|id, linked| !*linked || id == provider);
             self.identities.retain(|id, _| id == provider);
         }
     }
@@ -231,15 +231,28 @@ mod identity_tests {
     use super::*;
 
     #[test]
+    fn windows_preserves_link_actions_and_hides_other_linked_identities() {
+        let mut current: Directory = serde_json::from_value(json!({
+            "account":"local", "registration":"reg", "expires":1, "members":[],
+            "providers":{"linuxdo":true,"github":true,"google":false}
+        }))
+        .unwrap();
+        current.select_login_identity(Some("github"));
+        assert_eq!(current.providers.get("google"), Some(&false));
+        assert_eq!(current.providers.get("github"), Some(&true));
+        assert!(!current.providers.contains_key("linuxdo"));
+    }
+
+    #[test]
     fn windows_settings_show_only_the_signed_in_identity() {
         let original: Directory = serde_json::from_value(json!({
             "account":"user-0123456789abcdef0123", "registration":"reg",
             "expires":1, "members":[],
-            "providers":{"linuxdo":true,"github":true},
-            "identities":{"linuxdo":"alice","github":"bob"}
+            "providers":{"linuxdo":true,"github":true,"google":true},
+            "identities":{"linuxdo":"alice","github":"bob","google":"guest"}
         }))
         .unwrap();
-        for (source, expected) in [("github", "bob"), ("linuxdo", "alice")] {
+        for (source, expected) in [("github", "bob"), ("linuxdo", "alice"), ("google", "guest")] {
             let mut current = original.clone();
             current.select_login_identity(Some(source));
             assert_eq!(current.account, original.account);

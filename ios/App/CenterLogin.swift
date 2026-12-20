@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 @MainActor
-private enum SelfHostedProviderCache {
+private enum ProviderCache {
     static var entries: [String: [OAuthProvider]] = [:]
 }
 
@@ -24,7 +24,7 @@ struct CenterLogin: View {
     @State private var showPassword = false
     @State private var pending = false
     @State private var oauthLoadingProvider: OAuthProvider?
-    @State private var selfHostedProviders: [OAuthProvider] = []
+    @State private var availableProviders: [OAuthProvider] = []
     @State private var error: String?
 
     private var isOfficial: Bool {
@@ -97,7 +97,7 @@ struct CenterLogin: View {
         .toolbar(isRootPage ? .hidden : .visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task(id: "\(service.mode.rawValue)|\(service.customURL)") {
-            await probeSelfHostedProviders()
+            await probeProviders()
         }
     }
 
@@ -120,7 +120,7 @@ struct CenterLogin: View {
     @ViewBuilder
     private var officialOAuthStack: some View {
         VStack(spacing: 12) {
-            ForEach(OAuthProvider.allCases) { provider in
+            ForEach(availableProviders) { provider in
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     loginWithProvider(provider)
@@ -130,7 +130,7 @@ struct CenterLogin: View {
                             ProgressView()
                                 .controlSize(.small)
                         } else {
-                            ProviderIconView(provider: provider.rawValue, size: 20)
+                            ProviderIconView(provider: provider, size: 20)
                         }
                         Text(t(provider.buttonKey))
                             .font(.body.weight(.medium))
@@ -295,9 +295,9 @@ struct CenterLogin: View {
     @ViewBuilder
     private var selfHostedOAuthSlot: some View {
         ZStack {
-            if !selfHostedProviders.isEmpty {
+            if !availableProviders.isEmpty {
                 HStack(spacing: 10) {
-                    ForEach(selfHostedProviders) { provider in
+                    ForEach(availableProviders) { provider in
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             loginWithProvider(provider)
@@ -307,12 +307,13 @@ struct CenterLogin: View {
                                     ProgressView()
                                         .controlSize(.small)
                                 } else {
-                                    ProviderIconView(provider: provider.rawValue, size: 17)
+                                    ProviderIconView(provider: provider, size: 17)
                                 }
                                 Text(t(provider.labelKey))
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
@@ -329,7 +330,7 @@ struct CenterLogin: View {
             }
         }
         .frame(minHeight: 48)
-        .animation(.easeOut(duration: 0.16), value: selfHostedProviders.map(\.rawValue))
+        .animation(.easeOut(duration: 0.16), value: availableProviders.map(\.rawValue))
     }
 
     @ViewBuilder
@@ -348,22 +349,18 @@ struct CenterLogin: View {
         .background(Color.red.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func probeSelfHostedProviders() async {
+    private func probeProviders() async {
         error = nil
-        guard !isOfficial, let origin = OAuthSession.normalizeOrigin(service.activeCenterURL) else {
-            selfHostedProviders = []
+        guard let origin = OAuthSession.normalizeOrigin(service.activeCenterURL) else {
+            availableProviders = []
             return
         }
-        if let cached = SelfHostedProviderCache.entries[origin] {
-            selfHostedProviders = cached
-        } else {
-            selfHostedProviders = []
-        }
+        availableProviders = ProviderCache.entries[origin] ?? (isOfficial ? [.linuxdo, .github] : [])
         guard origin.lowercased().hasPrefix("https://") else { return }
-        let enabled = await OAuthSession.fetchOptions(origin: origin)
-        guard !Task.isCancelled else { return }
-        SelfHostedProviderCache.entries[origin] = enabled
-        selfHostedProviders = enabled
+        guard let enabled = await OAuthSession.fetchOptions(origin: origin), !Task.isCancelled else { return }
+        ProviderCache.entries[origin] = enabled
+        availableProviders = enabled
+        if isOfficial && enabled.isEmpty { error = t("oauthNotEnabled") }
     }
 
     private func loginWithProvider(_ provider: OAuthProvider) {
@@ -387,9 +384,11 @@ struct CenterLogin: View {
                 oauthLoadingProvider = nil
             }
             do {
-                let enabled = await OAuthSession.fetchOptions(origin: origin)
-                SelfHostedProviderCache.entries[origin] = enabled
-                if !isOfficial { selfHostedProviders = enabled }
+                guard let enabled = await OAuthSession.fetchOptions(origin: origin) else {
+                    throw ClientFailure("centerOffline")
+                }
+                ProviderCache.entries[origin] = enabled
+                availableProviders = enabled
                 guard enabled.contains(provider) else {
                     error = t("oauthNotEnabled")
                     return
@@ -488,7 +487,7 @@ struct AccountEntry: View {
 
                 deviceInfoRows
 
-                ForEach(center.linkedProviders, id: \.self) { provider in
+                ForEach(center.linkedProviders) { provider in
                     LabeledContent {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark")
@@ -504,7 +503,7 @@ struct AccountEntry: View {
                         HStack(spacing: 12) {
                             ProviderIconView(provider: provider, size: 20)
                                 .frame(width: 24)
-                            Text(t(provider == "linuxdo" ? "providerLinuxdo" : "providerGithub"))
+                            Text(t(provider.labelKey))
                                 .lineLimit(1)
                         }
                     }

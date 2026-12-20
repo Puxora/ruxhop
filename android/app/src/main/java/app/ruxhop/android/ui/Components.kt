@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ruxhop.android.R
 import app.ruxhop.android.core.Center
+import app.ruxhop.android.core.oauthProviderIds
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.ui.theme.RuxHopUi
 import java.text.DateFormat
@@ -267,9 +268,15 @@ internal fun <T> SegmentedControl(
     }
 }
 
+internal fun providerLabel(provider: String, login: Boolean = false): Int = when (provider) {
+    "linuxdo" -> if (login) R.string.login_linuxdo else R.string.provider_linuxdo
+    "github" -> if (login) R.string.login_github else R.string.provider_github
+    "google" -> if (login) R.string.login_google else R.string.provider_google
+    else -> error("Unsupported OAuth provider")
+}
+
 @Composable
 internal fun ProviderIcon(provider: String, size: Dp = 18.dp) {
-    val palette = RuxHopUi.palette
     if (provider == "linuxdo") {
         Image(
             painter = painterResource(R.drawable.ic_linuxdo),
@@ -282,10 +289,10 @@ internal fun ProviderIcon(provider: String, size: Dp = 18.dp) {
         )
     } else {
         Image(
-            painter = painterResource(R.drawable.ic_github),
+            painter = painterResource(if (provider == "google") R.drawable.ic_google else R.drawable.ic_github),
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+            colorFilter = if (provider == "google") null else ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.size(size),
         )
     }
@@ -628,16 +635,13 @@ internal fun deviceConnectionLabel(device: Device, center: Center?): String {
 
 @Composable
 internal fun centerDisplayAccount(center: Center): String {
-    for (key in listOf("linuxdo", "github")) {
+    for (key in oauthProviderIds) {
         val handle = center.identities?.get(key)?.trim()
         if (!handle.isNullOrEmpty()) return handle
     }
     if (center.isGeneratedAccount) {
-        if (center.providers?.get("linuxdo") == true) {
-            return stringResource(R.string.provider_account, stringResource(R.string.provider_linuxdo))
-        }
-        if (center.providers?.get("github") == true) {
-            return stringResource(R.string.provider_account, stringResource(R.string.provider_github))
+        center.linkedProviders.firstOrNull()?.let { provider ->
+            return stringResource(R.string.provider_account, stringResource(providerLabel(provider)))
         }
     }
     return center.account

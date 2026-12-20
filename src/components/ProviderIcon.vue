@@ -23,6 +23,15 @@ withDefaults(
     :style="{ width: `${size}px`, height: `${size}px` }"
     draggable="false"
   />
+  <img
+    v-else-if="provider === 'google'"
+    src="/google.png"
+    alt=""
+    :width="size"
+    :height="size"
+    class="provider-icon"
+    draggable="false"
+  />
   <svg
     v-else
     class="provider-icon is-github"

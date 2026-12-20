@@ -197,6 +197,8 @@
 "linked" = "已绑定";
 "providerLinuxdo" = "Linux DO";
 "providerGithub" = "GitHub";
+"providerGoogle" = "Google";
+"loginWithGoogle" = "使用 Google 登录";
 "providerAccount" = "%@ 账号";
 "signOutConfirm" = "退出并移除这台设备？";
 "oauthSection" = "第三方登录";

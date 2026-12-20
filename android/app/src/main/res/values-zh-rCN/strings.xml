@@ -64,6 +64,8 @@
     <string name="login_linuxdo">使用 Linux DO 登录</string>
     <string name="provider_linuxdo">Linux DO</string>
     <string name="provider_github">GitHub</string>
+    <string name="provider_google">Google</string>
+    <string name="login_google">使用 Google 登录</string>
     <string name="provider_account">%1$s 账号</string>
     <string name="linked">已绑定</string>
     <string name="grant_title">授权新设备</string>

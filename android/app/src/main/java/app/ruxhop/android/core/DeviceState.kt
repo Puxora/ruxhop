@@ -3,6 +3,8 @@ package app.ruxhop.android.core
 import kotlinx.serialization.Serializable
 import java.net.URI
 
+internal val oauthProviderIds = listOf("linuxdo", "github", "google")
+
 @Serializable
 internal data class DeviceState(
     val id: String,
@@ -48,7 +50,7 @@ internal data class Center(
     val isOfficial: Boolean get() = isOfficialCenterUrl(url)
 
     val linkedProviders: List<String>
-        get() = listOf("linuxdo", "github").filter { providers?.get(it) == true }
+        get() = oauthProviderIds.filter { providers?.get(it) == true }
 
     val hostLabel: String?
         get() = runCatching {

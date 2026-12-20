@@ -26,6 +26,7 @@ import ShortcutRecorder from './ShortcutRecorder.vue'
 import SmoothSwitch, { type SwitchOption } from './SmoothSwitch.vue'
 import PoolPreference from '../pool/PoolPreference.vue'
 import IdentityLinks from '../pool/IdentityLinks.vue'
+import { accountProviders } from '../pool/providers'
 import type { Center, Grant, LinkProof } from '../account'
 import type { UpdateInfo, UpdateState } from '../desktop'
 import { useTheme, type ThemeMode } from '../theme'
@@ -99,7 +100,7 @@ const hasProviders = computed(
         props.linkIdentity &&
         !props.center.temporary &&
         !props.center.blocked &&
-        Object.values(props.center.providers || {}).some(Boolean),
+        accountProviders(props.center.providers).length,
     ),
 )
 

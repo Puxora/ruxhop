@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search, Trash2 } from 'lucide-vue-next'
-import type { Credentials, Grant, LinkProof, Provider } from '../../account'
+import type { Credentials, Grant, LinkProof } from '../../account'
+import { accountLabelFor, accountProviderFor } from '../../pool/providers'
 import type { Device, Job, UpdateInfo, UpdateState, View } from '../../desktop'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
 import { isDesktopCopyableImage } from '../../utils/image'
@@ -21,8 +22,6 @@ import WinDevicesView from './WinDevicesView.vue'
 import WinLoginView from './WinLoginView.vue'
 import WinServiceCard from './WinServiceCard.vue'
 import WinShell, { type WinNavKey } from './WinShell.vue'
-
-const GENERATED_ACCOUNT_RE = /^user-[0-9a-f]{20}$/i
 
 const props = defineProps<{
   mac?: boolean
@@ -162,25 +161,8 @@ const dateGroupLabels: Record<DateGroupKey, string> = {
 
 const localName = computed(() => props.view?.me?.trim() || props.preferredName || t('defaultName'))
 
-const accountProvider = computed<Provider | undefined>(() => {
-  const c = props.view?.center
-  if (!c) return undefined
-  if (c.identities?.linuxdo?.trim() || c.providers?.linuxdo) return 'linuxdo'
-  if (c.identities?.github?.trim() || c.providers?.github) return 'github'
-  return undefined
-})
-
-const accountLabel = computed(() => {
-  const c = props.view?.center
-  if (!c) return ''
-  const primary = c.identities?.linuxdo?.trim() || c.identities?.github?.trim()
-  if (primary) return primary
-  if (GENERATED_ACCOUNT_RE.test(c.account)) {
-    if (c.providers?.linuxdo) return t('auth.linuxdo')
-    if (c.providers?.github) return t('auth.github')
-  }
-  return c.account
-})
+const accountProvider = computed(() => accountProviderFor(props.view?.center))
+const accountLabel = computed(() => accountLabelFor(props.view?.center, id => t('auth.' + id)))
 
 const miniTransfer = computed(() => {
   if (!props.miniJob) return undefined

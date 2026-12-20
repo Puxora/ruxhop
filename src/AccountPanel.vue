@@ -16,6 +16,7 @@ import {
 import QRCode from 'qrcode'
 import AppTooltip from './components/AppTooltip.vue'
 import { encodeGrant, type Center, type Grant } from './account'
+import { accountLabelFor } from './pool/providers'
 import { isOfficialCenterUrl } from './composables/useServiceConfig'
 import { formatMiddleEllipsis } from './utils/format'
 
@@ -52,23 +53,10 @@ const ttl = ref(0)
 let timer = 0
 let idCopyTimer = 0
 
-const GENERATED_ACCOUNT_RE = /^user-[0-9a-f]{20}$/i
-
 const shortDeviceId = computed(() => (props.deviceId ? formatMiddleEllipsis(props.deviceId, 6, 6) : ''))
-const displayAccount = computed(() => {
-  const handles = props.center.identities
-  const primary = handles?.linuxdo?.trim() || handles?.github?.trim()
-  if (primary) return primary
-  if (GENERATED_ACCOUNT_RE.test(props.center.account)) {
-    if (props.center.providers?.linuxdo) {
-      return t('auth.providerAccount', { name: t('auth.linuxdo') })
-    }
-    if (props.center.providers?.github) {
-      return t('auth.providerAccount', { name: t('auth.github') })
-    }
-  }
-  return props.center.account
-})
+const displayAccount = computed(() =>
+  accountLabelFor(props.center, id => t('auth.providerAccount', { name: t('auth.' + id) })),
+)
 const displayHost = computed(() => {
   if (isOfficialCenterUrl(props.center.url)) {
     return t('service.official')

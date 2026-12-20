@@ -5,7 +5,8 @@ import { useI18n } from 'vue-i18n'
 import type { Center, LinkProof, Provider } from '../account'
 import ProviderIcon from '../components/ProviderIcon.vue'
 import BrowserLoginWait from './BrowserLoginWait.vue'
-import { finishLogin, providers, startLogin, takeIntent, useBrowserLogin } from './oauth'
+import { finishLogin, startLogin, takeIntent, useBrowserLogin } from './oauth'
+import { accountProviders } from './providers'
 
 const props = defineProps<{
   center: Center
@@ -20,10 +21,7 @@ const browser = useBrowserLogin()
 const pending = ref(false)
 const problem = ref('')
 const proof = ref<LinkProof>()
-const available = computed(() => {
-  const list = providers.filter((id) => typeof props.center.providers?.[id] === 'boolean')
-  return props.embedded ? list.filter((id) => props.center.providers?.[id] === true) : list
-})
+const available = computed(() => accountProviders(props.center.providers))
 
 function check(result: LinkProof, provider: Provider) {
   if (!result.proof || result.provider !== provider || !result.identity?.startsWith(provider + ':'))

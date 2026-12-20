@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Provider } from '../../account'
 
-const selfHostedProviderCache = new Map<string, Provider[]>()
+const providerCache = new Map<string, Provider[]>()
 </script>
 
 <script setup lang="ts">
@@ -10,7 +10,8 @@ import { useI18n } from 'vue-i18n'
 import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-vue-next'
 import type { Credentials, Grant } from '../../account'
 import { normalizeCenterUrl, useServiceConfig } from '../../composables/useServiceConfig'
-import { loginOptions, providers as ALL_PROVIDERS, useBrowserLogin } from '../../pool/oauth'
+import { loginOptions, useBrowserLogin } from '../../pool/oauth'
+import { legacyProviders } from '../../pool/providers'
 import BrowserLoginWait from '../../pool/BrowserLoginWait.vue'
 import ProviderIcon from '../ProviderIcon.vue'
 
@@ -34,7 +35,7 @@ const pending = ref<Provider | 'password' | null>(null)
 const registering = ref(false)
 const retryGrant = ref<{ provider: Provider; url: string; grant: Grant }>()
 const problem = ref('')
-const selfHostedProviders = ref<Provider[]>([])
+const availableProviders = ref<Provider[]>([])
 
 const isOfficial = computed(() => serviceMode.value === 'official')
 const hasCustomServer = computed(() => Boolean(activeCenterUrl.value.trim()))
@@ -48,25 +49,23 @@ const canSubmitPassword = computed(
 
 let probeSeq = 0
 
-async function probeSelfHostedProviders() {
-  if (isOfficial.value || !hasCustomServer.value) {
-    selfHostedProviders.value = []
+async function probeProviders() {
+  const seq = ++probeSeq
+  if (!hasCustomServer.value) {
+    availableProviders.value = []
     return
   }
   const origin = normalizeCenterUrl(activeCenterUrl.value)
-  const cached = selfHostedProviderCache.get(origin)
-  selfHostedProviders.value = cached ? [...cached] : []
-  const seq = ++probeSeq
+  const cached = providerCache.get(origin)
+  availableProviders.value = cached ?? (isOfficial.value ? [...legacyProviders] : [])
   try {
     const enabled = await loginOptions(true, origin)
-    selfHostedProviderCache.set(origin, [...enabled])
     if (seq === probeSeq) {
-      selfHostedProviders.value = enabled
+      providerCache.set(origin, enabled)
+      availableProviders.value = enabled
     }
   } catch {
-    if (seq === probeSeq && !cached) {
-      selfHostedProviders.value = []
-    }
+    // Keep the last known options for this origin on transient network errors.
   }
 }
 
@@ -75,7 +74,7 @@ watch(
   () => {
     problem.value = ''
     retryGrant.value = undefined
-    void probeSelfHostedProviders()
+    void probeProviders()
   },
   { immediate: true },
 )
@@ -204,8 +203,9 @@ async function loginWithPassword() {
       </div>
 
       <div v-else-if="isOfficial" class="win-login-stack">
+        <p v-if="!availableProviders.length" class="win-login-err">{{ t('auth.notEnabled') }}</p>
         <button
-          v-for="provider in ALL_PROVIDERS"
+          v-for="provider in availableProviders"
           :key="provider"
           type="button"
           class="win-soft-btn is-oauth"
@@ -276,12 +276,13 @@ async function loginWithPassword() {
 
         <div class="win-login-oauth-slot">
           <Transition name="win-oauth-fade">
-            <div v-if="selfHostedProviders.length" class="win-login-oauth-row">
+            <div v-if="availableProviders.length" class="win-login-oauth-row">
               <button
-                v-for="provider in selfHostedProviders"
+                v-for="provider in availableProviders"
                 :key="provider"
                 type="button"
                 class="win-soft-btn win-login-oauth-mini"
+                :aria-label="t('continueWithProvider', { name: t('auth.' + provider) })"
                 :class="{ 'is-pending': pending === provider }"
                 :disabled="pending !== null"
                 @click="loginWithProvider(provider)"
@@ -352,7 +353,8 @@ async function loginWithPassword() {
 
 .win-login-oauth-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -367,6 +369,8 @@ async function loginWithPassword() {
 }
 
 .win-login-oauth-mini {
+  padding-inline: 4px;
+  gap: 5px;
   height: 40px;
   font-size: 12.5px;
 }

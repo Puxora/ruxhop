@@ -39,6 +39,11 @@ def github_callback(state: State, code: Code = None, binding: Binding = None):
     return redirect(*identity.callback("github", state, binding, code))
 
 
+@router.get("/google/callback")
+def google_callback(state: State, code: Code = None, binding: Binding = None):
+    return redirect(*identity.callback("google", state, binding, code))
+
+
 @router.post("/finish")
 def finish(binding: Binding = None):
     result = response(data=identity.finish(binding))

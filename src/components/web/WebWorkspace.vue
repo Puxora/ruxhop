@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, Cloud, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
 import type { Center, Credentials, Grant, LinkProof, Provider } from '../../account'
+import { accountLabelFor, accountProviderFor } from '../../pool/providers'
 import { finishLogin, takeIntent } from '../../pool/oauth'
 import { parseConnectionCode } from '../../utils/connectionCode'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
@@ -25,8 +26,6 @@ import WebLoginView from './WebLoginView.vue'
 import WebShell from './WebShell.vue'
 import '../../styles/win-shell.css'
 import '../../styles/web-shell.css'
-
-const GENERATED_ACCOUNT_RE = /^user-[0-9a-f]{20}$/i
 
 const props = defineProps<{
   restoring: boolean
@@ -163,25 +162,8 @@ const dateGroupLabels: Record<DateGroupKey, string> = {
   earlier: 'dateEarlier',
 }
 
-const accountProvider = computed<Provider | undefined>(() => {
-  const c = props.directory
-  if (!c) return undefined
-  if (c.identities?.linuxdo || c.providers?.linuxdo) return 'linuxdo'
-  if (c.identities?.github || c.providers?.github) return 'github'
-  return undefined
-})
-
-const accountLabel = computed(() => {
-  const c = props.directory
-  if (!c) return ''
-  const primary = c.identities?.linuxdo?.trim() || c.identities?.github?.trim()
-  if (primary) return primary
-  if (GENERATED_ACCOUNT_RE.test(c.account)) {
-    if (c.providers?.linuxdo) return t('auth.linuxdo')
-    if (c.providers?.github) return t('auth.github')
-  }
-  return c.account
-})
+const accountProvider = computed(() => accountProviderFor(props.directory))
+const accountLabel = computed(() => accountLabelFor(props.directory, id => t('auth.' + id)))
 
 watch(
   activeNav,
@@ -199,7 +181,8 @@ watch(
   ([restoring, hasDir, hasGuest]) => {
     if (restoring || initializedLanding.value) return
     initializedLanding.value = true
-    activeNav.value = hasDir || hasGuest ? 'devices' : 'home'
+    const linking = hasDir && new URLSearchParams(location.search).get('login') === 'link'
+    activeNav.value = linking ? 'settings' : hasDir || hasGuest ? 'devices' : 'home'
   },
   { immediate: true },
 )
@@ -208,7 +191,7 @@ watch(
   () => Boolean(props.directory),
   (loggedIn, wasLoggedIn) => {
     if (loggedIn && !wasLoggedIn && (activeNav.value === 'login' || activeNav.value === 'home')) {
-      activeNav.value = 'devices'
+      activeNav.value = new URLSearchParams(location.search).get('login') === 'link' ? 'settings' : 'devices'
     }
   },
 )

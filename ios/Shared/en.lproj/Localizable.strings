@@ -197,6 +197,8 @@
 "linked" = "Linked";
 "providerLinuxdo" = "Linux DO";
 "providerGithub" = "GitHub";
+"providerGoogle" = "Google";
+"loginWithGoogle" = "Sign in with Google";
 "providerAccount" = "%@ account";
 "signOutConfirm" = "Sign out and remove this device?";
 "oauthSection" = "Sign in with";

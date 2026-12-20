@@ -4,7 +4,7 @@ export interface PoolInfo {
   region: string
   account_mbps: number
 }
-export type Provider = 'linuxdo' | 'github'
+export type Provider = 'linuxdo' | 'github' | 'google'
 export type ProviderStatus = Partial<Record<Provider, boolean>>
 export type ProviderIdentities = Partial<Record<Provider, string>>
 export interface LinkProof {

@@ -10,7 +10,8 @@ import { useI18n } from 'vue-i18n'
 import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-vue-next'
 import type { Credentials } from '../../account'
 import { isOfficialCenterUrl } from '../../composables/useServiceConfig'
-import { loginOptions, providers as ALL_PROVIDERS, startLogin } from '../../pool/oauth'
+import { loginOptions, startLogin } from '../../pool/oauth'
+import { legacyProviders } from '../../pool/providers'
 import ProviderIcon from '../ProviderIcon.vue'
 
 const props = defineProps<{
@@ -29,7 +30,7 @@ const showPassword = ref(false)
 const pending = ref(false)
 const problem = ref('')
 const availableProviders = ref<Provider[]>(
-  cachedWebProviders ? [...cachedWebProviders] : isOfficial.value ? [...ALL_PROVIDERS] : [],
+  cachedWebProviders ?? (isOfficial.value ? [...legacyProviders] : []),
 )
 
 const canSubmitPassword = computed(
@@ -99,8 +100,9 @@ async function loginWithPassword() {
       </h1>
 
       <div v-if="isOfficial" class="win-login-stack">
+        <p v-if="!availableProviders.length" class="win-login-err">{{ t('auth.notEnabled') }}</p>
         <button
-          v-for="provider in availableProviders.length ? availableProviders : ALL_PROVIDERS"
+          v-for="provider in availableProviders"
           :key="provider"
           type="button"
           class="win-soft-btn is-oauth"
@@ -164,6 +166,7 @@ async function loginWithPassword() {
                 :key="provider"
                 type="button"
                 class="win-soft-btn win-login-oauth-mini"
+                :aria-label="t('continueWithProvider', { name: t('auth.' + provider) })"
                 :disabled="pending"
                 @click="loginWithProvider(provider)"
               >
@@ -204,7 +207,8 @@ async function loginWithPassword() {
 
 .win-login-oauth-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -219,6 +223,8 @@ async function loginWithPassword() {
 }
 
 .win-login-oauth-mini {
+  padding-inline: 4px;
+  gap: 5px;
   height: 40px;
   font-size: 12.5px;
 }

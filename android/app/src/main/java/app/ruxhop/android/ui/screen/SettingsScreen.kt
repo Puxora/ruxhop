@@ -70,6 +70,7 @@ import app.ruxhop.android.ui.GroupedCard
 import app.ruxhop.android.ui.InlineTopBar
 import app.ruxhop.android.ui.InsetDivider
 import app.ruxhop.android.ui.ProviderIcon
+import app.ruxhop.android.ui.providerLabel
 import app.ruxhop.android.ui.SectionFooter
 import app.ruxhop.android.ui.SectionHeader
 import app.ruxhop.android.ui.SegmentedControl
@@ -333,10 +334,7 @@ internal fun SettingsScreen(
                                         ProviderIcon(provider = provider, size = 19.dp)
                                     }
                                     Text(
-                                        text = stringResource(
-                                            if (provider == "linuxdo") R.string.provider_linuxdo
-                                            else R.string.provider_github,
-                                        ),
+                                        text = stringResource(providerLabel(provider)),
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f),

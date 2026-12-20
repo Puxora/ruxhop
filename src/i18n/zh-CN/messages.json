@@ -230,6 +230,7 @@
   "auth": {
     "linuxdo": "Linux DO",
     "github": "GitHub",
+    "google": "Google",
     "signIn": "使用 {name} 登录",
     "continue": "继续",
     "other": "其他登录方式",

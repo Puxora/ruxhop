@@ -64,6 +64,8 @@
     <string name="login_linuxdo">Continue with Linux DO</string>
     <string name="provider_linuxdo">Linux DO</string>
     <string name="provider_github">GitHub</string>
+    <string name="provider_google">Google</string>
+    <string name="login_google">Continue with Google</string>
     <string name="provider_account">%1$s account</string>
     <string name="linked">Linked</string>
     <string name="grant_title">Authorize new device</string>

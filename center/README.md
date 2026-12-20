@@ -4,7 +4,7 @@
 
 ## 公共中心与社区中继
 
-面向多账号运营时，请使用 [公共中心与共享中继指南](POOL.md) 和 `compose.public.yaml`。该部署包含 PostgreSQL 和 Redis，支持可选的 Linux DO 和 GitHub 登录、账号限速和独立节点管理。下文两种私有部署默认不加入共享池。
+面向多账号运营时，请使用 [公共中心与共享中继指南](POOL.md) 和 `compose.public.yaml`。该部署包含 PostgreSQL 和 Redis，支持可选的 Linux DO、GitHub 和 Google 登录、账号限速和独立节点管理。下文两种私有部署默认不加入共享池。
 
 ## 选择部署方式
 

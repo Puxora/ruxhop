@@ -7,6 +7,15 @@ import org.junit.Test
 
 class WireStateTest {
     @Test
+    fun recognizesLinkedGoogleAccountsAndIgnoresUnknownProviders() {
+        val center = wireJson.decodeFromString<Center>(
+            """{"url":"https://example.test","account":"a","providers":{"google":true,"github":false,"unknown":true}}""",
+        )
+        assertEquals(listOf("google"), center.linkedProviders)
+        assertTrue(center.copy(providers = null).linkedProviders.isEmpty())
+    }
+
+    @Test
     fun keepsDirectoryPresenceSeparateFromVerifiedConnectivityAndParsesLinkDetails() {
         val state = wireJson.decodeFromString<DeviceState>(
             """
@@ -32,7 +41,7 @@ class WireStateTest {
         assertTrue(state.devices.last().link?.traversal == true)
         assertEquals(7L, state.clipboardSeq)
 
-        val sorted = state.devices.sortedForDisplay()
-        assertEquals("server", sorted.first().id)
+        val order = DeviceOrderTracker(read = { listOf("server", "desktop") }, write = { _, _ -> })
+        assertEquals("server", order.apply(state.devices, "test").first().id)
     }
 }

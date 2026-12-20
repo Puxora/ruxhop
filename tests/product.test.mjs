@@ -4,6 +4,42 @@ import test from 'node:test'
 import { decodeGrant, encodeGrant, INVITATION_PREFIX } from '../src/account.ts'
 
 import { sendOutcome } from '../src/utils/sendOutcome.ts'
+import {
+  accountLabelFor, accountProviderFor, accountProviders, enabledProviders, isAuthorizationTarget, legacyProviders,
+} from '../src/pool/providers.ts'
+
+test('Google is opt-in and authorization stays on the selected provider', () => {
+  assert.deepEqual(enabledProviders({}), [])
+  assert.deepEqual(enabledProviders({ github: true, google: false }), ['github'])
+  assert.deepEqual(enabledProviders({ google: true, future: true }), ['google'])
+  assert.deepEqual(enabledProviders({ google: true, github: true, linuxdo: true }), ['linuxdo', 'github', 'google'])
+  assert.equal(legacyProviders.includes('google'), false)
+  const google = new URL('https://accounts.google.com/o/oauth2/v2/auth?response_type=code')
+  assert.ok(isAuthorizationTarget('google', google))
+  assert.equal(isAuthorizationTarget('github', google), false)
+  assert.equal(isAuthorizationTarget('google', new URL('https://github.com/login/oauth/authorize')), false)
+  assert.equal(isAuthorizationTarget('google', new URL('https://accounts.google.com/other')), false)
+  assert.equal(isAuthorizationTarget('google', new URL('https://accounts.google.com.example.org/o/oauth2/v2/auth')), false)
+})
+
+test('Google account name and icon follow the current login on linked accounts', () => {
+  assert.deepEqual(accountProviders({ github: true, google: false }), ['github', 'google'])
+  assert.deepEqual(accountProviders({ google: false }), ['google'])
+  assert.deepEqual(accountProviders(undefined), [])
+  const center = {
+    account: 'user-0123456789abcdef0123',
+    identities: { google: '  Alex  ' },
+    providers: { linuxdo: true, github: true, google: true },
+  }
+  assert.equal(accountProviderFor(center), 'google')
+  assert.equal(accountLabelFor(center, id => id), 'Alex')
+  const noName = { ...center, identities: {}, providers: { google: true } }
+  for (const locale of ['zh-CN', 'en-US']) {
+    const auth = readJson(`src/i18n/${locale}/messages.json`).auth
+    assert.equal(accountLabelFor(noName, id => auth[id]), 'Google')
+  }
+  assert.equal(accountLabelFor({ ...noName, account: 'local' }, id => id), 'local')
+})
 
 test('distinguish peer refusal, old peers and user cancellation', () => {
   const denied = { name: 'file', status: 'denied', size: 4 }

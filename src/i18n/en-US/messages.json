@@ -230,6 +230,7 @@
   "auth": {
     "linuxdo": "Linux DO",
     "github": "GitHub",
+    "google": "Google",
     "signIn": "Continue with {name}",
     "continue": "Continue",
     "other": "Other sign-in options",

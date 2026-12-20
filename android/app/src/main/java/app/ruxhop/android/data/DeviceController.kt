@@ -27,6 +27,7 @@ import app.ruxhop.android.core.TransferSpeedTracker
 import app.ruxhop.android.core.TransferTelemetry
 import app.ruxhop.android.core.centerOrigin
 import app.ruxhop.android.core.normalizeOriginOrNull
+import app.ruxhop.android.core.oauthProviderIds
 import app.ruxhop.android.core.parseConnectionCode
 import app.ruxhop.android.platform.DeviceFiles
 import app.ruxhop.android.platform.TransferService
@@ -570,6 +571,11 @@ internal class DeviceController(private val context: Context) {
         }
     }
 
+    private suspend fun enabledProviders(origin: String): List<String> {
+        val result = repository.authorize("options") { put("url", origin) }
+        return oauthProviderIds.filter { result[it]?.jsonPrimitive?.booleanOrNull == true }
+    }
+
     fun discoverProviders(address: String) {
         providersLookup?.cancel()
         loginError.value = null
@@ -582,8 +588,7 @@ internal class DeviceController(private val context: Context) {
         providersLookup = scope.launch {
             val available = runCatching {
                 ensureStarted()
-                val result = repository.authorize("options") { put("url", origin) }
-                listOf("linuxdo", "github").filter { result[it]?.jsonPrimitive?.booleanOrNull == true }
+                enabledProviders(origin)
             }.getOrDefault(providerCache[origin].orEmpty())
             if (isActive) {
                 providerCache[origin] = available
@@ -632,11 +637,9 @@ internal class DeviceController(private val context: Context) {
         oauthJob = scope.launch {
             try {
                 ensureStarted()
-                val optionsResult = repository.authorize("options") { put("url", origin) }
-                val enabled = listOf("linuxdo", "github")
-                    .filter { optionsResult[it]?.jsonPrimitive?.booleanOrNull == true }
+                val enabled = enabledProviders(origin)
                 providerCache[origin] = enabled
-                if (mode.value == ServiceMode.SelfHosted) providers.value = enabled
+                providers.value = enabled
                 if (provider !in enabled) {
                     loginError.value = R.string.oauth_not_enabled
                     return@launch

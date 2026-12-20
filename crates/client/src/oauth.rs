@@ -11,6 +11,8 @@ use tokio::{
     time::timeout,
 };
 
+const PROVIDERS: [&str; 3] = ["linuxdo", "github", "google"];
+
 fn origin(raw: &str) -> Result<String> {
     let url = Url::parse(raw.trim()).context("address")?;
     ensure!(
@@ -87,7 +89,10 @@ pub async fn options(raw: &str) -> Result<Value> {
     })
     .await
     .context("centerTimeout")??;
-    Ok(json!({"linuxdo":data["linuxdo"] == true, "github":data["github"] == true}))
+    Ok(PROVIDERS
+        .into_iter()
+        .map(|name| (name.to_owned(), Value::Bool(data[name] == true)))
+        .collect())
 }
 
 fn is_key(value: &str) -> bool {
@@ -121,7 +126,7 @@ impl BrowserFlow {
     }
 
     fn url(&self, provider: &str, device: Option<&str>) -> Result<String> {
-        ensure!(matches!(provider, "linuxdo" | "github"), "invalid");
+        ensure!(PROVIDERS.contains(&provider), "invalid");
         let port = self.listener.local_addr()?.port();
         let mut url = format!(
             "{}/?login=desktop#provider={provider}&port={port}&challenge={}",
@@ -389,7 +394,8 @@ mod tests {
     async fn discovery_retries_an_incomplete_response() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let body = r#"{"code":0,"data":{"linuxdo":true,"github":true}}"#;
+        let body =
+            r#"{"code":0,"data":{"linuxdo":true,"github":true,"google":true,"unknown":true}}"#;
         let server = tokio::spawn(async move {
             for content in [&body[..1], body] {
                 let (mut socket, _) = listener.accept().await.unwrap();
@@ -404,7 +410,10 @@ mod tests {
             }
         });
         let result = options(&format!("http://{addr}")).await.unwrap();
-        assert_eq!(result, json!({"linuxdo": true, "github": true}));
+        assert_eq!(
+            result,
+            json!({"linuxdo": true, "github": true, "google": true})
+        );
         server.await.unwrap();
     }
 
@@ -493,6 +502,12 @@ mod tests {
         );
         assert!(!url.contains(&flow.verifier));
         assert!(flow.url("github&url=other", None).is_err());
+        let google = flow.url("google", None).unwrap();
+        assert!(
+            google.starts_with("https://center.example:8443/?login=desktop#provider=google&port=")
+        );
+        assert!(!google.contains(&flow.verifier));
+        assert!(flow.url("google&link=other", None).is_err());
     }
 
     #[tokio::test]

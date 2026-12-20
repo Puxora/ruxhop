@@ -23,7 +23,8 @@ import { getBrowserDeviceName } from './deviceName'
 import { preferences } from './preferences'
 import Scanner from './Scanner.vue'
 import BrowserLoginWait from './pool/BrowserLoginWait.vue'
-import { finishLogin, loginOptions, providers as ALL_PROVIDERS, startLogin, takeIntent, useBrowserLogin } from './pool/oauth'
+import { finishLogin, loginOptions, startLogin, takeIntent, useBrowserLogin } from './pool/oauth'
+import { legacyProviders } from './pool/providers'
 
 const props = defineProps<{
   desktop?: boolean
@@ -52,7 +53,7 @@ const name = ref(props.initialName || (props.desktop ? t('defaultName') : getBro
 const nameTouched = ref(false)
 const token = ref(props.initialCode || '')
 const page = ref<Page>(token.value ? 'code' : 'main')
-const webAvailable = ref<Provider[]>([])
+const displayedProviders = ref<Provider[]>(props.desktop ? [...legacyProviders] : [])
 const remember = ref(true)
 const pending = ref(false)
 const problem = ref('')
@@ -67,9 +68,6 @@ const parsed = computed(() => {
     return undefined
   }
 })
-const displayedProviders = computed<Provider[]>(() =>
-  props.desktop ? [...ALL_PROVIDERS] : webAvailable.value,
-)
 const canSubmit = computed(() => {
   if (pending.value) return false
   if (page.value === 'code') return Boolean(token.value.trim())
@@ -140,8 +138,20 @@ async function redeem(url: string, grantToken: string) {
   rememberServer(url)
 }
 
+async function probeDesktopProviders() {
+  if (!props.desktop || !server.value.trim()) return
+  const address = server.value
+  try {
+    const enabled = await loginOptions(true, normalizeServerUrl(address))
+    if (server.value === address) displayedProviders.value = enabled
+  } catch {
+    // Entering a new server must not retain options from the previous one.
+    if (server.value === address) displayedProviders.value = [...legacyProviders]
+  }
+}
+
 onMounted(async () => {
-  if (props.desktop) return
+  if (props.desktop) return probeDesktopProviders()
   pending.value = true
   try {
     if (new URLSearchParams(location.search).get('login') === 'web') {
@@ -159,7 +169,7 @@ onMounted(async () => {
         report(e)
       }
     }
-    webAvailable.value = await loginOptions(false, location.origin).catch(() => [])
+    displayedProviders.value = await loginOptions(false, location.origin).catch(() => [])
   } finally {
     pending.value = false
   }
@@ -331,6 +341,7 @@ async function go() {
                 <input
                   ref="serverInput"
                   v-model="server"
+                  @blur="probeDesktopProviders"
                   class="login-input"
                   type="url"
                   :placeholder="t('serverExample')"
@@ -709,7 +720,8 @@ async function go() {
 
 .login-oauth-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -719,7 +731,7 @@ async function go() {
   justify-content: center;
   gap: 8px;
   height: 44px;
-  padding: 0 12px;
+  padding: 0 4px;
   border-radius: 13px;
   background: var(--surface-elevated);
   border: 1px solid var(--line-strong);

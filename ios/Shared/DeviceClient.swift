@@ -44,24 +44,19 @@ struct CenterState: Decodable {
         return url
     }
 
-    var linkedProviders: [String] {
-        ["linuxdo", "github"].filter { providers?[$0] == true }
+    var linkedProviders: [OAuthProvider] {
+        OAuthProvider.allCases.filter { providers?[$0.rawValue] == true }
     }
 
     var displayAccount: String {
-        for key in ["linuxdo", "github"] {
-            if let handle = identities?[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
+        for provider in OAuthProvider.allCases {
+            if let handle = identities?[provider.rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines),
                !handle.isEmpty {
                 return handle
             }
         }
-        if isGeneratedAccount {
-            if providers?["linuxdo"] == true {
-                return String(format: t("providerAccount"), t("providerLinuxdo"))
-            }
-            if providers?["github"] == true {
-                return String(format: t("providerAccount"), t("providerGithub"))
-            }
+        if isGeneratedAccount, let provider = linkedProviders.first {
+            return String(format: t("providerAccount"), t(provider.labelKey))
         }
         return account
     }

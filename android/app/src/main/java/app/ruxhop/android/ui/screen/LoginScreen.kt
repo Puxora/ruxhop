@@ -74,6 +74,7 @@ import app.ruxhop.android.ui.GroupedCard
 import app.ruxhop.android.ui.InlineTopBar
 import app.ruxhop.android.ui.InsetDivider
 import app.ruxhop.android.ui.ProviderIcon
+import app.ruxhop.android.ui.providerLabel
 import app.ruxhop.android.ui.SmallSpinner
 import app.ruxhop.android.ui.theme.RuxHopUi
 
@@ -103,9 +104,7 @@ internal fun LoginScreen(
     val canSubmitPassword = !busy && hasCustomServer && user.trim().isNotEmpty() && password.isNotEmpty()
 
     LaunchedEffect(serviceMode, activeCenterUrl) {
-        if (!isOfficial) {
-            onProbeProviders(activeCenterUrl)
-        }
+        onProbeProviders(activeCenterUrl)
     }
 
     Column(
@@ -175,8 +174,8 @@ internal fun LoginScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (isOfficial) {
-                        listOf("linuxdo", "github").forEach { provider ->
-                            val labelRes = if (provider == "linuxdo") R.string.login_linuxdo else R.string.login_github
+                        providers.ifEmpty { listOf("linuxdo", "github") }.forEach { provider ->
+                            val labelRes = providerLabel(provider, login = true)
                             Surface(
                                 onClick = { onOAuth(activeCenterUrl, provider) },
                                 enabled = !busy,
@@ -382,11 +381,7 @@ internal fun LoginScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     providers.forEach { provider ->
-                                        val labelRes = if (provider == "linuxdo") {
-                                            R.string.provider_linuxdo
-                                        } else {
-                                            R.string.provider_github
-                                        }
+                                        val labelRes = providerLabel(provider)
                                         Surface(
                                             onClick = { onOAuth(activeCenterUrl, provider) },
                                             enabled = !busy,
