@@ -195,14 +195,14 @@
 "toPeer" = "To %@";
 "fromPeer" = "From %@";
 "linked" = "Linked";
-"providerLinuxdo" = "Linux DO";
+"providerLinuxdo" = "LINUX DO";
 "providerGithub" = "GitHub";
 "providerGoogle" = "Google";
 "loginWithGoogle" = "Sign in with Google";
 "providerAccount" = "%@ account";
 "signOutConfirm" = "Sign out and remove this device?";
 "oauthSection" = "Sign in with";
-"loginWithLinuxdo" = "Sign in with Linux DO";
+"loginWithLinuxdo" = "Sign in with LINUX DO";
 "loginWithGithub" = "Sign in with GitHub";
 "oauthNotEnabled" = "This sign-in provider is not enabled on the center.";
 "oauthHttpsOnly" = "Third-party sign-in requires an HTTPS device center URL.";

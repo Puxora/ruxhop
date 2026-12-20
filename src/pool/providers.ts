@@ -20,6 +20,10 @@ export function accountProviders(options?: ProviderStatus) {
   return providers.filter(id => typeof options?.[id] === 'boolean')
 }
 
+export function linkedProviders(options?: ProviderStatus) {
+  return providers.filter(id => options?.[id] === true)
+}
+
 export function isAuthorizationTarget(provider: Provider, target: URL) {
   return !target.username && !target.password && !target.hash &&
     target.origin + target.pathname === endpoints[provider]

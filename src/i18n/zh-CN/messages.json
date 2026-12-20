@@ -228,7 +228,7 @@
   "accountLimitFallback": "端到端加密 · 当前浏览器限制 96 MB",
   "buildVersion": "v0.5.3",
   "auth": {
-    "linuxdo": "Linux DO",
+    "linuxdo": "LINUX DO",
     "github": "GitHub",
     "google": "Google",
     "signIn": "使用 {name} 登录",
@@ -266,7 +266,7 @@
     "linkFailed": "绑定未完成，请重新授权"
   },
   "pool": {
-    "signIn": "使用 Linux DO 登录",
+    "signIn": "使用 LINUX DO 登录",
     "loginFailed": "登录未完成，请重新授权或检查中心设置",
     "expired": "授权已过期，请重新登录",
     "authorize": "授权另一台设备",

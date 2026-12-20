@@ -6,6 +6,7 @@ import { decodeGrant, encodeGrant, INVITATION_PREFIX } from '../src/account.ts'
 import { sendOutcome } from '../src/utils/sendOutcome.ts'
 import {
   accountLabelFor, accountProviderFor, accountProviders, enabledProviders, isAuthorizationTarget, legacyProviders,
+  linkedProviders,
 } from '../src/pool/providers.ts'
 
 test('Google is opt-in and authorization stays on the selected provider', () => {
@@ -26,6 +27,9 @@ test('Google account name and icon follow the current login on linked accounts',
   assert.deepEqual(accountProviders({ github: true, google: false }), ['github', 'google'])
   assert.deepEqual(accountProviders({ google: false }), ['google'])
   assert.deepEqual(accountProviders(undefined), [])
+  assert.deepEqual(linkedProviders({ linuxdo: false, github: false, google: true }), ['google'])
+  assert.deepEqual(linkedProviders({ linuxdo: false, github: false, google: false }), [])
+  assert.deepEqual(linkedProviders(undefined), [])
   const center = {
     account: 'user-0123456789abcdef0123',
     identities: { google: '  Alex  ' },
@@ -36,6 +40,7 @@ test('Google account name and icon follow the current login on linked accounts',
   const noName = { ...center, identities: {}, providers: { google: true } }
   for (const locale of ['zh-CN', 'en-US']) {
     const auth = readJson(`src/i18n/${locale}/messages.json`).auth
+    assert.equal(auth.linuxdo, 'LINUX DO')
     assert.equal(accountLabelFor(noName, id => auth[id]), 'Google')
   }
   assert.equal(accountLabelFor({ ...noName, account: 'local' }, id => id), 'local')

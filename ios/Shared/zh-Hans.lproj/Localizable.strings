@@ -195,14 +195,14 @@
 "toPeer" = "发给 %@";
 "fromPeer" = "来自 %@";
 "linked" = "已绑定";
-"providerLinuxdo" = "Linux DO";
+"providerLinuxdo" = "LINUX DO";
 "providerGithub" = "GitHub";
 "providerGoogle" = "Google";
 "loginWithGoogle" = "使用 Google 登录";
 "providerAccount" = "%@ 账号";
 "signOutConfirm" = "退出并移除这台设备？";
 "oauthSection" = "第三方登录";
-"loginWithLinuxdo" = "使用 Linux DO 登录";
+"loginWithLinuxdo" = "使用 LINUX DO 登录";
 "loginWithGithub" = "使用 GitHub 登录";
 "oauthNotEnabled" = "当前设备中心未启用该登录方式。";
 "oauthHttpsOnly" = "第三方登录需要 HTTPS 设备中心地址。";

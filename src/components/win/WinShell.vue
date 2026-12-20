@@ -78,7 +78,7 @@ const bottomSliderStyle = computed(() => {
     return { opacity: '1', transform: 'translateY(0px)' }
   }
   if (props.active === 'login') {
-    return { opacity: '1', transform: 'translateY(45px)' }
+    return { opacity: '1', transform: 'translateY(49px)' }
   }
   return { opacity: '0', transform: 'translateY(0px)' }
 })

@@ -31,7 +31,7 @@ class Settings(BaseSettings):
         if self.pool_enabled and (not self.relay_url or self.bundled_relay):
             raise ValueError("共享池需要独立的官方中继地址，不能与内置私有中继混用")
         for name, client, secret in (
-            ("Linux DO", self.linuxdo_client_id, self.linuxdo_client_secret),
+            ("LINUX DO", self.linuxdo_client_id, self.linuxdo_client_secret),
             ("GitHub", self.github_client_id, self.github_client_secret),
             ("Google", self.google_client_id, self.google_client_secret),
         ):

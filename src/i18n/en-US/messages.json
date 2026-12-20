@@ -228,7 +228,7 @@
   "accountLimitFallback": "Encrypted · 96 MB limit in this browser",
   "buildVersion": "v0.5.3",
   "auth": {
-    "linuxdo": "Linux DO",
+    "linuxdo": "LINUX DO",
     "github": "GitHub",
     "google": "Google",
     "signIn": "Continue with {name}",
@@ -266,7 +266,7 @@
     "linkFailed": "Could not link this account. Authorize again."
   },
   "pool": {
-    "signIn": "Sign in with Linux DO",
+    "signIn": "Sign in with LINUX DO",
     "loginFailed": "Sign-in failed. Try again or check the center settings.",
     "expired": "This grant expired. Sign in again.",
     "authorize": "Authorize another device",
