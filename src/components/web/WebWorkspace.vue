@@ -96,6 +96,7 @@ const props = defineProps<{
   formatTime: (secs: number) => string
   issueGrant: () => Promise<Grant>
   signIn: (data: Credentials) => Promise<void>
+  retryRegistration?: () => Promise<void>
   linkIdentity: (proof: LinkProof) => Promise<void>
   updatePool: (community: boolean) => Promise<void>
   rename: (v: string) => Promise<void>
@@ -231,6 +232,10 @@ onMounted(async () => {
     activeNav.value = 'devices'
   } catch (e) {
     history.replaceState(null, '', '/')
+    if (e === 'registrationPending') {
+      initializedLanding.value = true
+      activeNav.value = 'login'
+    }
     const key = typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'pool.loginFailed'
     emit('notify', t(key))
   }
@@ -555,6 +560,7 @@ async function handleSignIn(data: Credentials) {
       v-else-if="activeNav === 'login'"
       :device-name="deviceName"
       :submit="handleSignIn"
+      :retry-registration="retryRegistration"
     />
   </WebShell>
 </template>

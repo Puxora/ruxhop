@@ -81,6 +81,8 @@
 "address" = "Enter a valid HTTP or HTTPS device center URL.";
 "removed" = "Authorization expired. Sign in again.";
 "centerOffline" = "Device center unavailable.";
+"centerTimeout" = "The device center took too long to respond. Try again.";
+"registrationPending" = "Device registration is unconfirmed. Try again.";
 "credentials" = "Invalid account, password or code.";
 "rate" = "Too many attempts. Try again later.";
 "conflict" = "Device registration conflict. Check your account.";

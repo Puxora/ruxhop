@@ -5,6 +5,7 @@ mod desktop;
 use anyhow::{Context, Result, bail, ensure};
 use desktop::DesktopHttp;
 use reqwest::{Client, RequestBuilder, Url};
+use ruxhop_core::{CenterProxy, CenterRoute};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -46,8 +47,14 @@ fn client_builder(origin: &str) -> reqwest::ClientBuilder {
     builder
 }
 
-fn http(origin: &str) -> Result<Client> {
-    Ok(client_builder(origin).build()?)
+fn http(origin: &str, proxy: Option<&CenterProxy>) -> Result<Client> {
+    if proxy.is_none() {
+        return Ok(client_builder(origin).build()?);
+    }
+    Ok(CenterRoute::new(origin, proxy)
+        .builder()?
+        .timeout(CENTER_REQUEST_TIMEOUT)
+        .build()?)
 }
 
 fn center_request_error(error: reqwest::Error) -> anyhow::Error {
@@ -86,7 +93,7 @@ async fn read_payload(mut response: reqwest::Response) -> Result<Value> {
 
 pub async fn options(raw: &str) -> Result<Value> {
     let origin = origin(raw)?;
-    discover(&http(&origin)?, &origin).await
+    discover(&http(&origin, None)?, &origin).await
 }
 
 async fn discover(client: &Client, origin: &str) -> Result<Value> {
@@ -194,6 +201,7 @@ impl BrowserFlow {
     async fn wait(
         &self,
         desktop: Option<&DesktopHttp>,
+        proxy: Option<&CenterProxy>,
         provider: &str,
         field: &str,
     ) -> Result<Value> {
@@ -215,7 +223,7 @@ impl BrowserFlow {
                         client.collect(&self.origin, &body, provider, field).await
                     } else {
                         request(
-                            http(&self.origin)?
+                            http(&self.origin, proxy)?
                                 .post(format!("{}/v1/oauth/desktop/collect", self.origin))
                                 .header("Content-Type", "application/json")
                                 .body(body.to_string()),
@@ -271,6 +279,7 @@ impl Drop for PendingLogin {
 pub struct BrowserLogin {
     active: Mutex<Option<PendingLogin>>,
     desktop: Option<Arc<DesktopHttp>>,
+    proxy: Option<CenterProxy>,
 }
 
 impl BrowserLogin {
@@ -281,10 +290,18 @@ impl BrowserLogin {
         }
     }
 
+    pub fn with_proxy(proxy: CenterProxy) -> Self {
+        Self {
+            proxy: Some(proxy),
+            ..Self::default()
+        }
+    }
+
     pub async fn options(&self, raw: &str) -> Result<Value> {
+        let origin = origin(raw)?;
         match &self.desktop {
-            Some(client) => client.options(&origin(raw)?).await,
-            None => options(raw).await,
+            Some(client) => client.options(&origin).await,
+            None => discover(&http(&origin, self.proxy.as_ref())?, &origin).await,
         }
     }
 
@@ -324,12 +341,13 @@ impl BrowserLogin {
         let provider = provider.to_owned();
         let field = if device.is_some() { "proof" } else { "token" };
         let desktop = self.desktop.clone();
+        let proxy = self.proxy.clone();
         // Start accepting immediately, independent of opening the browser.
         // Bound the listener lifetime even if the webview is closed or reloaded.
         let task = tokio::spawn(async move {
             let value = timeout(
                 Duration::from_secs(330),
-                flow.wait(desktop.as_deref(), &provider, field),
+                flow.wait(desktop.as_deref(), proxy.as_ref(), &provider, field),
             )
             .await
             .context("expired")??;
@@ -430,7 +448,7 @@ mod tests {
                 );
                 socket.write_all(header.as_bytes()).await.unwrap();
             });
-            let client = http(&format!("http://{addr}")).unwrap();
+            let client = http(&format!("http://{addr}"), None).unwrap();
             let result = request(
                 client.get(format!("http://{addr}/v1/oauth/options")),
                 discovery,
@@ -522,9 +540,12 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let result = timeout(Duration::from_secs(20), flow.wait(None, "github", "token"))
-            .await
-            .expect("no browser callback");
+        let result = timeout(
+            Duration::from_secs(20),
+            flow.wait(None, None, "github", "token"),
+        )
+        .await
+        .expect("no browser callback");
         assert_eq!(result.unwrap_err().to_string(), "cancelled");
         timeout(Duration::from_secs(6), center)
             .await
@@ -593,7 +614,7 @@ mod tests {
             flow.challenge
         );
         let (result, response) = timeout(Duration::from_secs(2), async {
-            tokio::join!(flow.wait(None, "github", "token"), async {
+            tokio::join!(flow.wait(None, None, "github", "token"), async {
                 let mut browser = TcpStream::connect(address).await.unwrap();
                 browser.write_all(request.as_bytes()).await.unwrap();
                 let mut response = String::new();
@@ -656,10 +677,13 @@ mod tests {
             "c".repeat(64)
         );
         sender.write_all(msg.as_bytes()).await.unwrap();
-        let reply = timeout(Duration::from_secs(5), flow.wait(None, "github", "token"))
-            .await
-            .unwrap()
-            .unwrap();
+        let reply = timeout(
+            Duration::from_secs(5),
+            flow.wait(None, None, "github", "token"),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(reply["provider"], "github");
         let mut redirect = String::new();
         sender.read_to_string(&mut redirect).await.unwrap();

@@ -81,6 +81,9 @@
     <string name="connecting">正在连接…</string>
     <string name="pairing_waiting">等待管理设备核对</string>
     <string name="already_bound">当前设备已登录账号，请先退出账号</string>
+    <string name="use_grant_code">使用授权码登录</string>
+    <string name="paste_grant_code">粘贴登录授权码</string>
+    <string name="registration_pending">暂未确认设备登记结果，请重试</string>
 
     <string name="invite_device">添加设备</string>
     <string name="remove_device">移除设备</string>

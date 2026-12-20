@@ -17,6 +17,7 @@ import ProviderIcon from '../ProviderIcon.vue'
 const props = defineProps<{
   deviceName: string
   submit: (data: Credentials) => Promise<void>
+  retryRegistration?: () => Promise<void>
 }>()
 
 const { t, te } = useI18n()
@@ -51,6 +52,19 @@ onMounted(async () => {
 
 function report(e: unknown) {
   problem.value = t(typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'pool.loginFailed')
+}
+
+async function retry() {
+  if (pending.value || !props.retryRegistration) return
+  pending.value = true
+  problem.value = ''
+  try {
+    await props.retryRegistration()
+  } catch (e) {
+    report(e)
+  } finally {
+    pending.value = false
+  }
 }
 
 async function loginWithProvider(provider: Provider) {
@@ -178,6 +192,15 @@ async function loginWithPassword() {
         </div>
       </form>
 
+      <button
+        v-if="retryRegistration"
+        type="button"
+        class="win-soft-btn is-oauth win-retry-registration"
+        :disabled="pending"
+        @click="retry"
+      >
+        {{ t('retry') }}
+      </button>
       <p v-if="problem" class="win-login-err" role="alert">{{ problem }}</p>
     </div>
   </section>
@@ -198,6 +221,10 @@ async function loginWithPassword() {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.win-retry-registration {
+  margin-top: 12px;
 }
 
 .win-login-oauth-slot {

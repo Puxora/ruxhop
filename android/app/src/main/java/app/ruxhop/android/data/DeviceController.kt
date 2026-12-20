@@ -9,6 +9,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.util.Base64
 import androidx.core.net.toUri
 import app.ruxhop.android.R
@@ -64,6 +65,8 @@ internal enum class MainTab {
 }
 
 internal class DeviceController(private val context: Context) {
+    private data class BrowserGrant(val grant: LoginGrant, val provider: String, val expiresAt: Long)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository = DeviceRepository(context)
     private val files = DeviceFiles(context, repository.inbox)
@@ -93,6 +96,7 @@ internal class DeviceController(private val context: Context) {
     private val probeOk = MutableStateFlow<Boolean?>(null)
     private val oauthLoading = MutableStateFlow<String?>(null)
     private val loginError = MutableStateFlow<Int?>(null)
+    private var pendingBrowserGrant: BrowserGrant? = null
     private val thumbMap = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     private val loadingThumbIds = MutableStateFlow<Set<String>>(emptySet())
     private val transferSpeeds = MutableStateFlow<Map<String, TransferTelemetry>>(emptyMap())
@@ -473,7 +477,8 @@ internal class DeviceController(private val context: Context) {
             return false
         }
         val current = snapshot.value
-        if (current?.center != null) {
+        val center = current?.center
+        if (center != null && (!center.blocked || parsed !is ParsedConnectionCode.Grant)) {
             notices.tryEmit(R.string.already_bound)
             return false
         }
@@ -485,6 +490,7 @@ internal class DeviceController(private val context: Context) {
                 try {
                     ensureStarted()
                     repository.redeem(LoginGrant(parsed.url, parsed.token))
+                    pendingBrowserGrant = null
                     refreshSnapshot()
                     currentTab.value = MainTab.Devices
                     true
@@ -599,6 +605,7 @@ internal class DeviceController(private val context: Context) {
 
     fun login(url: String, user: String, password: String, onSuccess: () -> Unit = {}) {
         if (changing.value) return
+        pendingBrowserGrant = null
         loginError.value = null
         changing.value = true
         scope.launch {
@@ -634,32 +641,28 @@ internal class DeviceController(private val context: Context) {
         loginError.value = null
         changing.value = true
         oauthLoading.value = provider
+        var attempt = pendingBrowserGrant?.takeIf {
+            it.grant.url == origin && it.provider == provider && it.expiresAt > SystemClock.elapsedRealtime()
+        }
+        pendingBrowserGrant = null
         oauthJob = scope.launch {
             try {
                 ensureStarted()
-                val enabled = enabledProviders(origin)
-                providerCache[origin] = enabled
-                providers.value = enabled
-                if (provider !in enabled) {
+                val grant = attempt ?: requestBrowserGrant(origin, provider, id)
+                if (grant == null) {
                     loginError.value = R.string.oauth_not_enabled
                     return@launch
                 }
-
-                val begin = repository.authorize("begin") {
-                    put("id", id)
-                    put("url", origin)
-                    put("provider", provider)
-                }
-                openBrowserTab(begin.getValue("url").jsonPrimitive.content.toUri())
-                val result = repository.authorize("wait") { put("id", id) }
-                val token = result.getValue("token").jsonPrimitive.content
-                repository.redeem(LoginGrant(origin, token))
+                attempt = grant
+                repository.redeem(grant.grant)
                 refreshSnapshot()
                 currentTab.value = MainTab.Devices
                 onSuccess()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                val key = (failure as? RuxHopFailure)?.key
+                if (key == "registrationPending" || key == "centerConnect") pendingBrowserGrant = attempt
                 loginError.value = errorStringRes(failure)
             } finally {
                 withContext(NonCancellable) {
@@ -670,6 +673,23 @@ internal class DeviceController(private val context: Context) {
                 }
             }
         }
+    }
+
+    private suspend fun requestBrowserGrant(origin: String, provider: String, id: String): BrowserGrant? {
+        val enabled = enabledProviders(origin)
+        providerCache[origin] = enabled
+        providers.value = enabled
+        if (provider !in enabled) return null
+
+        val begin = repository.authorize("begin") {
+            put("id", id)
+            put("url", origin)
+            put("provider", provider)
+        }
+        openBrowserTab(begin.getValue("url").jsonPrimitive.content.toUri())
+        val result = repository.authorize("wait") { put("id", id) }
+        val token = result.getValue("token").jsonPrimitive.content
+        return BrowserGrant(LoginGrant(origin, token), provider, SystemClock.elapsedRealtime() + 120_000)
     }
 
     private fun openBrowserTab(uri: Uri) {
@@ -692,6 +712,7 @@ internal class DeviceController(private val context: Context) {
     }
 
     fun cancelAuthorization() {
+        pendingBrowserGrant = null
         val id = oauthRequestId ?: return
         oauthJob?.cancel()
         scope.launch { cancelBrowserRequest(id) }
@@ -1005,6 +1026,7 @@ internal class DeviceController(private val context: Context) {
             "invalid", "name", "invite", "expired", "clock" -> R.string.error_pairing
             "credentials", "oauthFailed" -> R.string.error_login
             "centerOffline", "centerConnect", "centerTimeout" -> R.string.error_center
+            "registrationPending" -> R.string.registration_pending
             "offline" -> R.string.error_offline
             "denied", "removed" -> R.string.error_denied
             "busy", "bound" -> R.string.error_busy

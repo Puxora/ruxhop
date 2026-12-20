@@ -337,7 +337,10 @@ impl LoginKey {
     pub fn sign(&self, path: &str, body: &str) -> Result<String, JsValue> {
         if !matches!(
             path,
-            "/v1/auth/login" | "/v1/auth/redeem" | "/v1/device/remove"
+            "/v1/auth/login"
+                | "/v1/auth/redeem"
+                | "/v1/auth/registration/get"
+                | "/v1/device/remove"
         ) {
             return Err("denied".into());
         }

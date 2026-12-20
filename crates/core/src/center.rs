@@ -7,7 +7,7 @@ mod http;
 mod registration;
 mod signout;
 pub(crate) use http::Http;
-pub use http::center_client_builder;
+pub use http::{CenterProxy, CenterRoute, center_client_builder};
 pub(crate) use registration::RegistrationConflict;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);

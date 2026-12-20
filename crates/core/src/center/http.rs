@@ -5,13 +5,13 @@ use super::{
 };
 use crate::{Engine, now};
 use anyhow::{Context, Result};
-use reqwest::{Client, ClientBuilder, Url, redirect::Policy};
+use reqwest::{Client, ClientBuilder, Proxy, Url, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
     io::Write,
     net::IpAddr,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -41,18 +41,47 @@ pub fn center_client_builder(origin: &str) -> ClientBuilder {
     }
 }
 
+/// Resolve a system proxy for a center origin using the mobile host's network settings.
+pub type CenterProxy = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+#[derive(PartialEq, Eq)]
+pub struct CenterRoute {
+    origin: String,
+    proxy: Option<String>,
+}
+
+impl CenterRoute {
+    pub fn new(origin: &str, resolve: Option<&CenterProxy>) -> Self {
+        Self {
+            origin: origin.to_owned(),
+            proxy: resolve
+                .filter(|_| !loopback_center(origin))
+                .and_then(|f| f(origin)),
+        }
+    }
+
+    pub fn builder(&self) -> Result<ClientBuilder> {
+        let builder = center_client_builder(&self.origin);
+        match &self.proxy {
+            Some(proxy) => Ok(builder.proxy(Proxy::all(proxy)?)),
+            None => Ok(builder),
+        }
+    }
+}
+
 #[derive(Default)]
-struct Pool(Mutex<Option<(String, Client)>>);
+struct Pool(Mutex<Option<(CenterRoute, Client)>>);
 
 impl Pool {
-    fn client(&self, origin: &str, session_request: bool) -> Result<Client> {
+    fn client(&self, route: CenterRoute, session_request: bool) -> Result<Client> {
         let mut saved = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((saved_origin, client)) = saved.as_ref()
-            && saved_origin == origin
+        if let Some((saved_route, client)) = saved.as_ref()
+            && *saved_route == route
         {
             return Ok(client.clone());
         }
-        let builder = center_client_builder(origin)
+        let builder = route
+            .builder()?
             .timeout(REQUEST_TIMEOUT)
             .pool_idle_timeout(Duration::from_secs(30));
         #[cfg(test)]
@@ -63,7 +92,7 @@ impl Pool {
             builder
         };
         let client = builder.build()?;
-        *saved = Some((origin.to_owned(), client.clone()));
+        *saved = Some((route, client.clone()));
         Ok(client)
     }
 
@@ -71,7 +100,7 @@ impl Pool {
         let mut saved = self.0.lock().unwrap_or_else(|p| p.into_inner());
         if saved
             .as_ref()
-            .is_some_and(|(saved_origin, _)| saved_origin == origin)
+            .is_some_and(|(route, _)| route.origin == origin)
         {
             saved.take();
         }
@@ -82,6 +111,7 @@ impl Pool {
 // operations. Keep pooling within each workload, including consecutive grants.
 #[derive(Default)]
 pub(crate) struct Http {
+    proxy: Option<CenterProxy>,
     watch: Pool,
     roster: Pool,
     grants: Pool,
@@ -94,6 +124,13 @@ pub(crate) struct Http {
 }
 
 impl Http {
+    pub(crate) fn with_proxy(proxy: Option<CenterProxy>) -> Self {
+        Self {
+            proxy,
+            ..Self::default()
+        }
+    }
+
     fn pool(&self, op: &str) -> &Pool {
         match op {
             "watch" | "verifyWatch" => &self.watch,
@@ -178,7 +215,8 @@ impl Engine {
         };
         let pool = self.http.pool(op);
         let result = tokio::time::timeout(budget, async {
-            let client = pool.client(url, matches!(op, "login" | "redeem" | "signout"))?;
+            let route = CenterRoute::new(url, self.http.proxy.as_ref());
+            let client = pool.client(route, matches!(op, "login" | "redeem" | "signout"))?;
             if op == "redeem" {
                 redeem(&client, &endpoint, &packet).await
             } else {
@@ -205,6 +243,7 @@ impl Engine {
 #[cfg(test)]
 #[test]
 fn only_literal_loopback_centers_skip_proxy_selection() {
+    let resolve: CenterProxy = Arc::new(|_| panic!("loopback must bypass the proxy selector"));
     for url in [
         "http://localhost:8096",
         "http://LOCALHOST.",
@@ -213,6 +252,7 @@ fn only_literal_loopback_centers_skip_proxy_selection() {
         "http://[::ffff:127.0.0.1]",
     ] {
         assert!(loopback_center(url), "{url}");
+        assert!(CenterRoute::new(url, Some(&resolve)).proxy.is_none());
     }
     for url in [
         "https://app.ruxhop.com",
@@ -221,4 +261,43 @@ fn only_literal_loopback_centers_skip_proxy_selection() {
     ] {
         assert!(!loopback_center(url), "{url}");
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn selected_system_route_connects_to_the_proxy() {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        time::timeout,
+    };
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let resolve: CenterProxy = Arc::new(move |_| Some(format!("http://{address}")));
+    let origin = "http://center.test.invalid";
+    let proxy = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(socket.read_u8().await.unwrap());
+        }
+        assert!(request.starts_with(b"GET http://center.test.invalid/probe HTTP/1.1\r\n"));
+        socket
+            .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+            .await
+            .unwrap();
+    });
+    let client = CenterRoute::new(origin, Some(&resolve))
+        .builder()
+        .unwrap()
+        .build()
+        .unwrap();
+    let response = timeout(
+        Duration::from_secs(3),
+        client.get(format!("{origin}/probe")).send(),
+    )
+    .await;
+    assert_eq!(response.unwrap().unwrap().status().as_u16(), 204);
+    proxy.await.unwrap();
 }

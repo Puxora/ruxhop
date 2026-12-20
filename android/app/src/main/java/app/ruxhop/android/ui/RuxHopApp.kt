@@ -277,6 +277,8 @@ internal fun RuxHopApp(model: DeviceController) {
                     onOAuth = { url, provider -> model.authorize(url, provider) },
                     onOpenSettings = {},
                     onBack = {},
+                    onSubmitGrant = model::submitConnectionCode,
+                    onScanGrant = ::launchScanner,
                 )
             }
 

@@ -1,17 +1,19 @@
 use anyhow::{Context, Result, ensure};
 use jni::{
-    Env, EnvUnowned,
+    Env, EnvUnowned, JValue,
     errors::{LogErrorAndDefault, Result as JniResult},
+    jni_sig, jni_str,
     objects::{JByteArray, JObject, JString},
     sys::{jlong, jstring},
 };
-use ruxhop_client::oauth::{self, BrowserLogin};
-use ruxhop_core::Engine;
-use ruxhop_core::mobile::{Mobile, ruxhop_call, ruxhop_close, ruxhop_free, ruxhop_open};
+use ruxhop_client::oauth::BrowserLogin;
+use ruxhop_core::mobile::{Mobile, ruxhop_call, ruxhop_close, ruxhop_free};
+use ruxhop_core::{CenterProxy, Engine};
 use serde_json::{Value, json};
 use std::{
     ffi::{CStr, CString},
     panic::{AssertUnwindSafe, catch_unwind},
+    sync::Arc,
 };
 use tokio::runtime::Runtime;
 use zeroize::Zeroizing;
@@ -43,7 +45,7 @@ impl Client {
         let args: Value = serde_json::from_str(command)?;
         let field = |key: &str| args[key].as_str().context("invalid");
         match field("op")? {
-            "options" => self.runtime.block_on(oauth::options(field("url")?)),
+            "options" => self.runtime.block_on(self.browser.options(field("url")?)),
             "begin" => {
                 let id = field("id")?;
                 self.runtime.block_on(self.browser.begin(
@@ -64,6 +66,30 @@ impl Client {
     }
 }
 
+fn center_proxy(env: &mut Env<'_>, bridge: &JObject<'_>) -> JniResult<CenterProxy> {
+    let vm = env.get_java_vm()?;
+    let bridge = env.new_global_ref(bridge)?;
+    Ok(Arc::new(move |origin| {
+        vm.attach_current_thread(|env| -> JniResult<Option<String>> {
+            let origin = env.new_string(origin)?;
+            let value = env
+                .call_method(
+                    &bridge,
+                    jni_str!("centerProxy"),
+                    jni_sig!((origin: JString) -> JString),
+                    &[JValue::Object(&origin)],
+                )?
+                .l()?;
+            if value.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.cast_local::<JString>(value)?.try_to_string(env)?))
+        })
+        .ok()
+        .flatten()
+    }))
+}
+
 fn response(env: &mut Env<'_>, result: Result<String>) -> JniResult<jstring> {
     let reply = result.unwrap_or_else(|error| {
         json!({"code": 1, "message": Engine::public_error(&error), "data": {}}).to_string()
@@ -74,7 +100,7 @@ fn response(env: &mut Env<'_>, result: Result<String>) -> JniResult<jstring> {
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_ruxhop_android_core_NativeBridge_open<'local>(
     mut unowned: EnvUnowned<'local>,
-    _this: JObject<'local>,
+    bridge: JObject<'local>,
     _context: JObject<'local>,
     key: JByteArray<'local>,
     config: JString<'local>,
@@ -87,16 +113,20 @@ pub extern "system" fn Java_app_ruxhop_android_core_NativeBridge_open<'local>(
             let handle = (|| -> Result<jlong> {
                 let secret = Zeroizing::new(env.convert_byte_array(&key)?);
                 ensure!(secret.len() == 32, "invalid");
-                let config = CString::new(config.try_to_string(env)?)?;
+                let config = config.try_to_string(env)?;
+                let proxy = center_proxy(env, &bridge)?;
                 let runtime = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(1)
                     .enable_all()
                     .build()?;
-                let engine = unsafe { ruxhop_open(secret.as_ptr(), config.as_ptr()) };
-                ensure!(!engine.is_null(), "failed");
+                let engine = Mobile::open(
+                    secret.as_slice().try_into()?,
+                    config.as_bytes(),
+                    Some(proxy.clone()),
+                )?;
                 let client = Client {
-                    engine,
-                    browser: BrowserLogin::default(),
+                    engine: Box::into_raw(Box::new(engine)),
+                    browser: BrowserLogin::with_proxy(proxy),
                     runtime,
                 };
                 Ok(Box::into_raw(Box::new(client)) as jlong)

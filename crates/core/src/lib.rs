@@ -16,7 +16,7 @@ mod transfer;
 mod transport;
 
 use anyhow::{Context, Result, ensure};
-pub use center::center_client_builder;
+pub use center::{CenterProxy, CenterRoute, center_client_builder};
 #[cfg(test)]
 use iroh::endpoint::presets;
 use iroh::{Endpoint, RelayMode, SecretKey};
@@ -53,6 +53,7 @@ pub struct EngineOptions {
     pub max_bytes: Option<u64>,
     /// Report the free bytes available for incoming transfers after any reserve.
     pub available: Option<Box<dyn Fn() -> u64 + Send + Sync>>,
+    pub center_proxy: Option<CenterProxy>,
 }
 
 pub struct Engine {
@@ -94,7 +95,7 @@ impl Engine {
         dir: PathBuf,
         inbox: PathBuf,
         internet: bool,
-        options: EngineOptions,
+        mut options: EngineOptions,
     ) -> Result<Arc<Self>> {
         let key = SecretKey::from_bytes(&seed);
         let mut disk = Disk::load(&dir)?;
@@ -103,6 +104,7 @@ impl Engine {
         let relay = transport::configured_relay(internet, disk.center.as_ref())?;
         let transport = Transport::bind(key, internet, relay).await?;
         let this = Arc::new(Self {
+            http: center::Http::with_proxy(options.center_proxy.take()),
             options,
             transport: tokio::sync::watch::channel(transport).0,
             data: Mutex::new(State {
@@ -119,7 +121,6 @@ impl Engine {
             directory_updates: tokio::sync::watch::channel(()).0,
             heartbeat_cancel: tokio::sync::watch::channel(0).0,
             management: Default::default(),
-            http: Default::default(),
             limit: Arc::new(Semaphore::new(24)),
             hints: Mutex::new(HashMap::new()),
             conns: Mutex::new(HashMap::new()),

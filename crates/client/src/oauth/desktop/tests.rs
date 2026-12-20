@@ -310,7 +310,7 @@ async fn callback(reply: &str, expected_error: Option<&str>, diagnostic: &str) {
         socket.shutdown().await.unwrap();
     };
     let (result, redirect, ()) = timeout(Duration::from_secs(3), async {
-        tokio::join!(flow.wait(Some(&http), "google", "token"), browser, serve)
+        tokio::join!(flow.wait(Some(&http), None, "google", "token"), browser, serve)
     })
     .await
     .expect("desktop login did not finish after the first response");

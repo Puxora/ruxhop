@@ -10,6 +10,12 @@ struct CenterLogin: View {
     private enum Field: Hashable {
         case user, password
     }
+    private struct BrowserGrant {
+        let origin: String
+        let provider: OAuthProvider
+        let token: String
+        let expires: Date
+    }
 
     @ObservedObject var model: DeviceModel
     @ObservedObject private var service = ServiceConfig.shared
@@ -24,6 +30,7 @@ struct CenterLogin: View {
     @State private var showPassword = false
     @State private var pending = false
     @State private var oauthLoadingProvider: OAuthProvider?
+    @State private var pendingGrant: BrowserGrant?
     @State private var availableProviders: [OAuthProvider] = []
     @State private var error: String?
 
@@ -378,40 +385,46 @@ struct CenterLogin: View {
         pending = true
         oauthLoadingProvider = provider
         error = nil
+        let previous = pendingGrant
+        pendingGrant = nil
         Task {
             defer {
                 pending = false
                 oauthLoadingProvider = nil
             }
+            var attempt: BrowserGrant?
             do {
-                guard let enabled = await OAuthSession.fetchOptions(origin: origin) else {
-                    throw ClientFailure("centerOffline")
+                if let previous, previous.origin == origin, previous.provider == provider, previous.expires > Date() {
+                    attempt = previous
+                } else {
+                    attempt = try await requestBrowserGrant(origin: origin, provider: provider)
                 }
-                ProviderCache.entries[origin] = enabled
-                availableProviders = enabled
-                guard enabled.contains(provider) else {
+                guard let attempt else {
                     error = t("oauthNotEnabled")
                     return
                 }
-                let grantToken = try await OAuthSession.authorize(origin: origin, provider: provider)
-                let current = try await model.client.account([
-                    "op": "redeem",
-                    "url": origin,
-                    "token": grantToken,
-                    "name": resolvedDeviceName,
-                ])
-                model.applyExternal(current)
-                if !current.internet {
-                    let online = try await model.client.start(share: false, network: true)
-                    model.applyExternal(online)
-                }
-                model.activeTab = .devices
+                try await model.redeemGrant(url: attempt.origin, token: attempt.token)
                 if !isRootPage { dismiss() }
             } catch is CancellationError {
             } catch let failure {
-                error = (failure as? ClientFailure)?.localizedDescription ?? t("failed")
+                let clientFailure = failure as? ClientFailure
+                if clientFailure?.code == "registrationPending" || clientFailure?.code == "centerConnect" {
+                    pendingGrant = attempt
+                }
+                error = clientFailure?.localizedDescription ?? t("failed")
             }
         }
+    }
+
+    private func requestBrowserGrant(origin: String, provider: OAuthProvider) async throws -> BrowserGrant? {
+        guard let enabled = await OAuthSession.fetchOptions(origin: origin) else {
+            throw ClientFailure("centerOffline")
+        }
+        ProviderCache.entries[origin] = enabled
+        availableProviders = enabled
+        guard enabled.contains(provider) else { return nil }
+        let token = try await OAuthSession.authorize(origin: origin, provider: provider)
+        return BrowserGrant(origin: origin, provider: provider, token: token, expires: Date().addingTimeInterval(120))
     }
 
     private func loginWithPassword() {
@@ -421,6 +434,7 @@ struct CenterLogin: View {
             return
         }
         pending = true
+        pendingGrant = nil
         error = nil
         Task {
             defer { pending = false }
@@ -556,6 +570,13 @@ struct AccountEntry: View {
                     CenterLogin(model: model)
                 } label: {
                     Label(t("signIn"), systemImage: "cloud")
+                }
+            }
+            if model.state?.center?.blocked == true {
+                NavigationLink {
+                    CenterGrantEntry(model: model)
+                } label: {
+                    Label(t("useCodeLogin"), systemImage: "qrcode")
                 }
             }
         }

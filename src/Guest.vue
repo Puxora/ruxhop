@@ -164,6 +164,8 @@ const {
   expired,
   resumedAt,
   login,
+  registrationPending,
+  retryRegistration,
   sync,
   reconnect,
   remove,
@@ -476,6 +478,11 @@ function reset() {
 
 async function signIn(data: Credentials) {
   await login(data)
+  message.value = ''
+}
+
+async function retrySignIn() {
+  await retryRegistration()
   message.value = ''
 }
 
@@ -805,7 +812,8 @@ async function confirmLogout() {
     panel.value = ''
     closeSettings()
   } catch (e) {
-    error(e)
+    if (e === 'centerTimeout' || e === 'centerOffline') showMessage(t('signOutUnconfirmed'))
+    else error(e)
   } finally {
     loggingOut.value = false
   }
@@ -879,6 +887,7 @@ onUnmounted(() => {
     :format-time="fmt"
     :issue-grant="grant"
     :sign-in="signIn"
+    :retry-registration="registrationPending ? retrySignIn : undefined"
     :link-identity="linkIdentity"
     :update-pool="updatePool"
     :rename="rename"

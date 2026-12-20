@@ -1,12 +1,17 @@
 package app.ruxhop.android.core
 
 import android.content.Context
+import androidx.annotation.Keep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.URI
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
@@ -24,6 +29,15 @@ internal object NativeBridge {
     external fun call(handle: Long, command: String): String?
     external fun oauth(handle: Long, command: String): String?
     external fun close(handle: Long)
+
+    @Keep
+    fun centerProxy(origin: String): String? = runCatching {
+        val route = ProxySelector.getDefault()?.select(URI(origin))?.firstOrNull()
+        if (route?.type() != Proxy.Type.HTTP) return null
+        val address = route.address() as? InetSocketAddress ?: return null
+        if (address.port !in 1..65535) return null
+        URI("http", null, address.hostString, address.port, null, null, null).toASCIIString()
+    }.getOrNull()
 }
 
 @Serializable

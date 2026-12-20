@@ -475,9 +475,14 @@ struct ConnectScreen: View {
             return
         }
 
-        if state.center != nil {
-            model.message = t("alreadyBound")
-            return
+        if let center = model.state?.center {
+            switch parsed {
+            case .grant where center.blocked:
+                break
+            default:
+                model.message = t("alreadyBound")
+                return
+            }
         }
 
         connecting = true
@@ -491,16 +496,7 @@ struct ConnectScreen: View {
         switch parsed {
         case .grant(let url, let token):
             do {
-                let next = try await model.client.account([
-                    "op": "redeem",
-                    "url": url,
-                    "token": token,
-                    "name": deviceName,
-                    "remember": true,
-                ])
-                ServiceConfig.shared.syncFromActiveCenter(url)
-                model.applyExternal(next)
-                model.activeTab = .devices
+                try await model.redeemGrant(url: url, token: token)
             } catch {
                 model.show(error)
             }

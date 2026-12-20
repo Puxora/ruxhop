@@ -197,8 +197,11 @@ struct ClientFailure: LocalizedError {
         case "invite":
             return t("inviteError")
         case "address", "removed", "centerOffline", "credentials", "rate", "conflict", "clock",
+             "centerTimeout", "registrationPending",
              "invalid", "nameError", "offline", "limit", "libraryDenied", "saveError", "missing":
             return t(code)
+        case "centerConnect":
+            return t("centerOffline")
         case "name":
             return t("nameError")
         default:
@@ -317,7 +320,9 @@ final class DeviceClient: @unchecked Sendable {
                     defer { key.resetBytes(in: 0..<key.count) }
                     let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
                     self.handle = key.withUnsafeBytes { raw in
-                        json.withCString { ruxhop_open(raw.bindMemory(to: UInt8.self).baseAddress, $0) }
+                        json.withCString {
+                            ruxhop_open_with_proxy(raw.bindMemory(to: UInt8.self).baseAddress, $0, centerSystemProxy)
+                        }
                     }
                     guard self.handle != nil else { throw ClientFailure(share ? "notpaired" : "failed") }
                     self.setOpen(true)

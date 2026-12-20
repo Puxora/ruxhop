@@ -105,6 +105,22 @@ final class DeviceModel: ObservableObject {
         }
     }
 
+    func redeemGrant(url: String, token: String) async throws {
+        let name = state?.me?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let current = try await client.account([
+            "op": "redeem",
+            "url": url,
+            "token": token,
+            "name": name.isEmpty ? t("device") : name,
+            "remember": true,
+        ])
+        apply(current)
+        if !current.internet {
+            apply(try await client.start(share: false, network: true))
+        }
+        activeTab = .devices
+    }
+
     func changeNetwork(_ value: Bool) {
         guard !sending, state?.requests.isEmpty == true, state?.jobs.isEmpty == true else {
             message = t("busy")

@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { Credentials, Grant, Center, LinkProof } from '../account'
 import type { Guest } from '../wasm/ruxhop_web'
 import { readIdentity, saveIdentity, forgetIdentity } from './identity'
+import { centerUnavailable, now, post, redeemRegistration, removeRegistration } from './sessionRequests'
 
 export interface Member {
   id: string
@@ -16,49 +17,13 @@ interface Directory extends Center {
   registration: string
   members: Member[]
 }
-const errors: Record<number, string> = {
-  401: 'credentials',
-  403: 'removed',
-  408: 'clock',
-  409: 'conflict',
-  429: 'rate',
-  422: 'invalid',
-}
-const now = () => Math.floor(Date.now() / 1000)
-type Signer = Pick<Guest, 'sign' | 'id'>
+const REGISTRATION_RECOVERY_MS = 120_000
 
 function relayUrl(data: Directory) {
   if (data.relay == null) return undefined
   if (data.relay === 'same-origin') return location.origin
   if (typeof data.relay !== 'string' || !data.relay.startsWith('https://')) throw 'address'
   return data.relay
-}
-
-async function post<T>(endpoint: Signer, path: string, params: object, controller = new AbortController()) {
-  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')
-  const body = JSON.stringify({ ...params, time: now(), nonce })
-  const packet = { id: endpoint.id, body, signature: endpoint.sign(path, body) }
-  const timeout = window.setTimeout(() => controller.abort(), 12000)
-  try {
-    const res = await fetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(packet),
-      cache: 'no-store',
-      credentials: 'omit',
-      redirect: 'error',
-      signal: controller.signal,
-    })
-    const data = await res.json()
-    if (!res.ok || data.code !== 0) throw errors[data.code] || 'centerOffline'
-    return data.data as T
-  } catch (e) {
-    throw typeof e === 'string' ? e : 'centerOffline'
-  } finally {
-    clearTimeout(timeout)
-  }
 }
 
 export function useDirectory(
@@ -71,11 +36,16 @@ export function useDirectory(
     endpoint = shallowRef<Guest>(),
     restoring = ref(true),
     time = ref(now()),
-    resumedAt = ref(0)
+    resumedAt = ref(0),
+    registrationPending = ref(false)
   let seed: Uint8Array | undefined,
     key: CryptoKey | undefined,
     refreshing = false,
     reconnecting: Promise<boolean> | null = null,
+    signingOut: Promise<void> | undefined,
+    signingIn = false,
+    pendingGrant: { credentials: Credentials; value: Uint8Array; expires: number; timer: number } | undefined,
+    identityWrite = Promise.resolve(),
     timer = 0,
     refreshAt = 0,
     revision = 0
@@ -120,6 +90,15 @@ export function useDirectory(
     directory.value = { ...data, url: location.origin }
     refreshAt = now() + 15
   }
+  function writeIdentity(write: () => Promise<unknown>) {
+    const operation = identityWrite.then(write)
+    identityWrite = operation.then(() => {}, () => {})
+    return operation
+  }
+  function persist(value: Uint8Array, data: Directory, wrappingKey: CryptoKey) {
+    const copy = value.slice()
+    return writeIdentity(() => saveIdentity(copy, data, wrappingKey)).finally(() => copy.fill(0))
+  }
   async function clear() {
     revision++
     const ep = endpoint.value,
@@ -129,55 +108,84 @@ export function useDirectory(
     seed?.fill(0)
     seed = key = undefined
     reset()
-    if (ep) void ep.close()
-    if (remembered) await forgetIdentity()
+    if (ep) void ep.close().catch(() => {})
+    if (remembered) await writeIdentity(forgetIdentity)
   }
-  async function login({ op, url, ...params }: Credentials) {
+  function discardGrant() {
+    if (pendingGrant) {
+      clearTimeout(pendingGrant.timer)
+      pendingGrant.value.fill(0)
+      pendingGrant = undefined
+    }
+    registrationPending.value = false
+  }
+  async function login(credentials: Credentials) {
+    const { op, url, ...params } = credentials
     if (!window.isSecureContext) throw 'address'
     if (url !== location.origin) throw 'wrongServer'
-    const value = crypto.getRandomValues(new Uint8Array(32))
-    const api = await import('../wasm/ruxhop_web')
-    await api.default()
-    const signer = new api.LoginKey(value.slice())
+    if (signingIn || signingOut || directory.value) throw 'busy'
+    signingIn = true
+    const current = ++revision
+    const previous = pendingGrant
+    const recovering = op === 'redeem' && previous !== undefined &&
+      previous.credentials.token === params.token && previous.expires > Date.now()
+    if (recovering) {
+      clearTimeout(previous.timer)
+      pendingGrant = undefined
+      registrationPending.value = false
+    } else discardGrant()
+    const value = recovering ? previous.value : crypto.getRandomValues(new Uint8Array(32))
+    const expires = recovering ? previous.expires : Date.now() + REGISTRATION_RECOVERY_MS
     try {
-      const data = await post<Directory>(signer, '/v1/auth/' + op, {
-        ...params,
-        kind: 'web',
-      })
+      const api = await import('../wasm/ruxhop_web')
+      await api.default()
+      const signer = new api.LoginKey(value.slice())
       try {
-        await open(value, data)
-      } catch (e) {
-        await post(signer, '/v1/device/remove', {
-          registration: data.registration,
-          target: signer.id,
-        }).catch(() => {})
-        throw e
-      }
-      apply(data)
-      if (params.remember) {
+        const payload = { ...params, kind: 'web' }
+        const data = op === 'redeem'
+          ? await redeemRegistration<Directory>(signer, { ...payload, token: params.token ?? '' }, recovering)
+          : await post<Directory>(signer, '/v1/auth/login', payload)
         try {
-          key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-            'encrypt',
-            'decrypt',
-          ])
-          await saveIdentity(seed!, data, key)
-        } catch {
-          await post(endpoint.value!, '/v1/device/remove', {
+          await open(value, data, current)
+          apply(data)
+          if (params.remember) {
+            try {
+              key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+                'encrypt',
+                'decrypt',
+              ])
+              await persist(value, data, key)
+            } catch {
+              throw 'save'
+            }
+          }
+        } catch (error) {
+          await post(signer, '/v1/device/remove', {
             registration: data.registration,
-            target: endpoint.value!.id,
-          }).catch(() => {})
-          throw 'save'
+            target: signer.id,
+          }, undefined, 2_000).catch(() => {})
+          throw error
         }
+      } finally {
+        signer.free()
       }
-    } catch (e) {
-      value.fill(0)
-      await clear()
-      throw e
+    } catch (error) {
+      if (error === 'registrationPending' && revision === current && expires > Date.now()) {
+        const timer = window.setTimeout(discardGrant, expires - Date.now())
+        pendingGrant = { credentials, value, expires, timer }
+        registrationPending.value = true
+      } else {
+        value.fill(0)
+        if (revision === current) await clear()
+      }
+      throw error
     } finally {
-      signer.free()
+      signingIn = false
     }
   }
+  const retryRegistration = () => pendingGrant ? login(pendingGrant.credentials) : Promise.reject('expired')
   async function command(action: string, params: Record<string, string | boolean> = {}) {
+    if (signingIn || signingOut) throw 'busy'
     const ep = endpoint.value,
       registration = directory.value?.registration
     if (!ep || !registration) throw 'removed'
@@ -187,31 +195,27 @@ export function useDirectory(
         : action === 'link' ? '/v1/oauth/link/confirm' : '/v1/device/' + action
       const next = await post<Directory>(ep, path, { registration, ...params })
       if (current !== revision || ep !== endpoint.value) return
-      if (action === 'remove' && params.target === ep.id) {
-        await clear()
-        return
-      }
       if (seed && directory.value && relayUrl(next) !== relayUrl(directory.value)) {
         if (action === 'list' && transferring()) next.relay = directory.value.relay
         else await open(seed, next, current)
       }
       apply(next)
-      if (key && seed) await saveIdentity(seed, next, key)
+      if (key && seed) await persist(seed, next, key)
     } catch (e) {
       if (current !== revision) return
       if (e === 'removed') await clear()
-      else if (directory.value && e === 'centerOffline') directory.value.disconnected = true
+      else if (directory.value && centerUnavailable(e)) directory.value.disconnected = true
       throw e
     }
   }
   async function sync() {
-    if (refreshing || !directory.value) return
+    if (refreshing || signingIn || signingOut || !directory.value) return
     refreshing = true
     refreshAt = now() + 15
     try {
       await command('list', directory.value.pool && transferring() ? { transferring: true } : {})
     } catch (e) {
-      if (e !== 'centerOffline') notify(e)
+      if (!centerUnavailable(e)) notify(e)
     } finally {
       refreshing = false
     }
@@ -257,7 +261,7 @@ export function useDirectory(
 
   async function reconnect(): Promise<boolean> {
     if (reconnecting) return reconnecting
-    if (!seed || !directory.value) return false
+    if (signingIn || signingOut || !seed || !directory.value) return false
     const savedSeed = seed.slice()
     const snapshot = directory.value
     const generation = revision
@@ -279,12 +283,28 @@ export function useDirectory(
       registration: directory.value?.registration,
     })
   const rename = (name: string, target = me.value!.id) => command('rename', { name, target })
-  const remove = (target: string) => command('remove', { target })
+  const remove = (target: string) => target === endpoint.value?.id ? logout() : command('remove', { target })
   async function updatePool(community: boolean) {
     if (transferring()) throw 'busy'
     await command('pool', { community, region: directory.value?.pool?.region || '' })
   }
-  const logout = () => remove(me.value!.id)
+  function logout() {
+    if (signingOut) return signingOut
+    if (signingIn) return Promise.reject('busy')
+    const ep = endpoint.value
+    const registration = directory.value?.registration
+    if (!ep || !registration) return Promise.resolve()
+
+    // Invalidate older roster replies and pause new updates until removal is known.
+    revision++
+    signingOut = removeRegistration(ep, registration).then(async () => {
+      if (endpoint.value === ep && directory.value?.registration === registration) await clear()
+    }).finally(() => {
+      signingOut = undefined
+      if (directory.value?.registration === registration) refreshAt = now()
+    })
+    return signingOut
+  }
   const handleResumeEvent = () => {
     if (document.visibilityState !== 'hidden') {
       void sync()
@@ -292,6 +312,7 @@ export function useDirectory(
     }
   }
   onMounted(async () => {
+    const current = revision
     timer = window.setInterval(() => {
       time.value = now()
       if (directory.value?.temporary && expired.value) {
@@ -306,19 +327,21 @@ export function useDirectory(
     try {
       if (!('indexedDB' in window)) return
       const cached = await readIdentity<Directory>()
-      if (cached) {
-        await open(cached.seed, cached.directory)
+      if (cached && current === revision) {
+        await open(cached.seed, cached.directory, current)
         key = cached.key
         apply({ ...cached.directory, disconnected: false })
         await sync()
       }
     } catch {
-      notify('save')
+      if (current === revision) notify('save')
     } finally {
       restoring.value = false
     }
   })
   onUnmounted(() => {
+    revision++
+    discardGrant()
     clearInterval(timer)
     document.removeEventListener('visibilitychange', handleResumeEvent)
     window.removeEventListener('online', handleResumeEvent)
@@ -335,6 +358,8 @@ export function useDirectory(
     expired,
     resumedAt,
     login,
+    registrationPending,
+    retryRegistration,
     sync,
     reconnect,
     remove,

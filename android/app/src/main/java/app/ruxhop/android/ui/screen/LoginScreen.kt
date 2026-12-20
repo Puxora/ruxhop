@@ -37,16 +37,20 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +81,7 @@ import app.ruxhop.android.ui.ProviderIcon
 import app.ruxhop.android.ui.providerLabel
 import app.ruxhop.android.ui.SmallSpinner
 import app.ruxhop.android.ui.theme.RuxHopUi
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun LoginScreen(
@@ -92,12 +97,27 @@ internal fun LoginScreen(
     onOAuth: (url: String, provider: String) -> Unit,
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
+    onSubmitGrant: (suspend (String) -> Boolean)? = null,
+    onScanGrant: (() -> Unit)? = null,
 ) {
     val palette = RuxHopUi.palette
     val focusManager = LocalFocusManager.current
     var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    var useCode by remember { mutableStateOf(false) }
+
+    if (useCode && onSubmitGrant != null && onScanGrant != null) {
+        GrantEntryDialog(
+            busy = busy,
+            submit = onSubmitGrant,
+            scan = {
+                useCode = false
+                onScanGrant()
+            },
+            close = { useCode = false },
+        )
+    }
 
     val isOfficial = serviceMode == ServiceMode.Official
     val hasCustomServer = activeCenterUrl.isNotEmpty()
@@ -416,6 +436,11 @@ internal fun LoginScreen(
                             }
                         }
                     }
+                    if (onSubmitGrant != null) {
+                        TextButton(onClick = { useCode = true }, enabled = !busy) {
+                            Text(stringResource(R.string.use_grant_code))
+                        }
+                    }
 
                     if (errorRes != null) {
                         Row(
@@ -444,4 +469,42 @@ internal fun LoginScreen(
             }
         }
     }
+}
+
+@Composable
+private fun GrantEntryDialog(
+    busy: Boolean,
+    submit: suspend (String) -> Boolean,
+    scan: () -> Unit,
+    close: () -> Unit,
+) {
+    var code by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!busy) close() },
+        title = { Text(stringResource(R.string.use_grant_code)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = { Text(stringResource(R.string.paste_grant_code)) },
+                    enabled = !busy,
+                    maxLines = 3,
+                )
+                TextButton(onClick = scan, enabled = !busy) {
+                    Text(stringResource(R.string.scan_code))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { scope.launch { if (submit(code)) close() } },
+                enabled = !busy && code.isNotBlank(),
+            ) { Text(stringResource(R.string.connect_action)) }
+        },
+        dismissButton = {
+            TextButton(onClick = close, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }

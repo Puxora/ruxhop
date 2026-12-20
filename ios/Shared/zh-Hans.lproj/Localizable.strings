@@ -81,6 +81,8 @@
 "address" = "请输入有效的 HTTP 或 HTTPS 设备中心地址。";
 "removed" = "此设备的授权已失效，请重新登录。";
 "centerOffline" = "设备中心暂时无法连接。";
+"centerTimeout" = "连接设备中心超时，请重试。";
+"registrationPending" = "暂未确认设备登记结果，请重试。";
 "credentials" = "账号、密码或授权码无效。";
 "rate" = "操作过于频繁，请稍后重试。";
 "conflict" = "设备绑定冲突，请检查账号。";
