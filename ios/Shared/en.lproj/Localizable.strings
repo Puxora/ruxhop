@@ -243,6 +243,12 @@
 "clipboardFilterImage" = "Image";
 "clipboardNoMatch" = "No matching clipboard items";
 "clipboardClearSearch" = "Reset filter";
+"deviceSearch" = "Search devices";
+"deviceSearchPlaceholder" = "Search device name or paste ID…";
+"deviceFilterAll" = "All";
+"deviceFilterOnline" = "Online";
+"deviceNoMatch" = "No matching devices";
+"deviceClearSearch" = "Reset filter";
 "copyImage" = "Copy Image";
 "imageCopied" = "Image copied";
 "moreActions" = "More actions";

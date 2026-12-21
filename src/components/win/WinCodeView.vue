@@ -5,6 +5,7 @@ import { ArrowRight, Copy, Link2, Loader2, QrCode, RefreshCw } from 'lucide-vue-
 import QRCode from 'qrcode'
 import type { Center, ConnectionInvite } from '../../account'
 import { GRANT_REFRESH_LEAD, grantRetryDelay } from '../../composables/useDesktopGrants'
+import { useCameraAvailability } from '../../composables/useCameraAvailability'
 import { encodeConnectionCode, formatConnectionCode } from '../../utils/connectionCode'
 import ModalSheet from '../ModalSheet.vue'
 import Scanner from '../../Scanner.vue'
@@ -28,7 +29,7 @@ const { t, te } = useI18n()
 
 const partnerCode = ref('')
 const scanning = ref(false)
-const cameraAvailable = Boolean(navigator.mediaDevices?.getUserMedia)
+const cameraAvailable = useCameraAvailability()
 const copied = ref(false)
 const errorText = ref('')
 const lanQr = ref('')
@@ -164,6 +165,10 @@ function handleVisibilityChange() {
     void refreshLanCode(false, Boolean(invite.value?.code))
   }
 }
+
+watch(cameraAvailable, (ok) => {
+  if (!ok && scanning.value) scanning.value = false
+})
 
 watch(
   () => (isLoggedIn.value ? undefined : lanPayload.value),

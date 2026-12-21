@@ -35,11 +35,18 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   --win-cta-fg: #ffffff;
   --win-cta-idle-bg: transparent;
   --win-cta-idle-fg: #a0a8b6;
+  --win-cta-rest-bg: #f1f3f7;
+  --win-cta-rest-border: rgba(15, 17, 21, 0.08);
+  --win-cta-rest-fg: #6b7280;
 
   --win-accent: #e04318;
   --win-on-accent: #ffffff;
   --win-accent-soft: rgba(224, 67, 24, 0.1);
   --win-accent-glow: rgba(224, 67, 24, 0.08);
+  --win-halo-glow: rgba(224, 67, 24, 0.14);
+  --win-halo-ring-inner: rgba(224, 67, 24, 0.3);
+  --win-halo-ring-mid: rgba(224, 67, 24, 0.17);
+  --win-halo-ring-outer: rgba(224, 67, 24, 0.085);
   --win-online: #10b981;
   --win-online-soft: rgba(16, 185, 129, 0.12);
   --win-danger: #dc2626;
@@ -110,9 +117,16 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   --win-cta-fg: #0d0f14;
   --win-cta-idle-bg: transparent;
   --win-cta-idle-fg: #5c6475;
+  --win-cta-rest-bg: #1d2028;
+  --win-cta-rest-border: rgba(255, 255, 255, 0.1);
+  --win-cta-rest-fg: #8c95a6;
 
   --win-accent: #f05528;
   --win-accent-soft: rgba(240, 85, 40, 0.16);
+  --win-halo-glow: rgba(240, 85, 40, 0.19);
+  --win-halo-ring-inner: rgba(240, 85, 40, 0.3);
+  --win-halo-ring-mid: rgba(240, 85, 40, 0.16);
+  --win-halo-ring-outer: rgba(240, 85, 40, 0.075);
   --win-online: #34d399;
   --win-danger: #f87171;
   --win-danger-soft: rgba(248, 113, 113, 0.14);

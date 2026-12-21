@@ -5,6 +5,7 @@ import { ArrowRight, ChevronRight, Cloud, Copy, Link2, Loader2, QrCode, RefreshC
 import QRCode from 'qrcode'
 import type { Center, ConnectionInvite } from '../../account'
 import { encodeConnectionCode, formatConnectionCode } from '../../utils/connectionCode'
+import { useCameraAvailability } from '../../composables/useCameraAvailability'
 import Scanner from '../../Scanner.vue'
 
 const props = defineProps<{
@@ -24,6 +25,7 @@ const { t, te } = useI18n()
 
 const partnerCode = ref('')
 const scanning = ref(false)
+const cameraAvailable = useCameraAvailability()
 const copied = ref(false)
 const loading = ref(false)
 const errorText = ref('')
@@ -42,6 +44,11 @@ const isTemporary = computed(() => Boolean(props.center?.temporary))
 
 const displayCode = computed(() => formatConnectionCode(code.value))
 const ready = computed(() => Boolean(partnerCode.value.trim()) && !props.busy)
+const isNumericCode = computed(() => {
+  const value = partnerCode.value.trim()
+  return Boolean(value) && /^[0-9\s-]+$/.test(value)
+})
+const haloRings = [1, 2, 3] as const
 
 async function renderQr(payload: string) {
   if (!payload) {
@@ -125,6 +132,10 @@ function handleVisibilityChange() {
   }
 }
 
+watch(cameraAvailable, (ok) => {
+  if (!ok && scanning.value) scanning.value = false
+})
+
 watch(
   [() => props.center?.url, () => props.center?.account, () => props.center?.temporary],
   () => {
@@ -176,10 +187,13 @@ function onScanned(value: string) {
 </script>
 
 <template>
-  <section class="win-scroll web-connect-page" :class="{ 'has-code': isLoggedIn && !isTemporary }">
-    <div class="win-page-head win-stagger-1">
+  <section
+    class="win-scroll web-connect-page"
+    :class="{ 'has-code': isLoggedIn && !isTemporary, 'is-guest': !isLoggedIn }"
+  >
+    <div v-if="isLoggedIn" class="win-page-head win-stagger-1">
       <h1 class="win-page-title">{{ t('connectHeading') }}</h1>
-      <div v-if="isLoggedIn && !isTemporary" class="web-code-head-right">
+      <div v-if="!isTemporary" class="web-code-head-right">
         <button
           type="button"
           class="web-refresh-borderless"
@@ -193,20 +207,37 @@ function onScanned(value: string) {
       </div>
     </div>
 
-    <div v-if="scanning" class="web-scanner-card win-stagger-1">
-      <Scanner
-        @result="onScanned"
-        @error="
-          () => {
-            scanning = false
-            emit('notify', t('error.camera'))
-          }
-        "
-      />
-    </div>
+    <div class="web-connect-stage win-stagger-1">
+      <div v-if="scanning" class="web-scanner-card" :class="{ 'is-guest': !isLoggedIn }">
+        <Scanner
+          @result="onScanned"
+          @error="
+            () => {
+              scanning = false
+              emit('notify', t('error.camera'))
+            }
+          "
+        />
+      </div>
 
-    <div class="web-connect-stage win-stagger-2">
       <div class="web-hero-card" :class="{ 'is-guest-only': !isLoggedIn }">
+        <template v-if="!isLoggedIn">
+          <div v-if="!scanning" class="web-guest-hero">
+            <div class="web-guest-halo" aria-hidden="true">
+              <span class="web-halo-glow" />
+              <span
+                v-for="wave in haloRings"
+                :key="wave"
+                class="web-halo-ring"
+                :class="`is-wave-${wave}`"
+              />
+              <img src="/ruxhop.png" alt="" draggable="false" class="web-halo-logo" />
+            </div>
+          </div>
+
+          <h1 class="web-guest-title">{{ t('connectHeading') }}</h1>
+        </template>
+
         <div v-if="isLoggedIn" class="web-hero-top">
           <div class="web-hero-code-row">
             <p v-if="isTemporary" class="web-code-note">{{ t('temporaryCodeBlocked') }}</p>
@@ -256,12 +287,15 @@ function onScanned(value: string) {
 
         <div class="web-hero-bottom">
           <form class="web-action-row" @submit.prevent="submitPartner">
-            <div class="web-input-capsule" :class="{ 'is-filled': Boolean(partnerCode.trim()) }">
+            <div
+              class="web-input-capsule"
+              :class="{ 'is-filled': Boolean(partnerCode.trim()), 'is-numeric': isNumericCode }"
+            >
               <Link2 class="web-input-icon" />
               <input
                 v-model="partnerCode"
                 type="text"
-          inputmode="numeric"
+                inputmode="numeric"
                 class="web-input-field"
                 :placeholder="t('connectPeerPlaceholder')"
                 :aria-label="t('connectPeerPlaceholder')"
@@ -269,55 +303,45 @@ function onScanned(value: string) {
                 autocomplete="off"
                 :disabled="busy"
               />
+              <template v-if="cameraAvailable">
+                <button
+                  type="button"
+                  class="web-inline-scan"
+                  :class="{ 'is-active': scanning }"
+                  :title="t('scan')"
+                  :aria-label="t('scan')"
+                  @click="scanning = !scanning"
+                >
+                  <X v-if="scanning" />
+                  <QrCode v-else />
+                </button>
+                <span class="web-capsule-sep" aria-hidden="true" />
+              </template>
               <button
                 type="submit"
-                class="web-inline-submit"
+                class="web-capsule-submit"
                 :class="{ 'is-ready': ready }"
                 :aria-label="t('connectAction')"
                 :disabled="!ready"
               >
                 <Loader2 v-if="busy" class="win-spin" />
-                <ArrowRight v-else />
+                <template v-else>
+                  <span class="web-submit-label">{{ t('connectAction') }}</span>
+                  <ArrowRight class="web-submit-arrow" />
+                </template>
               </button>
             </div>
-
-            <button
-              type="button"
-              class="web-scan-square"
-              :class="{ 'is-active': scanning }"
-              :title="t('scan')"
-              :aria-label="t('scan')"
-              @click="scanning = !scanning"
-            >
-              <X v-if="scanning" />
-              <QrCode v-else />
-            </button>
-
-            <button
-              type="submit"
-              class="web-desktop-cta"
-              :class="{ 'is-ready': ready }"
-              :disabled="!ready"
-            >
-              <Loader2 v-if="busy" class="win-spin" />
-              <template v-else>
-                <span>{{ t('connectAction') }}</span>
-                <ArrowRight />
-              </template>
-            </button>
           </form>
 
           <button
             v-if="!isLoggedIn"
             type="button"
-            class="web-signin-entry"
+            class="web-signin-link"
             @click="emit('signIn')"
           >
-            <span class="web-signin-icon-tile" aria-hidden="true">
-              <Cloud />
-            </span>
-            <span class="web-signin-label">{{ t('signIn') }}</span>
-            <ChevronRight class="web-signin-chevron" />
+            <Cloud class="web-signin-link-icon" aria-hidden="true" />
+            <span>{{ t('signIn') }}</span>
+            <ChevronRight class="web-signin-link-chevron" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -365,13 +389,19 @@ function onScanned(value: string) {
 }
 
 .web-scanner-card {
+  width: 100%;
+  max-width: 620px;
   padding: 14px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
   border-radius: 20px;
   background: var(--win-hero-card);
   border: 1px solid var(--win-line);
   display: flex;
   justify-content: center;
+}
+
+.web-scanner-card.is-guest {
+  max-width: 440px;
 }
 
 .web-connect-stage {
@@ -381,6 +411,10 @@ function onScanned(value: string) {
   align-items: center;
   justify-content: center;
   padding: 6px 0 32px;
+}
+
+.web-connect-page.is-guest .web-connect-stage {
+  padding: 0 0 18px;
 }
 
 .web-hero-card {
@@ -396,8 +430,116 @@ function onScanned(value: string) {
   box-shadow: var(--win-hero-shadow);
 }
 
+/* Borderless guest canvas on Desktop & iPad */
 .web-hero-card.is-guest-only {
-  max-width: 540px;
+  max-width: 440px;
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  align-items: center;
+}
+
+.web-guest-hero {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.web-guest-halo {
+  position: relative;
+  width: 212px;
+  height: 212px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.web-halo-glow {
+  position: absolute;
+  width: 196px;
+  height: 196px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--win-halo-glow) 0%, transparent 72%);
+  animation: web-halo-breathe 6s ease-in-out infinite;
+}
+
+.web-halo-ring {
+  position: absolute;
+  width: 208px;
+  height: 208px;
+  border-radius: 50%;
+  border: 1.25px solid var(--win-halo-ring-inner);
+  opacity: 0;
+  transform: scale(0.32);
+  will-change: transform, opacity;
+  animation: web-radar-ripple 4.2s cubic-bezier(0.18, 0.82, 0.3, 1) infinite;
+}
+
+.web-halo-ring.is-wave-1 {
+  animation-delay: 0s;
+}
+
+.web-halo-ring.is-wave-2 {
+  animation-delay: -1.4s;
+}
+
+.web-halo-ring.is-wave-3 {
+  animation-delay: -2.8s;
+}
+
+.web-halo-logo {
+  position: relative;
+  z-index: 1;
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  box-shadow: var(--win-logo-shadow);
+  display: block;
+}
+
+.web-guest-title {
+  margin: 12px 0 24px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: var(--win-ink);
+  text-align: center;
+}
+
+@keyframes web-halo-breathe {
+  0%,
+  100% {
+    transform: scale(0.95);
+    opacity: 0.82;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+}
+
+@keyframes web-radar-ripple {
+  0% {
+    transform: scale(0.32);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.92;
+  }
+  72% {
+    opacity: 0.28;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
 }
 
 .web-hero-top {
@@ -470,6 +612,7 @@ function onScanned(value: string) {
 .web-hero-bottom {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 14px;
   width: 100%;
 }
@@ -477,22 +620,21 @@ function onScanned(value: string) {
 .web-action-row {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: 100%;
 }
 
 .web-input-capsule {
   flex: 1;
   min-width: 0;
-  height: 46px;
-  padding: 0 16px;
+  height: 50px;
+  padding: 0 6px 0 18px;
   border-radius: 999px;
   background: var(--win-input);
   border: 1px solid var(--win-line);
   display: flex;
   align-items: center;
-  gap: 10px;
-  transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  gap: 8px;
+  transition: background 160ms ease, border-color 160ms ease, box-shadow 180ms ease;
 }
 
 .web-input-capsule:focus-within {
@@ -506,6 +648,11 @@ function onScanned(value: string) {
   height: 16px;
   color: var(--win-ink-3);
   flex-shrink: 0;
+  transition: color 150ms ease;
+}
+
+.web-input-capsule.is-filled .web-input-icon {
+  color: var(--win-ink);
 }
 
 .web-input-field {
@@ -514,24 +661,27 @@ function onScanned(value: string) {
   border: 0;
   background: transparent;
   color: var(--win-ink);
-  font-size: 13.5px;
+  font-size: 14px;
   outline: none;
+}
+
+.web-input-capsule.is-numeric .web-input-field {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: 0.06em;
 }
 
 .web-input-field::placeholder {
   color: var(--win-ink-3);
 }
 
-.web-inline-submit {
-  display: none;
-}
-
-.web-scan-square {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  border: 1px solid var(--win-line);
-  background: var(--win-input);
+.web-inline-scan {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
   color: var(--win-ink-2);
   display: inline-flex;
   align-items: center;
@@ -539,71 +689,119 @@ function onScanned(value: string) {
   flex-shrink: 0;
   cursor: pointer;
   transition: background 140ms ease, color 140ms ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.web-scan-square:hover,
-.web-scan-square.is-active {
-  background: var(--win-soft);
+.web-inline-scan:hover,
+.web-inline-scan.is-active {
+  background: var(--win-soft-hover);
   color: var(--win-ink);
 }
 
-.web-scan-square svg {
-  width: 18px;
-  height: 18px;
+.web-inline-scan svg {
+  width: 17px;
+  height: 17px;
 }
 
-.web-desktop-cta {
-  height: 46px;
-  padding: 0 22px;
+.web-capsule-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--win-line-strong);
+  flex-shrink: 0;
+}
+
+.web-capsule-submit {
+  height: 38px;
+  padding: 0 15px;
   border-radius: 999px;
   border: 0;
-  background: var(--win-soft);
-  color: var(--win-ink-3);
+  background: transparent;
+  color: var(--win-ink-2);
+  opacity: 0.72;
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 560;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
   cursor: default;
   white-space: nowrap;
-  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 120ms ease;
+  transition:
+    background 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease,
+    box-shadow 180ms ease,
+    transform 120ms ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.web-desktop-cta.is-ready {
+.web-capsule-submit.is-ready {
+  opacity: 1;
   background: var(--win-accent);
   color: var(--win-on-accent);
   box-shadow: var(--win-cta-accent-shadow);
   cursor: pointer;
 }
 
-.web-desktop-cta.is-ready:hover {
+.web-capsule-submit.is-ready:hover {
   filter: brightness(1.04);
 }
 
-.web-desktop-cta svg {
+.web-capsule-submit.is-ready:active {
+  transform: scale(0.96);
+}
+
+.web-capsule-submit svg {
   width: 15px;
   height: 15px;
 }
 
-.web-signin-entry {
-  width: 100%;
-  padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px solid var(--win-line);
-  background: var(--win-input);
-  color: var(--win-ink);
-  display: flex;
+.web-signin-link {
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--win-ink-2);
+  font-size: 13.5px;
+  font-weight: 530;
   cursor: pointer;
-  text-align: left;
-  transition: background 140ms ease;
+  transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.web-signin-entry:hover {
-  background: var(--win-card-hover);
+.web-signin-link:hover {
+  background: var(--win-soft);
+  color: var(--win-ink);
+}
+
+.web-signin-link:active {
+  transform: scale(0.97);
+}
+
+.web-signin-link-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--win-accent);
+  flex-shrink: 0;
+}
+
+.web-signin-link-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--win-ink-3);
+  flex-shrink: 0;
+  transition: transform 150ms ease, color 150ms ease;
+}
+
+.web-signin-link:hover .web-signin-link-chevron {
+  transform: translateX(2px);
+  color: var(--win-ink-2);
 }
 
 .web-hero-qr {
@@ -686,7 +884,7 @@ function onScanned(value: string) {
   color: var(--win-danger);
 }
 
-/* Mobile PWA (< 760px): v4 borderless upper QR + thumb-zone connect row */
+/* Mobile Browser / PWA (< 760px): borderless serene upper stage + thumb-zone action deck */
 @media (max-width: 759px) {
   .web-connect-page {
     background:
@@ -694,11 +892,21 @@ function onScanned(value: string) {
       var(--win-canvas-bg);
   }
 
+  .web-connect-page.is-guest {
+    background: var(--win-canvas-bg);
+    padding-bottom: 18px;
+  }
+
   .web-connect-stage {
     flex: 1;
     width: 100%;
     padding: 0 0 6px;
     justify-content: stretch;
+  }
+
+  .web-connect-page.is-guest .web-connect-stage {
+    padding: 0 0 6vh;
+    justify-content: center;
   }
 
   .web-hero-card {
@@ -713,8 +921,47 @@ function onScanned(value: string) {
     max-width: none;
   }
 
+  .web-scanner-card.is-guest {
+    margin: 0 auto 18px;
+  }
+
   .web-hero-card.is-guest-only {
-    justify-content: flex-end;
+    flex: 0 0 auto;
+    max-width: 440px;
+    width: 100%;
+    margin: 0 auto;
+    justify-content: center;
+    align-items: center;
+    gap: 0;
+  }
+
+  .web-guest-hero {
+    flex: 0 0 auto;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .web-guest-halo {
+    width: 228px;
+    height: 228px;
+  }
+
+  .web-halo-glow,
+  .web-halo-ring {
+    width: 222px;
+    height: 222px;
+  }
+
+  .web-halo-logo {
+    width: 62px;
+    height: 62px;
+    border-radius: 17px;
+  }
+
+  .web-guest-title {
+    margin: 14px 0 26px;
+    font-size: 22px;
+    font-weight: 600;
   }
 
   .web-hero-top {
@@ -773,61 +1020,142 @@ function onScanned(value: string) {
   }
 
   .web-hero-bottom {
-    gap: 12px;
-  }
-
-  .web-action-row {
-    gap: 10px;
+    gap: 14px;
   }
 
   .web-input-capsule {
     height: 52px;
-    border-radius: 18px;
-    padding: 0 8px 0 16px;
+    border-radius: 999px;
+    padding: 0 7px 0 16px;
     background: var(--win-card);
   }
 
-  .web-inline-submit {
+  .web-input-field {
+    font-size: 16px;
+  }
+
+  .web-inline-scan {
     width: 36px;
     height: 36px;
-    border-radius: 50%;
-    border: 0;
-    background: var(--win-soft);
-    color: var(--win-ink-3);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    cursor: default;
-    transition: background 150ms ease, color 150ms ease;
   }
 
-  .web-inline-submit.is-ready {
+  .web-inline-scan svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .web-capsule-submit {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    opacity: 1;
+    background: var(--win-soft-hover);
+    color: var(--win-ink-2);
+  }
+
+  .web-capsule-submit.is-ready {
     background: var(--win-accent);
     color: var(--win-on-accent);
-    cursor: pointer;
+    box-shadow: none;
   }
 
-  .web-inline-submit svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .web-scan-square {
-    width: 52px;
-    height: 52px;
-    border-radius: 18px;
-    background: var(--win-card);
-    color: var(--win-ink);
-  }
-
-  .web-desktop-cta {
+  .web-submit-label {
     display: none;
   }
 
-  .web-signin-entry {
-    border-radius: 18px;
-    background: var(--win-card);
+  .web-signin-link {
+    height: 40px;
+    font-size: 14.5px;
+  }
+
+  :global(.web-keyboard-open) .web-connect-page.is-guest .web-connect-stage {
+    padding-bottom: 0;
+  }
+
+  :global(.web-keyboard-open) .web-guest-hero {
+    display: none;
+  }
+
+  :global(.web-keyboard-open) .web-hero-card.is-guest-only {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 759px) and (max-height: 660px) {
+  .web-connect-page.is-guest .web-connect-stage {
+    padding-bottom: 2vh;
+  }
+
+  .web-guest-halo {
+    width: 184px;
+    height: 184px;
+  }
+
+  .web-halo-glow,
+  .web-halo-ring {
+    width: 178px;
+    height: 178px;
+  }
+
+  .web-halo-logo {
+    width: 52px;
+    height: 52px;
+    border-radius: 15px;
+  }
+
+  .web-guest-title {
+    margin: 10px 0 18px;
+    font-size: 20px;
+  }
+}
+
+@media (min-width: 760px) and (max-height: 560px) {
+  .web-guest-halo {
+    width: 168px;
+    height: 168px;
+  }
+
+  .web-halo-glow,
+  .web-halo-ring {
+    width: 162px;
+    height: 162px;
+  }
+
+  .web-halo-logo {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
+  .web-guest-title {
+    margin: 6px 0 18px;
+    font-size: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .web-halo-glow {
+    animation: none;
+  }
+
+  .web-halo-ring {
+    animation: none;
+    opacity: 1;
+  }
+
+  .web-halo-ring.is-wave-1 {
+    transform: scale(0.52);
+    border-color: var(--win-halo-ring-inner);
+  }
+
+  .web-halo-ring.is-wave-2 {
+    transform: scale(0.76);
+    border-color: var(--win-halo-ring-mid);
+  }
+
+  .web-halo-ring.is-wave-3 {
+    transform: scale(0.98);
+    border-color: var(--win-halo-ring-outer);
   }
 }
 </style>

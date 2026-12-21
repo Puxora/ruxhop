@@ -28,6 +28,10 @@ if (isTauri()) {
   vv.addEventListener('scroll', syncViewport)
   window.addEventListener('resize', syncViewport)
   window.addEventListener('orientationchange', syncViewport)
+  window.addEventListener('pageshow', syncViewport)
+  window.addEventListener('focusout', () => {
+    window.setTimeout(syncViewport, 80)
+  })
 }
 createApp(App).use(i18n).mount('#app')
 if (import.meta.env.PROD && !isTauri() && 'serviceWorker' in navigator) {

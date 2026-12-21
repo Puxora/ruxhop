@@ -1,5 +1,6 @@
 package app.ruxhop.android.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -18,16 +19,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,15 +56,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +87,7 @@ import app.ruxhop.android.ui.InlineTopBar
 import app.ruxhop.android.ui.InsetDivider
 import app.ruxhop.android.ui.LocalDeviceRow
 import app.ruxhop.android.ui.SectionHeader
+import app.ruxhop.android.ui.SegmentedControl
 import app.ruxhop.android.ui.clockTimeLabel
 import app.ruxhop.android.ui.deviceConnectionLabel
 import app.ruxhop.android.ui.resolveRouteLabelRes
@@ -87,6 +97,25 @@ import app.ruxhop.android.ui.theme.RuxHopUi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private enum class DeviceFilterMode(val titleRes: Int) {
+    All(R.string.filter_all),
+    Online(R.string.device_filter_online),
+}
+
+private fun compactDeviceText(value: String): String =
+    value.lowercase(Locale.ROOT).filter { !it.isWhitespace() && it != '-' }
+
+private fun matchesDeviceQuery(device: Device, rawQuery: String): Boolean {
+    val q = rawQuery.trim().lowercase(Locale.ROOT)
+    if (q.isEmpty()) return true
+    if (device.name.lowercase(Locale.ROOT).contains(q) || device.id.lowercase(Locale.ROOT).contains(q)) {
+        return true
+    }
+    val compactQ = compactDeviceText(q)
+    if (compactQ.isEmpty()) return true
+    return compactDeviceText(device.name).contains(compactQ) || compactDeviceText(device.id).contains(compactQ)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,15 +134,46 @@ internal fun DevicesScreen(
 ) {
     val palette = RuxHopUi.palette
     val haptic = LocalHapticFeedback.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     var sendTarget by remember { mutableStateOf<Device?>(null) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var filterMode by rememberSaveable { mutableStateOf(DeviceFilterMode.All) }
+    val searchFocusRequester = remember { FocusRequester() }
 
     val orderedDevices = state.devices
+    val hasActiveFilter = filterMode != DeviceFilterMode.All || searchQuery.trim().isNotEmpty()
+    val filteredDevices = remember(orderedDevices, searchQuery, filterMode) {
+        orderedDevices.filter { device ->
+            if (filterMode == DeviceFilterMode.Online && !device.hasPresence && device.link == null) {
+                return@filter false
+            }
+            matchesDeviceQuery(device, searchQuery)
+        }
+    }
     val currentDevices by rememberUpdatedState(orderedDevices)
+    val allowReorder by rememberUpdatedState(!hasActiveFilter)
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val rowHeights = remember { mutableStateMapOf<String, Int>() }
+
+    LaunchedEffect(searchOpen) {
+        if (!searchOpen) {
+            searchQuery = ""
+            filterMode = DeviceFilterMode.All
+            keyboard?.hide()
+        }
+    }
+
+    LaunchedEffect(orderedDevices.isEmpty()) {
+        if (orderedDevices.isEmpty()) {
+            searchOpen = false
+            searchQuery = ""
+            filterMode = DeviceFilterMode.All
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -123,6 +183,15 @@ internal fun DevicesScreen(
         InlineTopBar(
             title = stringResource(R.string.tab_devices),
             trailing = {
+                if (orderedDevices.isNotEmpty()) {
+                    IconButton(onClick = { searchOpen = !searchOpen }) {
+                        Icon(
+                            imageVector = if (searchOpen) Icons.Rounded.Cancel else Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.device_search),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 IconButton(onClick = onGoHome) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -132,6 +201,92 @@ internal fun DevicesScreen(
                 }
             },
         )
+
+        AnimatedVisibility(visible = searchOpen && orderedDevices.isNotEmpty()) {
+            LaunchedEffect(Unit) {
+                runCatching { searchFocusRequester.requestFocus() }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+            ) {
+                GroupedCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboard?.hide()
+                                    if (filteredDevices.size == 1) {
+                                        val sole = filteredDevices.first()
+                                        if (sole.id in sendingPeers) onGoTransfers() else sendTarget = sole
+                                    }
+                                },
+                            ),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(searchFocusRequester),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.device_search_placeholder),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = palette.tertiaryLabel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                        )
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(22.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Cancel,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                    InsetDivider(16.dp)
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        SegmentedControl(
+                            items = DeviceFilterMode.entries,
+                            selected = filterMode,
+                            label = { stringResource(it.titleRes) },
+                            onSelect = { filterMode = it },
+                        )
+                    }
+                }
+            }
+        }
 
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -154,8 +309,8 @@ internal fun DevicesScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Local device section
-                if (state.me != null || state.center?.disconnected == true) {
+                // Local device section (hidden while filtering to keep target devices front and center)
+                if ((!hasActiveFilter && state.me != null) || state.center?.disconnected == true) {
                     item(key = "local-section") {
                         val statusText = stringResource(
                             R.string.local_status_line,
@@ -163,11 +318,13 @@ internal fun DevicesScreen(
                             stringResource(if (state.internet) R.string.lan_and_internet else R.string.lan_only),
                         )
                         GroupedCard {
-                            state.me?.let { name ->
-                                LocalDeviceRow(name = name, statusText = statusText)
+                            if (!hasActiveFilter) {
+                                state.me?.let { name ->
+                                    LocalDeviceRow(name = name, statusText = statusText)
+                                }
                             }
                             if (state.center?.disconnected == true) {
-                                if (state.me != null) InsetDivider(16.dp)
+                                if (!hasActiveFilter && state.me != null) InsetDivider(16.dp)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -204,14 +361,40 @@ internal fun DevicesScreen(
                             )
                         }
                     }
+                } else if (filteredDevices.isEmpty()) {
+                    item(key = "devices-no-match") {
+                        GroupedCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.device_no_match),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (hasActiveFilter) {
+                                    TextButton(onClick = {
+                                        searchQuery = ""
+                                        filterMode = DeviceFilterMode.All
+                                    }) {
+                                        Text(text = stringResource(R.string.device_clear_search))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else {
                     item(key = "devices-section") {
                         Column {
                             SectionHeader(
-                                text = stringResource(R.string.section_count_header, stringResource(R.string.tab_devices), orderedDevices.size),
+                                text = stringResource(R.string.section_count_header, stringResource(R.string.tab_devices), filteredDevices.size),
                             )
                             GroupedCard {
-                                orderedDevices.forEachIndexed { index, device ->
+                                filteredDevices.forEachIndexed { index, device ->
                                     if (index > 0) InsetDivider(66.dp)
                                     val isDragging = draggingId == device.id
                                     Box(
@@ -231,14 +414,14 @@ internal fun DevicesScreen(
                                             .pointerInput(device.id) {
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = {
-                                                        if (currentDevices.size > 1) {
+                                                        if (allowReorder && currentDevices.size > 1) {
                                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             draggingId = device.id
                                                             dragOffsetY = 0f
                                                         }
                                                     },
                                                     onDrag = { change, dragAmount ->
-                                                        if (draggingId != device.id) return@detectDragGesturesAfterLongPress
+                                                        if (!allowReorder || draggingId != device.id) return@detectDragGesturesAfterLongPress
                                                         change.consume()
                                                         dragOffsetY += dragAmount.y
                                                         val list = currentDevices

@@ -190,6 +190,11 @@
     <string name="clipboard_filter_image">Images</string>
     <string name="clipboard_no_match">No matching clipboard items</string>
     <string name="clipboard_clear_search">Reset filter</string>
+    <string name="device_search">Search devices</string>
+    <string name="device_search_placeholder">Search device name or paste ID…</string>
+    <string name="device_filter_online">Online</string>
+    <string name="device_no_match">No matching devices</string>
+    <string name="device_clear_search">Reset filter</string>
     <string name="clear_clipboard">Clear clipboard</string>
     <string name="clear_clipboard_confirm">Clear all shared clipboard items?</string>
     <string name="no_clips">No shared clipboard items</string>

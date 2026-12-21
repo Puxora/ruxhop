@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ArrowRight,
@@ -12,6 +12,7 @@ import {
   Monitor,
   Pencil,
   Plus,
+  Search,
   Smartphone,
   Trash2,
   X,
@@ -22,7 +23,10 @@ import type { SessionRecord } from '../../web/records'
 import type { LinkInfo } from '../../utils/links'
 import { centerLinkContext } from '../../composables/useServiceConfig'
 import { useCardReorder } from '../../composables/useCardReorder'
+import { highlightDeviceName, useDeviceFilter } from '../../composables/useDeviceFilter'
 import { linkLabel } from '../../utils/links'
+import AppTooltip from '../AppTooltip.vue'
+import DeviceSearchBar from '../DeviceSearchBar.vue'
 import TransferCard from '../TransferCard.vue'
 import type { Batch } from '../../account'
 import TransferBadge from '../TransferBadge.vue'
@@ -101,10 +105,35 @@ const { t } = useI18n()
 const currentBatch = computed(() => props.batches.find(b => b.peer === props.stagePeerId))
 const menuOpen = ref(false)
 const menuRef = ref<HTMLElement>()
+const searchBarRef = ref<{ focus: () => void } | null>(null)
 
 const activePeer = computed(() => props.peers.find((p) => p.id === props.stagePeerId))
+const canSearchPeers = computed(() => Boolean(props.directory) && props.peers.length > 0)
+
+function isPeerOnline(d: Member): boolean {
+  return Boolean(props.links[d.id]) || (Boolean(d.online) && !props.directory?.disconnected)
+}
+
+const {
+  searchOpen,
+  query: searchQuery,
+  filterMode,
+  hasActiveFilter,
+  filteredDevices: filteredPeers,
+  resetFilter,
+  closeSearch,
+  toggleSearch,
+} = useDeviceFilter({
+  devices: () => (props.directory ? props.peers : []),
+  isOnline: isPeerOnline,
+  active: () => !props.stageOpen,
+  onFocusRequest: () => {
+    void nextTick(() => searchBarRef.value?.focus())
+  },
+})
+
 const peerReorder = useCardReorder({
-  enabled: () => Boolean(props.directory) && props.peers.length > 1,
+  enabled: () => Boolean(props.directory) && props.peers.length > 1 && !hasActiveFilter.value,
   onMove: (fromId, toId) => emit('reorderPeer', fromId, toId),
 })
 
@@ -113,15 +142,18 @@ function onPeerCardClick(d: Member) {
   emit('openPeer', d.id, d.name, d.kind)
 }
 
+function submitSearch() {
+  if (filteredPeers.value.length === 1 && filteredPeers.value[0]) {
+    const peer = filteredPeers.value[0]
+    emit('openPeer', peer.id, peer.name, peer.kind)
+  }
+}
+
 function deviceIcon(kind: string) {
   if (kind === 'phone') return Smartphone
   if (kind === 'web') return Globe
   if (kind === 'laptop') return Laptop
   return Monitor
-}
-
-function isPeerOnline(d: Member): boolean {
-  return Boolean(props.links[d.id]) || (Boolean(d.online) && !props.directory?.disconnected)
 }
 
 function peerMeta(d: Member): string {
@@ -286,11 +318,37 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   <section v-else class="win-scroll">
     <div class="win-page-head win-stagger-1">
       <h1 class="win-page-title">{{ t('navDevices') }}</h1>
-      <button type="button" class="win-soft-btn win-add-btn" @click="emit('addDevice')">
-        <Plus />
-        <span>{{ t('invite') }}</span>
-      </button>
+      <div class="win-head-actions">
+        <AppTooltip v-if="canSearchPeers" :content="t('deviceSearch')">
+          <button
+            type="button"
+            class="win-soft-btn win-search-toggle"
+            :class="{ 'is-active': searchOpen }"
+            :aria-label="t('deviceSearch')"
+            :aria-pressed="searchOpen"
+            @click="toggleSearch"
+          >
+            <Search />
+          </button>
+        </AppTooltip>
+        <button type="button" class="win-soft-btn win-add-btn" @click="emit('addDevice')">
+          <Plus />
+          <span>{{ t('invite') }}</span>
+        </button>
+      </div>
     </div>
+
+    <DeviceSearchBar
+      v-if="canSearchPeers"
+      ref="searchBarRef"
+      :open="searchOpen"
+      :query="searchQuery"
+      :mode="filterMode"
+      @update:query="searchQuery = $event"
+      @update:mode="filterMode = $event"
+      @submit="submitSearch"
+      @close="closeSearch"
+    />
 
     <div v-if="directory?.temporary" class="win-banner is-warn win-stagger-1">
       <span>{{ t('temporaryMode') }}</span>
@@ -307,15 +365,24 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
       <span class="win-banner-action">{{ t('retry') }}</span>
     </button>
 
+    <div v-if="canSearchPeers && hasActiveFilter && !filteredPeers.length" class="win-no-match">
+      <span class="win-empty-copy">{{ t('deviceNoMatch') }}</span>
+      <button type="button" class="win-soft-btn win-reset-filter-btn" @click="resetFilter">
+        {{ t('deviceClearSearch') }}
+      </button>
+    </div>
+
     <TransitionGroup
+      v-else
       tag="div"
       name="win-card-move"
-      class="win-device-grid web-device-grid win-stagger-1"
+      :css="Boolean(peerReorder.draggingId.value)"
+      class="win-device-grid web-device-grid"
       :class="{ 'is-reordering': Boolean(peerReorder.draggingId.value) }"
     >
-      <!-- Local Browser Device Card -->
+      <!-- Local Browser Device Card (hidden while filtering to focus target devices) -->
       <div
-        v-if="localDevice"
+        v-if="localDevice && !hasActiveFilter"
         key="__local__"
         class="win-device-card is-self"
         role="button"
@@ -338,10 +405,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         </div>
       </div>
 
-      <!-- Account Peer Cards (draggable to reorder) -->
+      <!-- Account Peer Cards (draggable to reorder when unfiltered) -->
       <template v-if="directory">
         <button
-          v-for="d in peers"
+          v-for="d in filteredPeers"
           :key="d.id"
           :data-reorder-id="d.id"
           type="button"
@@ -359,7 +426,12 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
             </div>
             <TransferBadge :peer="d.id" :batch="batches.find(b => b.peer === d.id)" />
           </div>
-          <div class="win-device-name">{{ d.name }}</div>
+          <div class="win-device-name">
+            <template v-for="(part, idx) in highlightDeviceName(d.name, searchQuery)" :key="idx">
+              <mark v-if="part.match" class="win-match-mark">{{ part.text }}</mark>
+              <template v-else>{{ part.text }}</template>
+            </template>
+          </div>
           <div class="win-device-meta">
             <span class="win-device-sub">
               <span class="win-status-dot" :class="{ 'is-online': isPeerOnline(d) }" />
@@ -439,6 +511,29 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 </template>
 
 <style scoped>
+.win-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.win-search-toggle {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--win-ink-2);
+}
+
+.win-search-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.win-search-toggle.is-active {
+  background: var(--win-soft-hover);
+  color: var(--win-ink);
+}
+
 .win-add-btn {
   height: 32px;
   padding: 0 12px;
@@ -449,6 +544,27 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 .win-add-btn svg {
   width: 14px;
   height: 14px;
+}
+
+.win-no-match {
+  padding: 48px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.win-reset-filter-btn {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+.win-match-mark {
+  background: var(--win-accent-soft);
+  color: var(--win-accent);
+  border-radius: 4px;
+  padding: 0 2px;
 }
 
 .win-banner {
