@@ -20,6 +20,30 @@ pub const MAX_CLIPBOARD_TEXT: u64 = 64 * 1024;
 pub const MAX_CLIPBOARD_IMAGE: u64 = 10 * 1024 * 1024;
 const DOMAIN: &[u8] = b"RuxHop/roster/1\0";
 pub const PREFIX: &str = "ruxhop:1:";
+pub const CONNECTION_PREFIX: &str = "ruxhop:connect:1:";
+pub const CONNECTION_CODE_LENGTH: usize = 9;
+
+pub fn connection_code(value: &str) -> Option<String> {
+    let digits: String = value
+        .chars()
+        .filter(|c| *c != '-' && !c.is_whitespace())
+        .collect();
+    (matches!(digits.len(), 6 | CONNECTION_CODE_LENGTH)
+        && digits.bytes().all(|b| b.is_ascii_digit()))
+    .then_some(digits)
+}
+
+pub fn decode_connection_code(value: &str) -> Option<(String, String)> {
+    use base64::engine::general_purpose::STANDARD;
+    let payload = value.trim().strip_prefix(CONNECTION_PREFIX)?;
+    if payload.len() > 1024 {
+        return None;
+    }
+    let (url, code): (String, String) =
+        serde_json::from_slice(&STANDARD.decode(payload).ok()?).ok()?;
+    let code = connection_code(&code).filter(|code| code.len() == CONNECTION_CODE_LENGTH)?;
+    Some((url, code))
+}
 
 /// The device center verifies these exact UTF-8 bytes on every signed API request.
 pub fn center_message(path: &str, body: &str) -> String {

@@ -10,6 +10,7 @@ struct CenterGrantEntry: View {
     var body: some View {
         Form {
             TextField(t("pasteGrant"), text: $code, axis: .vertical)
+                .keyboardType(.numberPad)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .privacySensitive()
@@ -38,7 +39,7 @@ struct CenterGrantEntry: View {
 
     private func submit() {
         guard !submitting else { return }
-        guard let (url, token) = ServiceConfig.decodeGrant(code) else {
+        guard let parsed = ServiceConfig.parseConnectionCode(code) else {
             problem = t("inviteError")
             return
         }
@@ -47,7 +48,14 @@ struct CenterGrantEntry: View {
         Task {
             defer { submitting = false }
             do {
-                try await model.redeemGrant(url: url, token: token)
+                switch parsed {
+                case .short(let code, let url):
+                    try await model.joinConnection(code: code, origin: url)
+                case .grant(let url, let token):
+                    try await model.redeemGrant(url: url, token: token)
+                default:
+                    throw ClientFailure("invite")
+                }
                 code = ""
             } catch {
                 problem = (error as? ClientFailure)?.localizedDescription ?? t("failed")

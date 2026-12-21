@@ -1,8 +1,9 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import type { Credentials, Grant, Center, LinkProof } from '../account'
+import type { Credentials, Center, LinkProof } from '../account'
 import type { Guest } from '../wasm/ruxhop_web'
 import { readIdentity, saveIdentity, forgetIdentity } from './identity'
 import { centerUnavailable, now, post, redeemRegistration, removeRegistration } from './sessionRequests'
+import { joinConnection, useConnectionInvites } from './connections'
 
 export interface Member {
   id: string
@@ -101,6 +102,7 @@ export function useDirectory(
   }
   async function clear() {
     revision++
+    connections.clear()
     const ep = endpoint.value,
       remembered = !!key
     directory.value = undefined
@@ -119,7 +121,7 @@ export function useDirectory(
     }
     registrationPending.value = false
   }
-  async function login(credentials: Credentials) {
+  async function login(credentials: Credentials, onVerify?: (code: string) => void) {
     const { op, url, ...params } = credentials
     if (!window.isSecureContext) throw 'address'
     if (url !== location.origin) throw 'wrongServer'
@@ -142,9 +144,18 @@ export function useDirectory(
       const signer = new api.LoginKey(value.slice())
       try {
         const payload = { ...params, kind: 'web' }
-        const data = op === 'redeem'
-          ? await redeemRegistration<Directory>(signer, { ...payload, token: params.token ?? '' }, recovering)
-          : await post<Directory>(signer, '/v1/auth/login', payload)
+        let data: Directory | string
+        if (op === 'connect') {
+          data = await joinConnection<Directory>(signer, payload, onVerify, () => revision === current)
+          if (typeof data === 'string') {
+            value.fill(0)
+            return data
+          }
+        } else if (op === 'redeem') {
+          data = await redeemRegistration<Directory>(signer, { ...payload, token: params.token ?? '' }, recovering)
+        } else {
+          data = await post<Directory>(signer, '/v1/auth/login', payload)
+        }
         try {
           await open(value, data, current)
           apply(data)
@@ -278,10 +289,13 @@ export function useDirectory(
     })()
     return reconnecting
   }
-  const grant = () =>
-    post<Grant>(endpoint.value!, '/v1/grant/create', {
-      registration: directory.value?.registration,
-    })
+  const connections = useConnectionInvites(() => {
+    const signer = endpoint.value
+    const registration = directory.value?.registration
+    if (signer && registration && !signingOut && !directory.value?.temporary) {
+      return { signer, registration }
+    }
+  }, sync)
   const rename = (name: string, target = me.value!.id) => command('rename', { name, target })
   const remove = (target: string) => target === endpoint.value?.id ? logout() : command('remove', { target })
   async function updatePool(community: boolean) {
@@ -341,6 +355,7 @@ export function useDirectory(
   })
   onUnmounted(() => {
     revision++
+    connections.clear()
     discardGrant()
     clearInterval(timer)
     document.removeEventListener('visibilitychange', handleResumeEvent)
@@ -365,7 +380,9 @@ export function useDirectory(
     remove,
     rename,
     logout,
-    grant,
+    grant: connections.issue,
+    connectionRequest: connections.pending,
+    answerConnection: connections.answer,
     updatePool,
     linkIdentity: ({ proof, provider }: LinkProof) => command('link', { proof, provider }),
   }

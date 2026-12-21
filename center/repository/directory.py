@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from config.settings import settings
 from core import shared
 from model.tables import Account, Base, Device, Grant, RegistrationReceipt, UsedNonce
+from repository.connection import ConnectionStore
 from repository.identity import IdentityStore, ensure_identity_columns, import_legacy_identities
 from repository.pool import PoolStore
 
@@ -51,7 +52,7 @@ def transaction(write=True):
         yield Directory(db)
 
 
-class Directory(PoolStore, IdentityStore):
+class Directory(PoolStore, IdentityStore, ConnectionStore):
     def __init__(self, db: Session):
         self.db = db
 
@@ -74,6 +75,7 @@ class Directory(PoolStore, IdentityStore):
 
     def forget(self, device):
         self.db.execute(delete(Grant).where(Grant.issuer == device.id))
+        self.forget_connection_invites(device)
         self.db.delete(device)
         self.db.flush()
 
@@ -119,6 +121,7 @@ class Directory(PoolStore, IdentityStore):
                 _next_cleanup = monotonic() + 60
         if due:
             self.sweep_sessions(now)
+            self.sweep_connections(now)
             for table in (UsedNonce, Grant, RegistrationReceipt):
                 self.db.execute(delete(table).where(table.until <= now))
             self.db.execute(delete(Device).where(Device.until > 0, Device.until <= now))

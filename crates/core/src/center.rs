@@ -3,6 +3,7 @@ use crate::directory::Directory;
 use reqwest::{Client, Url};
 use std::time::{Duration, Instant};
 
+mod connections;
 mod http;
 mod registration;
 mod signout;
@@ -203,8 +204,9 @@ impl Engine {
         }
         let mut payload = json!({"nonce":state::token(),"time":now()});
         let url = if login {
+            let joining = self.lock().joining.is_some();
             ensure!(
-                current.as_ref().is_none_or(|c| c.blocked) && !self.busy(),
+                current.as_ref().is_none_or(|c| c.blocked) && !joining && !self.busy(),
                 "busy"
             );
             payload["kind"] = json!(if cfg!(target_os = "ios") {

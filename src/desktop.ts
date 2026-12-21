@@ -85,7 +85,7 @@ export interface View {
   clipboardSeq?: number
   devices: Device[]
   inbox: string
-  invite?: { ticket: string; code: string; until: number }
+  invite?: { ticket: string; code: string; until: number; url?: string; guest?: boolean }
   requests: PendingRequest[]
   jobs: Job[]
   recent: Job[]

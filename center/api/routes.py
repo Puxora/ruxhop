@@ -33,6 +33,12 @@ async def watch_devices(packet: Signed, request: Request):
 @router.post("/v1/device/rename")
 @router.post("/v1/device/remove")
 @router.post("/v1/grant/create")
+@router.post("/v1/connection/create")
+@router.post("/v1/connection/guest/create")
+@router.post("/v1/connection/request")
+@router.post("/v1/connection/get")
+@router.post("/v1/connection/pending/get")
+@router.post("/v1/connection/answer")
 @router.post("/v1/oauth/link/confirm")
 def directory(packet: Signed, request: Request):
     return response(data=dispatch(packet, request.scope["route"].path))

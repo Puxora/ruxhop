@@ -27,7 +27,7 @@ import SmoothSwitch, { type SwitchOption } from './SmoothSwitch.vue'
 import PoolPreference from '../pool/PoolPreference.vue'
 import IdentityLinks from '../pool/IdentityLinks.vue'
 import { linkedProviders } from '../pool/providers'
-import type { Center, Grant, LinkProof } from '../account'
+import type { Center, ConnectionInvite, LinkProof } from '../account'
 import type { UpdateInfo, UpdateState } from '../desktop'
 import { useTheme, type ThemeMode } from '../theme'
 import { formatMiddleEllipsis } from '../utils/format'
@@ -57,7 +57,7 @@ const props = defineProps<{
   modalActions?: boolean
   hideGuestAccountCard?: boolean
   canLeaveGroup?: boolean
-  issue?: () => Promise<Grant>
+  issue?: () => Promise<ConnectionInvite>
   rename?: (v: string) => Promise<void>
   logout?: () => Promise<void>
 }>()

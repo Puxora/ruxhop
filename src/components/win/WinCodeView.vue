@@ -3,17 +3,19 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, Copy, Link2, Loader2, QrCode, RefreshCw } from 'lucide-vue-next'
 import QRCode from 'qrcode'
-import { encodeGrant, type Center, type Grant } from '../../account'
+import type { Center, ConnectionInvite } from '../../account'
 import { GRANT_REFRESH_LEAD, grantRetryDelay } from '../../composables/useDesktopGrants'
-import { formatGrantPreview, formatLanCode } from '../../utils/connectionCode'
+import { encodeConnectionCode, formatConnectionCode } from '../../utils/connectionCode'
+import ModalSheet from '../ModalSheet.vue'
+import Scanner from '../../Scanner.vue'
 
 const props = defineProps<{
   center?: Center
-  invite?: { ticket: string; code: string; until: number }
+  invite?: { ticket: string; code: string; until: number; url?: string; guest?: boolean }
   clock: number
   busy?: boolean
   ensureLanCode: (fresh?: boolean) => Promise<boolean>
-  issueGrant: (fresh?: boolean) => Promise<Grant>
+  issueGrant: (fresh?: boolean) => Promise<ConnectionInvite>
   connect: (code: string) => Promise<boolean>
 }>()
 
@@ -25,12 +27,14 @@ const emit = defineEmits<{
 const { t, te } = useI18n()
 
 const partnerCode = ref('')
+const scanning = ref(false)
+const cameraAvailable = Boolean(navigator.mediaDevices?.getUserMedia)
 const copied = ref(false)
 const errorText = ref('')
 const lanQr = ref('')
 const lanLoading = ref(false)
 const grantLoading = ref(false)
-const grant = ref<{ token: string; payload: string; qr: string; expires: number }>()
+const grant = ref<ConnectionInvite & { qr: string }>()
 
 let copyTimer = 0
 let keepAliveTimer = 0
@@ -43,17 +47,20 @@ const isLoggedIn = computed(() => Boolean(props.center))
 const isTemporary = computed(() => Boolean(props.center?.temporary))
 const codeUnavailable = computed(() => Boolean(isTemporary.value || props.center?.blocked))
 const loading = computed(() => (isLoggedIn.value ? grantLoading.value : lanLoading.value))
-const invite = computed(() => (props.invite && props.invite.until > props.clock ? props.invite : undefined))
+const invite = computed(() => (props.invite && !props.invite.guest && props.invite.until > props.clock ? props.invite : undefined))
+const lanPayload = computed(() => {
+  const value = invite.value
+  return value?.url ? encodeConnectionCode(value.url, value.code) : value?.ticket
+})
 const currentGrant = computed(() => {
   if (!isLoggedIn.value || codeUnavailable.value) return undefined
   return grant.value && grant.value.expires > props.clock ? grant.value : undefined
 })
 const displayCode = computed(() => {
-  if (isLoggedIn.value) return currentGrant.value ? formatGrantPreview(currentGrant.value.token) : ''
-  return invite.value?.code ? formatLanCode(invite.value.code) : ''
+  return formatConnectionCode((isLoggedIn.value ? currentGrant.value?.code : invite.value?.code) || '')
 })
 const copyPayload = computed(() => {
-  if (isLoggedIn.value) return grantLoading.value ? '' : currentGrant.value?.payload || ''
+  if (isLoggedIn.value) return grantLoading.value ? '' : currentGrant.value?.code || ''
   return invite.value?.code || ''
 })
 const qrUrl = computed(() => (isLoggedIn.value ? currentGrant.value?.qr : invite.value && lanQr.value))
@@ -94,13 +101,13 @@ async function refreshGrant(fresh = false) {
   try {
     const next = await props.issueGrant(fresh)
     if (unmounted || seq !== grantRequestSeq) return
-    const payload = encodeGrant(center.url, next.token)
+    const payload = encodeConnectionCode(center.url, next.code)
     const qr = await makeQr(payload)
     if (unmounted || seq !== grantRequestSeq) return
     const left = next.expires - Date.now() / 1000
     if (left <= 0) throw 'expired'
 
-    grant.value = { token: next.token, payload, qr, expires: next.expires }
+    grant.value = { ...next, qr }
     errorText.value = ''
     failures = 0
     scheduleGrantRefresh(Math.max(5_000, (left - GRANT_REFRESH_LEAD) * 1000))
@@ -159,7 +166,7 @@ function handleVisibilityChange() {
 }
 
 watch(
-  () => (isLoggedIn.value ? undefined : invite.value?.ticket),
+  () => (isLoggedIn.value ? undefined : lanPayload.value),
   async (ticket) => {
     if (isLoggedIn.value) return
     lanQr.value = ''
@@ -170,9 +177,9 @@ watch(
     errorText.value = ''
     try {
       const qr = await makeQr(ticket)
-      if (!unmounted && !isLoggedIn.value && invite.value?.ticket === ticket) lanQr.value = qr
+      if (!unmounted && !isLoggedIn.value && lanPayload.value === ticket) lanQr.value = qr
     } catch {
-      if (!unmounted && !isLoggedIn.value && invite.value?.ticket === ticket) {
+      if (!unmounted && !isLoggedIn.value && lanPayload.value === ticket) {
         errorText.value = t('codeRefreshFailed')
       }
     }
@@ -317,6 +324,7 @@ async function submitPartner() {
             <input
               v-model="partnerCode"
               type="text"
+              inputmode="numeric"
               class="win-hero-input"
               :placeholder="t('connectPlaceholder')"
               :aria-label="t('connectPlaceholder')"
@@ -325,6 +333,17 @@ async function submitPartner() {
               maxlength="2048"
               :disabled="busy"
             />
+            <button
+              v-if="cameraAvailable"
+              type="button"
+              class="win-icon-ghost"
+              :aria-label="t('scan')"
+              :title="t('scan')"
+              :disabled="busy"
+              @click="scanning = true"
+            >
+              <QrCode aria-hidden="true" />
+            </button>
           </div>
 
           <button
@@ -342,6 +361,13 @@ async function submitPartner() {
         </form>
       </div>
     </div>
+    <ModalSheet v-if="scanning" :title="t('scan')" @close="scanning = false">
+      <Scanner
+        class="w-full"
+        @result="value => { scanning = false; partnerCode = value; void submitPartner() }"
+        @error="() => { scanning = false; emit('notify', t('error.camera')) }"
+      />
+    </ModalSheet>
   </section>
 </template>
 

@@ -1,13 +1,39 @@
 import { decodeGrant, INVITATION_PREFIX } from '../account'
 
+export const CONNECTION_PREFIX = 'ruxhop:connect:1:'
+
 export type ParsedConnectionCode =
   | { kind: 'lan'; code: string }
+  | { kind: 'short'; code: string; url?: string }
   | { kind: 'invite'; ticket: string }
   | { kind: 'grant'; url: string; token: string }
 
 export function parseConnectionCode(raw: string): ParsedConnectionCode | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
+
+  if (trimmed.startsWith(CONNECTION_PREFIX)) {
+    try {
+      const [url, code] = JSON.parse(atob(trimmed.slice(CONNECTION_PREFIX.length)))
+      if (typeof code === 'string' && /^[0-9]{9}$/.test(code) && centerOrigin(url)) {
+        return { kind: 'short', code, url }
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+  if (/^https?:\/\//.test(trimmed)) {
+    try {
+      const link = new URL(trimmed)
+      const code = new URLSearchParams(link.hash.slice(1)).get('connect')
+      if (code && /^[0-9]{9}$/.test(code) && link.pathname === '/' && !link.username && !link.password) {
+        return { kind: 'short', code, url: link.origin }
+      }
+    } catch {
+      return null
+    }
+  }
 
   try {
     const grant = decodeGrant(trimmed)
@@ -20,7 +46,8 @@ export function parseConnectionCode(raw: string): ParsedConnectionCode | null {
     return { kind: 'invite', ticket: trimmed }
   }
 
-  const compact = trimmed.replace(/\s+/g, '')
+  const compact = trimmed.replace(/[\s-]+/g, '')
+  if (/^[0-9]{9}$/.test(compact)) return { kind: 'short', code: compact }
   if (/^\d{6}$/.test(compact)) {
     return { kind: 'lan', code: compact }
   }
@@ -28,16 +55,24 @@ export function parseConnectionCode(raw: string): ParsedConnectionCode | null {
   return null
 }
 
-export function formatLanCode(code: string): string {
+export function formatConnectionCode(code: string): string {
   const digits = code.replace(/\s+/g, '')
-  if (/^\d{6}$/.test(digits)) {
-    return `${digits.slice(0, 3)} ${digits.slice(3, 6)}`
-  }
+  if (/^(?:[0-9]{3}){2,3}$/.test(digits)) return digits.match(/.{3}/g)!.join(' ')
   return code
 }
 
-export function formatGrantPreview(token: string): string {
-  const clean = token.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
-  if (clean.length < 8) return clean
-  return `RH-${clean.slice(0, 4)}-${clean.slice(-4)}`
+function centerOrigin(value: unknown) {
+  if (typeof value !== 'string') return false
+  const url = new URL(value)
+  return ['http:', 'https:'].includes(url.protocol) && value === url.origin
+}
+
+export function encodeConnectionCode(url: string, code: string) {
+  return CONNECTION_PREFIX + btoa(JSON.stringify([new URL(url).origin, code]))
+}
+
+export function connectionLink(url: string, code: string) {
+  const link = new URL('/', url)
+  link.hash = new URLSearchParams({ connect: code }).toString()
+  return link.toString()
 }

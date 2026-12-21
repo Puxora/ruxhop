@@ -1,5 +1,5 @@
 import { watch } from 'vue'
-import type { Center, Grant } from '../account'
+import type { Center, ConnectionInvite } from '../account'
 
 export const GRANT_REFRESH_LEAD = 20
 const RETRY_DELAYS = [750, 1500, 3000, 6000, 12000]
@@ -23,9 +23,9 @@ interface GrantView {
 
 // Owned by the desktop session, not a page. The center replaces the issuer's
 // previous single-use code on each successful creation, including lost replies.
-export function useDesktopGrants(view: () => GrantView | undefined, request: () => Promise<Grant>) {
-  let cached: Grant | undefined
-  let pending: Promise<Grant> | undefined
+export function useDesktopGrants(view: () => GrantView | undefined, request: () => Promise<ConnectionInvite>) {
+  let cached: ConnectionInvite | undefined
+  let pending: Promise<ConnectionInvite> | undefined
   let generation = 0
 
   function clear() {
@@ -43,7 +43,7 @@ export function useDesktopGrants(view: () => GrantView | undefined, request: () 
     if (devices.some(d => !d.guest && !known.has(d.id))) clear()
   }, { flush: 'sync' })
 
-  function issue(fresh = false): Promise<Grant> {
+  function issue(fresh = false): Promise<ConnectionInvite> {
     const current = center()
     if (!current || current.temporary) return Promise.reject('removed')
     if (pending) return pending
@@ -55,7 +55,7 @@ export function useDesktopGrants(view: () => GrantView | undefined, request: () 
     const version = generation
     pending = request().then(next => {
       if (version !== generation) throw 'removed'
-      if (!next?.token || !Number.isFinite(next.expires)) throw 'invalid'
+      if (!/^[0-9]{9}$/.test(next?.code) || !Number.isFinite(next.expires)) throw 'invalid'
       if (next.expires <= Date.now() / 1000) throw 'expired'
       cached = next
       return next

@@ -27,7 +27,7 @@ from schema.requests import (
     Username,
     Watch,
 )
-from service import identity, pool, providers
+from service import connections, identity, pool, providers
 from service.presence import cursor, publish
 from utils.security import check_password, digest, hasher, now, verify
 
@@ -42,6 +42,7 @@ ACTIONS = {
     "/v1/pool/preference/update": Preference,
     "/v1/device/rename": Rename,
     "/v1/device/remove": Remove,
+    **connections.ACTIONS,
 }
 
 
@@ -63,18 +64,9 @@ def provision(username, password, reset=False):
             store.save(Account(username=username, password_hash=encoded))
 
 
-def enroll(store, key, cmd, at, encoded):
-    grant_digest = None
-    if isinstance(cmd, Login):
-        username, login_provider = cmd.username, "password"
-    else:
-        grant_digest = digest(cmd.token)
-        grant = store.consume(grant_digest, at)
-        if grant is None:
-            raise Problem(401, "凭证无效或已过期")
-        username, login_provider = grant
+def enroll_device(store, key, cmd, at, username, login_provider, expected_password=None):
     account = store.get_account(username, lock=True) if username else None
-    if not account or (isinstance(cmd, Login) and encoded != account.password_hash):
+    if not account or (expected_password is not None and expected_password != account.password_hash):
         raise Problem(401, "凭证无效或已过期")
     previous = store.get_device(key)
     if previous:
@@ -94,15 +86,24 @@ def enroll(store, key, cmd, at, encoded):
         until=0 if cmd.remember else at + TEMPORARY_LIFETIME,
     )
     store.save(me)
-    if grant_digest is not None:
-        store.save(
-            RegistrationReceipt(
-                grant_digest=grant_digest,
-                device_id=key,
-                registration=me.registration,
-                until=at + QR_LIFETIME,
-            )
-        )
+    return me
+
+
+def enroll(store, key, cmd, at, encoded):
+    if isinstance(cmd, Login):
+        return enroll_device(store, key, cmd, at, cmd.username, "password", encoded)
+    grant_digest = digest(cmd.token)
+    grant = store.consume(grant_digest, at)
+    if grant is None:
+        raise Problem(401, "凭证无效或已过期")
+    username, provider = grant
+    me = enroll_device(store, key, cmd, at, username, provider)
+    store.save(RegistrationReceipt(
+        grant_digest=grant_digest,
+        device_id=key,
+        registration=me.registration,
+        until=at + QR_LIFETIME,
+    ))
     return me
 
 
@@ -198,7 +199,25 @@ def execute(store, key, cmd, path, at, encoded, changes):
         return roster(store, me, at)
     if isinstance(cmd, RegistrationStatus):
         return registration_status(store, key, cmd, at)
+    if path == connections.REQUEST:
+        return connections.request(store, key, cmd, at)
+    if path == connections.READ:
+        joined = connections.read(store, key, cmd, at)
+        return roster(store, joined, at) if joined else {"pending": True}
+    if path == connections.CREATE_GUEST:
+        return connections.create_guest(store, key, cmd, at)
     me, returning = member(store, key, cmd, at)
+    if path == connections.CREATE:
+        if me.until:
+            raise Problem(403, "请在常用设备上授权")
+        return connections.create(store, me.id, at, registration=me.registration)
+    if path == connections.PENDING:
+        return {"requests": connections.pending(store, me, cmd.code, at)}
+    if path == connections.DECIDE:
+        connections.decide(store, me, cmd, at, enroll_device)
+        if cmd.accept:
+            changes.add(me.username)
+        return {}
     if isinstance(cmd, Watch):
         if cmd.announce:
             changes.add(me.username)

@@ -34,6 +34,8 @@ class RequestLimits:
                 "/v1/auth/login",
                 "/v1/auth/redeem",
                 "/v1/auth/registration/get",
+                "/v1/connection/request",
+                "/v1/connection/guest/create",
                 "/v1/pool/node/enroll",
                 "/v1/oauth/start",
                 "/v1/oauth/desktop/collect",

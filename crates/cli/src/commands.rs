@@ -7,6 +7,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use ruxhop_wire::{CONNECTION_CODE_LENGTH, connection_code, decode_connection_code};
 use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, Read},
@@ -35,6 +36,11 @@ fn secret(stdin: bool, prompt: &str) -> Result<Zeroizing<String>> {
 }
 
 fn grant(value: &str, server: Option<String>) -> Result<Value> {
+    if let Some((url, code)) = short_connection(value, server.as_deref())? {
+        return Ok(json!({
+            "op":"connect","url":url,"code":code,"centerOnly":value.starts_with(ruxhop_wire::CONNECTION_PREFIX),
+        }));
+    }
     let (url, token) = if let Some(encoded) = value.strip_prefix("ruxhop:login:1:") {
         let raw = Zeroizing::new(STANDARD.decode(encoded).context("invite")?);
         let (url, token): (String, String) = serde_json::from_slice(&raw).context("invite")?;
@@ -53,6 +59,25 @@ fn grant(value: &str, server: Option<String>) -> Result<Value> {
         "invite"
     );
     Ok(json!({"op":"redeem","url":url,"token":token}))
+}
+
+fn center_address(server: Option<&str>) -> &str {
+    server
+        .or(option_env!("VITE_RUXHOP_PUBLIC_URL"))
+        .unwrap_or("https://app.ruxhop.com")
+}
+
+fn short_connection(value: &str, server: Option<&str>) -> Result<Option<(String, String)>> {
+    if let Some((url, code)) = decode_connection_code(value) {
+        ensure!(
+            server.is_none_or(|server| server.trim_end_matches('/') == url),
+            "address"
+        );
+        return Ok(Some((url, code)));
+    }
+    Ok(connection_code(value)
+        .filter(|code| code.len() == CONNECTION_CODE_LENGTH)
+        .map(|code| (center_address(server).to_owned(), code)))
 }
 
 pub async fn login(
@@ -81,7 +106,7 @@ pub async fn login(
                 safe(base.trim_end_matches('/'))
             );
         }
-        let key = secret(args.grant_stdin, lang.t("一次性授权", "One-time grant"))?;
+        let key = secret(args.grant_stdin, lang.t("连接码", "Connection code"))?;
         let value = grant(key.trim(), args.server)?;
         if prompt
             && !ui::confirm(&format!(
@@ -126,18 +151,34 @@ pub async fn login(
         ),
         _ => None,
     };
-    client
+    let short = credentials["op"] == "connect";
+    let url = text(&credentials["url"]).to_owned();
+    let code = text(&credentials["code"]).to_owned();
+    let result = client
         .call(Call::Login {
             name,
             credentials,
             internet,
         })
         .await?;
+    if short {
+        if result["guest"] == true {
+            return Ok(
+                json!({"openInBrowser": format!("{}/#connect={code}", url.trim_end_matches('/'))}),
+            );
+        }
+        pair(client, false, device_count(view), false, lang).await?;
+    }
     let v = client.call(Call::View).await?;
     Ok(json!({"name":v["me"],"id":v["id"],"devices":v["devices"],"internet":v["internet"]}))
 }
 
 use crate::targets::{devices, id};
+
+fn device_count(view: &Value) -> usize {
+    view["devices"].as_array().map_or(0, Vec::len)
+}
+
 pub async fn config(
     paths: &Paths,
     client: &Client,
@@ -197,41 +238,74 @@ pub async fn group(
             ensure!(v["center"].is_null(), "bound");
             client.call(Call::Revoke(id(v, &device)?)).await?
         }
-        Group::Invite => {
+        Group::Invite { server } => {
             ensure!(ui::interactive() && !machine, "terminal");
-            client.call(Call::Invite).await?;
-            let result = pair(client, true, 0, lang).await;
+            let data = client
+                .call(Call::InviteConnection(Some(
+                    center_address(server.as_deref()).into(),
+                )))
+                .await?;
+            let code = text(&data["code"]);
+            ensure!(
+                code.len() == CONNECTION_CODE_LENGTH && code.bytes().all(|b| b.is_ascii_digit()),
+                "invite"
+            );
+            eprintln!(
+                "{}  {} {} {}",
+                lang.t("连接码", "Connection code"),
+                &code[..3],
+                &code[3..6],
+                &code[6..]
+            );
+            let result = pair(client, true, device_count(v), !v["center"].is_null(), lang).await;
             let _ = client.call(Call::CancelInvite).await;
             result?
         }
-        Group::Join { name: n, stdin } => {
+        Group::Join {
+            name: n,
+            stdin,
+            server,
+        } => {
             ensure!(ui::interactive() || stdin, "terminal");
-            let initial_devices = v["devices"].as_array().map_or(0, Vec::len);
-            let ticket = secret(
-                stdin,
-                lang.t("邀请或六位码", "Invitation or six-digit code"),
-            )?;
+            let initial_devices = device_count(v);
+            let ticket = secret(stdin, lang.t("连接码", "Connection code"))?;
             let name = n.unwrap_or_else(name);
-            let started = Instant::now();
-            loop {
-                match client
-                    .call(Call::Join(ticket.trim().into(), name.clone()))
-                    .await
-                {
-                    Err(e)
-                        if e.to_string() == "offline"
-                            && ticket.trim().len() == 6
-                            && started.elapsed() < Duration::from_secs(5) =>
+            if let Some((url, code)) = short_connection(ticket.trim(), server.as_deref())? {
+                let result = client
+                    .call(Call::Connect {
+                        code: code.clone(),
+                        name,
+                        url: Some(url.clone()),
+                        center_only: ticket.trim().starts_with(ruxhop_wire::CONNECTION_PREFIX),
+                    })
+                    .await?;
+                if result["guest"] == true {
+                    return Ok(
+                        json!({"openInBrowser": format!("{}/#connect={code}", url.trim_end_matches('/'))}),
+                    );
+                }
+            } else {
+                let started = Instant::now();
+                loop {
+                    match client
+                        .call(Call::Join(ticket.trim().into(), name.clone()))
+                        .await
                     {
-                        sleep(Duration::from_millis(300)).await
-                    }
-                    result => {
-                        result?;
-                        break;
+                        Err(e)
+                            if e.to_string() == "offline"
+                                && connection_code(&ticket).is_some()
+                                && started.elapsed() < Duration::from_secs(5) =>
+                        {
+                            sleep(Duration::from_millis(300)).await
+                        }
+                        result => {
+                            result?;
+                            break;
+                        }
                     }
                 }
             }
-            pair(client, false, initial_devices, lang).await?
+            pair(client, false, initial_devices, false, lang).await?
         }
     };
     let current = client.call(Call::View).await?;
@@ -242,6 +316,7 @@ async fn pair(
     client: &Client,
     owner: bool,
     initial_devices: usize,
+    account_invite: bool,
     lang: Language,
 ) -> Result<Value> {
     let started = Instant::now();
@@ -249,18 +324,13 @@ async fn pair(
     let mut answered = false;
     loop {
         let v = client.call(Call::View).await?;
-        if owner && !displayed && v["invite"]["ticket"].is_string() {
-            eprintln!(
-                "{}  {}\n{}",
-                lang.t("配对码", "Pairing code"),
-                text(&v["invite"]["code"]),
-                text(&v["invite"]["ticket"])
-            );
-            displayed = true;
-        }
         if !owner {
-            let current_devices = v["devices"].as_array().map_or(0, Vec::len);
-            if current_devices > initial_devices {
+            if v["joining"].is_null()
+                && (device_count(&v) > initial_devices
+                    || (!v["center"].is_null()
+                        && v["center"]["blocked"] != true
+                        && v["error"].is_null()))
+            {
                 return Ok(json!({}));
             }
             if v["joining"].is_null() {
@@ -295,7 +365,14 @@ async fn pair(
             ensure!(yes, "denied");
             answered = true;
         }
-        if owner && answered && v["invite"].is_null() {
+        if owner
+            && answered
+            && if account_invite {
+                device_count(&v) > initial_devices
+            } else {
+                v["invite"].is_null()
+            }
+        {
             sleep(Duration::from_millis(450)).await;
             return Ok(json!({}));
         }

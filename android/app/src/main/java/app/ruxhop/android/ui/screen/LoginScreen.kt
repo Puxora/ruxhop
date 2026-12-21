@@ -489,6 +489,7 @@ private fun GrantEntryDialog(
                     value = code,
                     onValueChange = { code = it },
                     label = { Text(stringResource(R.string.paste_grant_code)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     enabled = !busy,
                     maxLines = 3,
                 )

@@ -15,6 +15,7 @@ import app.ruxhop.android.core.OFFICIAL_CENTER
 import app.ruxhop.android.core.RuxHopFailure
 import app.ruxhop.android.core.ServiceMode
 import app.ruxhop.android.core.centerOrigin
+import app.ruxhop.android.core.encodeConnectionCode
 import app.ruxhop.android.core.isOfficialCenterUrl
 import app.ruxhop.android.core.normalizeOriginOrNull
 import app.ruxhop.android.core.wireJson
@@ -197,13 +198,13 @@ internal class DeviceRepository(context: Context) {
     }
 
     suspend fun grant(center: Center): Invite {
-        val data = center("grant").jsonObject
-        val token = data["token"]?.jsonPrimitive?.contentOrNull ?: throw RuxHopFailure("invalid")
+        val data = center("connection").jsonObject
+        val code = data["code"]?.jsonPrimitive?.contentOrNull ?: throw RuxHopFailure("invalid")
         val expires = data["expires"]?.jsonPrimitive?.longOrNull
             ?: (System.currentTimeMillis() / 1000L + 120L)
         return Invite(
-            ticket = LoginGrant(center.url, token).encode(),
-            code = token,
+            ticket = encodeConnectionCode(center.url, code),
+            code = code,
             until = expires,
         )
     }

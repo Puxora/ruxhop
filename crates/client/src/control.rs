@@ -33,8 +33,15 @@ pub enum Call {
     Senders(Vec<String>),
     Create(String),
     Invite,
+    InviteConnection(Option<String>),
     CancelInvite,
     Join(String, String),
+    Connect {
+        code: String,
+        name: String,
+        url: Option<String>,
+        center_only: bool,
+    },
     Revoke(String),
     Answer(String, bool),
     Send {

@@ -94,9 +94,18 @@ impl Mobile {
     fn call(&self, input: &[u8]) -> Result<Value> {
         let args: Value = serde_json::from_slice(input)?;
         match args["op"].as_str() {
-            Some("center") => self
-                .runtime
-                .block_on(self.engine.directory_action(args["request"].clone())),
+            Some("center") => {
+                let request = args["request"].clone();
+                if matches!(
+                    request["op"].as_str(),
+                    Some("connection" | "connectionPeer" | "connect")
+                ) {
+                    self.runtime
+                        .block_on(self.engine.connection_action(request))
+                } else {
+                    self.runtime.block_on(self.engine.directory_action(request))
+                }
+            }
             Some("clipboardSend") => {
                 let kind = args["kind"].as_str().context("invalid")?;
                 let bytes = match kind {

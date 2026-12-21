@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, Copy, Loader2 } from 'lucide-vue-next'
-import type { Grant } from '../account'
+import type { ConnectionInvite } from '../account'
+import { formatConnectionCode } from '../utils/connectionCode'
 import type { Device, PendingRequest, UpdateInfo, View } from '../desktop'
 import AccountPanel from '../AccountPanel.vue'
 import ConnectionDetails from './ConnectionDetails.vue'
@@ -26,7 +27,7 @@ const props = defineProps<{
   qr: string
   clock: number
   updateInfo?: UpdateInfo
-  issue: () => Promise<Grant>
+  issue: () => Promise<ConnectionInvite>
   rename: (name: string) => Promise<void>
   logout: () => Promise<void>
 }>()
@@ -123,10 +124,8 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         <div v-if="qr" class="qr-frame">
           <img :src="qr" :alt="t('invitation')" />
         </div>
-        <template v-if="!view.center">
-          <span class="info-sub">{{ t('code') }}</span>
-          <strong class="verify-code">{{ view.invite.code }}</strong>
-        </template>
+        <span class="info-sub">{{ t('localCodeLabel') }}</span>
+        <strong class="verify-code">{{ formatConnectionCode(view.invite.code) }}</strong>
         <span class="info-sub">{{ t('time', { n: countdown(view.invite.until) }) }}</span>
       </div>
     </template>
@@ -139,6 +138,7 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
           :placeholder="t('ticket')"
           :aria-label="t('ticket')"
           autocomplete="off"
+          inputmode="numeric"
           maxlength="2048"
           autofocus
           @input="emit('update:joinTicket', ($event.target as HTMLInputElement).value)"

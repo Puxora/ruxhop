@@ -1,5 +1,5 @@
 use super::*;
-use ruxhop_wire::{Ticket, local};
+use ruxhop_wire::{Ticket, connection_code, local};
 use sha2::{Digest, Sha256};
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -71,19 +71,17 @@ impl Engine {
             .map(|(a, _)| *a)
     }
     pub(crate) fn by_code(&self, code: &str) -> Result<Ticket> {
-        ensure!(
-            code.len() == 6 && code.bytes().all(|c| c.is_ascii_digit()),
-            "invite"
-        );
+        let code = connection_code(code).context("invite")?;
+        let prefix = format!("{code}:");
 
         let hints = self.hints.lock().map_err(|_| anyhow::anyhow!("offline"))?;
         let (id, (addr, _)) = hints
             .iter()
-            .find(|(k, (_, t))| k.starts_with(&format!("{code}:")) && now().saturating_sub(*t) < 12)
+            .find(|(k, (_, t))| k.starts_with(&prefix) && now().saturating_sub(*t) < 12)
             .context("offline")?;
         Ok(Ticket {
-            owner: id[7..].to_owned(),
-            nonce: code.into(),
+            owner: id[prefix.len()..].to_owned(),
+            nonce: code,
             hints: vec![*addr],
         })
     }
@@ -91,6 +89,7 @@ impl Engine {
         let s = self.lock();
         if invite
             && let Some(inv) = &s.invite
+            && !inv.guest_only
             && inv.until > now()
         {
             // The locator is public. The TLS channel comparison, never this number, authenticates a LAN join.
@@ -127,7 +126,7 @@ impl Engine {
         let next = fields.next();
         let request = next == Some("?");
         let key = if let Some(code) = next.filter(|_| !request) {
-            if tag == self.id() || code.len() != 6 || !code.bytes().all(|c| c.is_ascii_digit()) {
+            if tag == self.id() || connection_code(code).as_deref() != Some(code) {
                 return None;
             }
             let id = tag.parse::<iroh::EndpointId>().ok()?;

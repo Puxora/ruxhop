@@ -5,6 +5,7 @@ import { createRenderer } from 'vue'
 
 const origin = 'https://session.test'
 const directoryUrl = new URL('../src/web/directory.ts', import.meta.url).href
+const connectionsUrl = new URL('../src/web/connections.ts', import.meta.url).href
 const wasm = `data:text/javascript,${encodeURIComponent(`
   export default async function init() {}
   export class LoginKey {
@@ -23,9 +24,9 @@ const wasm = `data:text/javascript,${encodeURIComponent(`
 `)}`
 const hooks = registerHooks({
   resolve(specifier, context, next) {
-    if (context.parentURL === directoryUrl) {
+    if (context.parentURL === directoryUrl || context.parentURL === connectionsUrl) {
       if (specifier === '../wasm/ruxhop_web') return { url: wasm, shortCircuit: true }
-      if (specifier === './identity' || specifier === './sessionRequests') {
+      if (specifier === './identity' || specifier === './sessionRequests' || specifier === './connections') {
         return next(specifier + '.ts', context)
       }
     }

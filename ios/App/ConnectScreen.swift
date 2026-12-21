@@ -24,21 +24,11 @@ struct ConnectScreen: View {
     private var activeInvite: Invite? { isLoggedIn ? grantInvite : state.invite }
 
     private var displayCode: String {
-        if isLoggedIn {
-            if let token = grantInvite?.code, !token.isEmpty {
-                return ServiceConfig.formatGrantPreview(token)
-            }
-            return ""
-        }
-        if let code = state.invite?.code, !code.isEmpty {
-            return ServiceConfig.formatLanCode(code)
-        }
-        return ""
+        ServiceConfig.formatConnectionCode(activeInvite?.code ?? "")
     }
 
     private var copyPayload: String {
-        if isLoggedIn { return grantInvite?.ticket ?? "" }
-        return state.invite?.code ?? state.invite?.ticket ?? ""
+        activeInvite?.code ?? ""
     }
 
     private var canSubmitCode: Bool {
@@ -94,8 +84,8 @@ struct ConnectScreen: View {
                 .ignoresSafeArea()
             }
             .toolbar(.hidden, for: .navigationBar)
-            .task(id: "\(state.center?.url ?? "")|\(state.center?.account ?? "")|\(state.invite?.ticket ?? "")") {
-                updateCachedQR(for: activeInvite?.ticket)
+            .task(id: "\(state.center?.url ?? "")|\(state.center?.account ?? "")|\(state.invite?.qrPayload ?? "")") {
+                updateCachedQR(for: activeInvite?.qrPayload)
                 await ensureCodeReady()
             }
             .task(id: "\(isLoggedIn)|\(grantInvite?.until ?? 0)|\(scenePhase == .active)") {
@@ -247,6 +237,7 @@ struct ConnectScreen: View {
                     .foregroundStyle(.secondary)
 
                 TextField(t("connectPlaceholder"), text: $partnerCode)
+                    .keyboardType(.numberPad)
                     .font(.body)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -477,8 +468,10 @@ struct ConnectScreen: View {
 
         if let center = model.state?.center {
             switch parsed {
-            case .grant where center.blocked:
-                break
+            case .grant, .short:
+                if center.blocked { break }
+                model.message = t("alreadyBound")
+                return
             default:
                 model.message = t("alreadyBound")
                 return
@@ -494,6 +487,10 @@ struct ConnectScreen: View {
         }()
 
         switch parsed {
+        case .short(let code, let origin):
+            do { try await model.joinConnection(code: code, origin: origin) }
+            catch { model.show(error) }
+
         case .grant(let url, let token):
             do {
                 try await model.redeemGrant(url: url, token: token)

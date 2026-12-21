@@ -1,3 +1,4 @@
+import base64
 import json
 import tomllib
 from pathlib import Path
@@ -49,19 +50,20 @@ class Client:
         signature = self.key.sign(f"RuxHop/center/1\0{path}\0{body}".encode()).hex()
         return {"body": body, "id": self.id, "signature": signature}
 
-    def call(self, path, code=0, **params):
+    def call(self, path, expected_code=0, **params):
         response = self.hub.post(path, json=self.packet(path, **params))
         result = response.json()
         assert set(result) == {"code", "message", "data"}
-        assert result["code"] == code, result["message"]
+        assert result["code"] == expected_code, result["message"]
         assert response.headers["cache-control"] == "no-store"
-        if code == 0 and path.startswith("/v1/auth") and "registration" in result["data"]:
+        if expected_code == 0 and path.startswith("/v1/auth") and "registration" in result["data"]:
             self.registration = result["data"]["registration"]
         return SimpleNamespace(**result["data"])
 
-    def login(self, name, username="test", **extra):
+    def login(self, name, username="test", code=0, **extra):
         return self.call(
             "/v1/auth/login",
+            code,
             username=username,
             password="example-test-password",
             name=name,
@@ -85,6 +87,46 @@ def test_sync_equal_rights_and_remove(hub):
     d.call("/v1/device/list", 403)
     Client(hub).call("/v1/auth/redeem", 401, token=grant.token, name="late", kind="web")
     assert len(b.call("/v1/device/list").members) == 3
+
+
+def test_short_connection_requires_issuer_approval_and_keeps_a_device_bound_receipt(hub):
+    issuer, observer, newcomer, other = (Client(hub) for _ in range(4))
+    issuer.login("Desktop")
+    observer.login("Phone")
+    invitation = issuer.call("/v1/connection/create")
+    assert len(invitation.code) == 9 and invitation.code.isascii() and invitation.code.isdigit()
+    params = dict(code=invitation.code, name="New phone", kind="phone")
+    request = newcomer.call("/v1/connection/request", **params)
+    assert newcomer.call("/v1/connection/request", **params).request == request.request
+    assert newcomer.call("/v1/connection/get", request=request.request).pending
+    assert len(observer.call("/v1/device/list").members) == 2
+    other.call("/v1/connection/get", 404, request=request.request)
+    observer.call("/v1/connection/answer", 404, request=request.request, accept=True)
+    assert issuer.call("/v1/connection/pending/get", code=invitation.code).requests == [{
+        "request": request.request, "name": "New phone", "kind": "phone", "verify": request.verify,
+    }]
+    issuer.call("/v1/connection/answer", request=request.request, accept=True)
+    issuer.call("/v1/connection/answer", request=request.request, accept=True)
+    approved = newcomer.call("/v1/connection/get", request=request.request)
+    assert newcomer.call("/v1/connection/get", request=request.request).registration == approved.registration
+    assert newcomer.id in {m["id"] for m in observer.call("/v1/device/list").members}
+    other.call("/v1/connection/request", 404, **params)
+
+
+def test_guest_code_preserves_guest_flow_and_removes_private_addresses(hub):
+    host, guest = Client(hub), Client(hub)
+    payload = {"owner": host.id, "nonce": "ab" * 24, "hints": ["192.168.1.2:3000"]}
+    encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+    code = "123456789"
+    guest.call("/v1/connection/guest/create", 422, code=code, ticket="ruxhop:1:" + encoded)
+    host.call("/v1/connection/guest/create", code=code, ticket="ruxhop:1:" + encoded)
+    lookup = guest.call("/v1/connection/request", code=code, name="Guest", kind="web")
+    assert lookup.guest
+    stripped = lookup.ticket.removeprefix("ruxhop:1:")
+    decoded = json.loads(base64.urlsafe_b64decode(stripped + "=" * (-len(stripped) % 4)))
+    assert decoded == {**payload, "hints": []}
+    native_lookup = guest.call("/v1/connection/request", code=code, name="Guest", kind="desktop")
+    assert native_lookup.guest and not hasattr(native_lookup, "ticket")
 
 
 def test_registration_status_recovers_a_grant_only_on_the_enrolled_device(hub):

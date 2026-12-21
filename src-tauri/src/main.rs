@@ -321,6 +321,12 @@ impl Host {
         match op {
             "center" => {
                 let request = &a["request"];
+                if matches!(
+                    request["op"].as_str(),
+                    Some("connection" | "connectionPeer")
+                ) {
+                    return app.connection_action(request.clone()).await;
+                }
                 if request["op"] == "grant" {
                     // A slow grant must not hold the host read lock against logout.
                     return app.directory_action(request.clone()).await;
@@ -336,14 +342,18 @@ impl Host {
                     .await?;
                     return Ok(self.decorate(view));
                 }
-                if matches!(request["op"].as_str(), Some("login" | "redeem")) {
+                if matches!(request["op"].as_str(), Some("login" | "redeem" | "connect")) {
                     let engine = self
                         .engine
                         .try_write()
                         .map_err(|_| anyhow::anyhow!("busy"))?;
                     ensure!(!self.queue.running() && !engine.busy(), "busy");
                     self.queue.clear()?;
-                    let result = engine.directory_action(request.clone()).await?;
+                    let result = if request["op"] == "connect" {
+                        engine.connection_action(request.clone()).await?
+                    } else {
+                        engine.directory_action(request.clone()).await?
+                    };
                     self.queue.forget_tasks();
                     return Ok(result);
                 }

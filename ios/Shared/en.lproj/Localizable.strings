@@ -71,8 +71,8 @@
 "signOut" = "Sign out";
 "signingOut" = "Signing out…";
 "passwordLogin" = "Password";
-"codeLogin" = "Code";
-"pasteGrant" = "Paste sign-in code";
+"codeLogin" = "Connection code";
+"pasteGrant" = "Enter the 9-digit connection code";
 "scanAccount" = "Scan sign-in code";
 "invalidGrant" = "Use a sign-in code from the device center.";
 "grantTitle" = "Authorize a device";
@@ -213,7 +213,7 @@
 "orUseThirdParty" = "Or sign in with";
 "useCodeLogin" = "Use sign-in code";
 "usePasswordLogin" = "Use password";
-"codeLoginTitle" = "Sign in with code";
+"codeLoginTitle" = "Join with a connection code";
 "lanOnlyMode" = "Use LAN only";
 "joinDevice" = "Join device";
 "leaveGroup" = "Leave group";
@@ -221,7 +221,7 @@
 
 "tabConnect" = "Home";
 "connectHeading" = "Connect your devices";
-"connectPlaceholder" = "Enter 6-digit or connection code";
+"connectPlaceholder" = "Enter a 9-digit connection code";
 "connectAction" = "Connect";
 "refreshCode" = "Regenerate";
 "serviceSection" = "Service";

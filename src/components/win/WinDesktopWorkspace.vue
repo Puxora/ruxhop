@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search, Trash2 } from 'lucide-vue-next'
-import type { Credentials, Grant, LinkProof } from '../../account'
+import type { ConnectionInvite, Credentials, LinkProof } from '../../account'
 import { accountLabelFor, accountProviderFor } from '../../pool/providers'
 import type { Device, Job, UpdateInfo, UpdateState, View } from '../../desktop'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
@@ -79,13 +79,14 @@ const props = defineProps<{
   jobPeerName: (job: Job) => string
   canRevealJob: (job: Job) => boolean
   ensureLanCode: (fresh?: boolean) => Promise<boolean>
-  issueGrant: (fresh?: boolean) => Promise<Grant>
+  issueGrant: (fresh?: boolean) => Promise<ConnectionInvite>
   signIn: (data: Credentials) => Promise<void>
   linkIdentity: (proof: LinkProof) => Promise<void>
   updatePool: (community: boolean) => Promise<void>
   rename: (v: string) => Promise<void>
   logout: () => Promise<void>
   joinWithTicket: (ticket: string) => Promise<boolean>
+  connectShort: (code: string, name: string, origin?: string) => Promise<boolean>
   copyClipboard: (id: string) => Promise<boolean>
 }>()
 
@@ -314,13 +315,14 @@ async function handleConnectCode(raw: string) {
     emit('notify', t('error.bound'))
     return false
   }
-  if (props.view?.center?.blocked && parsed.kind !== 'grant') {
+  if (props.view?.center?.blocked && parsed.kind !== 'grant' && parsed.kind !== 'short') {
     emit('notify', t('error.removed'))
     return false
   }
 
   connecting.value = true
   try {
+    if (parsed.kind === 'short') return await props.connectShort(parsed.code, localName.value, parsed.url)
     if (parsed.kind === 'grant') {
       await props.signIn({
         op: 'redeem',

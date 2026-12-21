@@ -34,8 +34,13 @@ class CenterAddressTest {
 
     @Test
     fun parsesAndFormatsConnectionCodesConsistentlyWithIos() {
-        assertEquals("123 456", formatLanCode("123456"))
-        assertEquals("ABCD · 5678", formatGrantPreview("abcd12345678"))
+        assertEquals("123 456", formatConnectionCode("123456"))
+        assertEquals("012 345 678", formatConnectionCode("012345678"))
+        assertEquals(ParsedConnectionCode.Short("012345678"), parseConnectionCode("012 345 678"))
+        assertEquals(
+            ParsedConnectionCode.Short("012345678", "https://center.example:8443"),
+            parseConnectionCode(encodeConnectionCode("https://center.example:8443", "012345678")),
+        )
         assertEquals(ParsedConnectionCode.Lan("123456"), parseConnectionCode("123-456"))
         assertEquals(ParsedConnectionCode.Ticket("ruxhop:1:abc"), parseConnectionCode("ruxhop:1:abc"))
 

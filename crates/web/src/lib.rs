@@ -173,6 +173,9 @@ impl Guest {
                     | "/v1/device/remove"
                     | "/v1/device/rename"
                     | "/v1/grant/create"
+                    | "/v1/connection/create"
+                    | "/v1/connection/pending/get"
+                    | "/v1/connection/answer"
                     | "/v1/pool/preference/update"
                     | "/v1/oauth/link/confirm"
             )
@@ -340,6 +343,8 @@ impl LoginKey {
             "/v1/auth/login"
                 | "/v1/auth/redeem"
                 | "/v1/auth/registration/get"
+                | "/v1/connection/request"
+                | "/v1/connection/get"
                 | "/v1/device/remove"
         ) {
             return Err("denied".into());

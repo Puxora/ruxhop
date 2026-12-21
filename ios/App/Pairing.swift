@@ -22,6 +22,10 @@ struct InviteCard: View {
                         .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
                 }
+                if let code = invite.code {
+                    Text(ServiceConfig.formatConnectionCode(code))
+                        .font(.title2.monospacedDigit().weight(.semibold))
+                }
                 Text(t(account ? "grantHint" : "newinvite"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -29,7 +33,7 @@ struct InviteCard: View {
                     .padding(.horizontal, 12)
                 Button {
                     UIPasteboard.general.setItems(
-                        [["public.utf8-plain-text": invite.ticket]],
+                        [["public.utf8-plain-text": invite.code ?? invite.ticket]],
                         options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)]
                     )
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -60,7 +64,7 @@ struct InviteCard: View {
 
     private var code: UIImage? {
         let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(invite.ticket.utf8)
+        filter.message = Data(invite.qrPayload.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage,
               let bitmap = CIContext().createCGImage(output, from: output.extent) else { return nil }
@@ -72,8 +76,9 @@ struct ScannerScreen: View {
     var account = false
     var anyCode = false
     private var prefixes: [String] {
-        if anyCode { return ["ruxhop:login:1:", "ruxhop:1:"] }
-        return [account ? "ruxhop:login:1:" : "ruxhop:1:"]
+        let connection = ["ruxhop:connect:1:", "https://", "http://"]
+        if anyCode { return connection + ["ruxhop:login:1:", "ruxhop:1:"] }
+        return connection + [account ? "ruxhop:login:1:" : "ruxhop:1:"]
     }
     let result: (String?) -> Void
     @Environment(\.dismiss) var dismiss

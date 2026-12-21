@@ -73,6 +73,8 @@ pub struct Engine {
     http: center::Http,
     limit: Arc<Semaphore>,
     hints: Mutex<HashMap<String, (SocketAddr, u64)>>,
+    #[cfg(not(target_os = "ios"))]
+    bonjour: bonjour::Bonjour,
     conns: Mutex<HashMap<String, Arc<ruxhop_wire::routes::Tracked>>>,
     clipboard_tx: tokio::sync::broadcast::Sender<clipboard::ClipboardEvent>,
     incoming_tx: tokio::sync::broadcast::Sender<Value>,
@@ -123,6 +125,8 @@ impl Engine {
             management: Default::default(),
             limit: Arc::new(Semaphore::new(24)),
             hints: Mutex::new(HashMap::new()),
+            #[cfg(not(target_os = "ios"))]
+            bonjour: Default::default(),
             conns: Mutex::new(HashMap::new()),
             clipboard_tx: tokio::sync::broadcast::channel(32).0,
             incoming_tx: tokio::sync::broadcast::channel(512).0,
@@ -260,6 +264,7 @@ impl Engine {
             | "credentials"
             | "centerConnect"
             | "centerTimeout"
+            | "connectionCodeBusy"
             | "registrationPending"
             | "rate"
             | "conflict"
@@ -277,3 +282,5 @@ impl Engine {
         }
     }
 }
+#[cfg(not(target_os = "ios"))]
+mod bonjour;

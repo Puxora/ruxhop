@@ -2,10 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, Cloud, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
-import type { Center, Credentials, Grant, LinkProof, Provider } from '../../account'
+import type { Center, ConnectionInvite, Credentials, Grant, LinkProof, Provider } from '../../account'
 import { accountLabelFor, accountProviderFor } from '../../pool/providers'
 import { finishLogin, takeIntent } from '../../pool/oauth'
-import { parseConnectionCode } from '../../utils/connectionCode'
+import { connectionLink, parseConnectionCode } from '../../utils/connectionCode'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
 import { isWebCopyableImage } from '../../utils/image'
 import type { LinkInfo } from '../../utils/links'
@@ -94,7 +94,8 @@ const props = defineProps<{
   dragActive?: boolean
   miniTransfer?: { label: string; percent: number }
   formatTime: (secs: number) => string
-  issueGrant: () => Promise<Grant>
+  issueGrant: () => Promise<ConnectionInvite>
+  connectWithCode: (code: string) => Promise<boolean>
   signIn: (data: Credentials) => Promise<void>
   retryRegistration?: () => Promise<void>
   linkIdentity: (proof: LinkProof) => Promise<void>
@@ -259,24 +260,32 @@ async function handleConnectCode(raw: string) {
     return
   }
 
-  if (parsed.kind === 'grant') {
+  if (parsed.kind === 'grant' || parsed.kind === 'short') {
     if (props.directory) {
       emit('notify', t('error.bound'))
       return
     }
-    if (parsed.url !== location.origin) {
+    if (parsed.url && parsed.url !== location.origin) {
+      if (parsed.kind === 'short') {
+        location.assign(connectionLink(parsed.url, parsed.code))
+        return
+      }
       emit('notify', t('error.wrongServer'))
       return
     }
     connecting.value = true
     try {
-      await props.signIn({
-        op: 'redeem',
-        url: parsed.url,
-        token: parsed.token,
-        name: props.deviceName.trim() || t('defaultName'),
-        remember: true,
-      })
+      if (parsed.kind === 'short') {
+        if (!await props.connectWithCode(parsed.code)) return
+      } else {
+        await props.signIn({
+          op: 'redeem',
+          url: parsed.url,
+          token: parsed.token,
+          name: props.deviceName.trim() || t('defaultName'),
+          remember: true,
+        })
+      }
       activeNav.value = 'devices'
     } catch (e) {
       const key = typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'error.failed'
@@ -293,6 +302,16 @@ async function handleConnectCode(raw: string) {
   }
   await props.joinGuestWithCode(parsed.ticket)
 }
+
+watch(() => props.restoring, (restoring) => {
+  if (restoring) return
+  const params = new URLSearchParams(location.hash.slice(1))
+  const code = params.get('connect')
+  if (code) {
+    history.replaceState(history.state, '', location.pathname + location.search)
+    void handleConnectCode(code)
+  }
+}, { immediate: true })
 
 async function handleSignIn(data: Credentials) {
   await props.signIn(data)

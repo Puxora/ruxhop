@@ -58,6 +58,7 @@ import app.ruxhop.android.core.Center
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.DeviceRequest
 import app.ruxhop.android.core.Invite
+import app.ruxhop.android.core.formatConnectionCode
 import app.ruxhop.android.ui.theme.RuxHopUi
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
@@ -104,7 +105,7 @@ internal fun InviteCardSheet(
     dismiss: () -> Unit,
 ) {
     val palette = RuxHopUi.palette
-    val ticket = invite.ticket ?: return
+    val ticket = invite.qrPayload ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var copied by remember { mutableStateOf(false) }
 
@@ -174,6 +175,10 @@ internal fun InviteCardSheet(
                     }
                 }
                 Text(
+                    text = formatConnectionCode(invite.code.orEmpty()),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
                     text = stringResource(R.string.grant_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -181,7 +186,7 @@ internal fun InviteCardSheet(
                 )
                 Button(
                     onClick = {
-                        onCopy(ticket)
+                        onCopy(invite.code ?: ticket)
                         copied = true
                     },
                     shape = CircleShape,

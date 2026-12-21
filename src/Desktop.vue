@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { UploadCloud } from 'lucide-vue-next'
 import QRCode from 'qrcode'
 import { invoke } from '@tauri-apps/api/core'
-import type { Center, Credentials, Grant, LinkProof } from './account'
+import type { Center, ConnectionInvite, Credentials, LinkProof } from './account'
 import type { ClipboardDisplayItem } from './components/ClipboardPanel.vue'
 import DesktopModals from './components/DesktopModals.vue'
 import type { StageMode } from './components/TransferStage.vue'
@@ -18,7 +18,8 @@ import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './
 import { incomingBytes, summarizeBatch } from './utils/transfers'
 import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
-import { centerLinkContext, normalizeCenterUrl } from './composables/useServiceConfig'
+import { centerLinkContext, normalizeCenterUrl, useServiceConfig } from './composables/useServiceConfig'
+import { connectionLink, parseConnectionCode } from './utils/connectionCode'
 import { linkLabel } from './utils/links'
 import { size } from './i18n'
 import { formatMiddleEllipsis, groupByDate } from './utils/format'
@@ -69,6 +70,7 @@ const alias = ref('')
 const auto = ref(false)
 const joinTicket = ref('')
 const qr = ref('')
+const { activeCenterUrl } = useServiceConfig()
 
 // Immersive transfer stage state
 const stagePeerId = ref('')
@@ -474,7 +476,7 @@ const updatePool = async (community: boolean) => {
 }
 const { issue, clear: clearGrants } = useDesktopGrants(
   () => v.value,
-  () => invoke<Grant>('device', { args: { op: 'center', request: { op: 'grant' } } }),
+  () => invoke<ConnectionInvite>('device', { args: { op: 'center', request: { op: 'connection' } } }),
 )
 const fmt = (secs: number) =>
   new Date(secs * 1000).toLocaleString(locale.value, {
@@ -668,7 +670,31 @@ async function ensureLanCode(fresh = false): Promise<boolean> {
     const localName = preferredLoginName.value || t('defaultName')
     if (!(await act('create', { name: localName, kind: 'desktop' }))) return false
   }
+  if (v.value?.internet && activeCenterUrl.value) {
+    try {
+      await center({ op: 'connectionPeer', url: normalizeCenterUrl(activeCenterUrl.value), fresh })
+      return true
+    } catch {
+      await act('view')
+      if (v.value?.invite && !v.value.invite.guest) return true
+    }
+  }
   return act(fresh ? 'invite' : 'keepInvite')
+}
+
+async function connectShort(code: string, name: string, origin?: string) {
+  const address = origin ?? v.value?.center?.url ?? activeCenterUrl.value
+  let url: string | undefined
+  try {
+    if (address) url = normalizeCenterUrl(address)
+  } catch (error) {
+    if (origin) throw error
+  }
+  const result = await center<{ guest?: boolean }>({
+    op: 'connect', url, code, name, kind: 'desktop', centerOnly: Boolean(origin),
+  })
+  if (result.guest && url) await openExternal(connectionLink(url, code))
+  return true
 }
 
 async function joinWithTicket(ticket: string) {
@@ -685,22 +711,38 @@ function close() {
 }
 
 async function inviteGuest() {
-  if (await act('invite')) panel.value = 'invite'
+  try {
+    const address = v.value?.center?.url ?? activeCenterUrl.value
+    await center({ op: 'connectionPeer', url: normalizeCenterUrl(address), guest: true, fresh: true })
+    panel.value = 'invite'
+  } catch (error) {
+    const key = typeof error === 'string' && te('error.' + error) ? 'error.' + error : 'error.failed'
+    notify(t(key))
+  }
 }
 
 async function submitJoin() {
   const ticket = joinTicket.value.trim()
   if (!ticket) return
   const localName = v.value?.me?.trim() || preferredLoginName.value || t('defaultName')
-  if (await act('join', { name: localName, kind: 'desktop', ticket })) {
-    joinTicket.value = ''
-    panel.value = ''
+  try {
+    const parsed = parseConnectionCode(ticket)
+    const joined = parsed?.kind === 'short'
+      ? await connectShort(parsed.code, localName, parsed.url)
+      : await joinWithTicket(parsed?.kind === 'lan' ? parsed.code : ticket)
+    if (joined) {
+      joinTicket.value = ''
+      panel.value = ''
+    }
+  } catch (error) {
+    const key = typeof error === 'string' && te('error.' + error) ? 'error.' + error : 'error.failed'
+    notify(t(key))
   }
 }
 
 async function copy() {
   try {
-    await navigator.clipboard.writeText(v.value?.invite?.ticket ?? '')
+    await navigator.clipboard.writeText(v.value?.invite?.code ?? '')
     notify(t('copied'))
   } catch {
     notify(t('error.failed'))
@@ -821,7 +863,10 @@ watch(
 )
 
 watch(
-  () => v.value?.invite?.ticket,
+  () => {
+    const invite = v.value?.invite
+    return invite?.url ? connectionLink(invite.url, invite.code) : invite?.ticket
+  },
   async (data) => {
     if (!data) {
       qr.value = ''
@@ -924,6 +969,7 @@ watch(
     :rename="rename"
     :logout="logout"
     :join-with-ticket="joinWithTicket"
+    :connect-short="connectShort"
     :copy-clipboard="handleCopyClipboard"
     @update:settings-open="emit('update:settingsOpen', $event)"
     @nav-change="(nav) => (activeNav = nav)"

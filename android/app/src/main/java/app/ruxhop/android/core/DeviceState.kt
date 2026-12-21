@@ -112,7 +112,12 @@ internal data class Invite(
     val ticket: String? = null,
     val code: String? = null,
     val until: Long? = null,
-)
+    val url: String? = null,
+    val guest: Boolean = false,
+) {
+    val qrPayload: String?
+        get() = if (url != null && code != null) encodeConnectionCode(url, code) else ticket
+}
 
 @Serializable
 internal data class DeviceRequest(

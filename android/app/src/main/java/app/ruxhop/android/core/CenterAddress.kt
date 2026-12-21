@@ -9,7 +9,9 @@ import java.util.Locale
 internal const val OFFICIAL_CENTER = "https://app.ruxhop.com"
 internal const val LOGIN_PREFIX = "ruxhop:login:1:"
 internal const val LAN_TICKET_PREFIX = "ruxhop:1:"
+internal const val CONNECTION_PREFIX = "ruxhop:connect:1:"
 internal val grantToken = Regex("[a-fA-F0-9]{64}")
+private val shortCode = Regex("[0-9]{9}")
 
 internal enum class ServiceMode {
     Official,
@@ -18,6 +20,7 @@ internal enum class ServiceMode {
 
 internal sealed interface ParsedConnectionCode {
     data class Lan(val code: String) : ParsedConnectionCode
+    data class Short(val code: String, val url: String? = null) : ParsedConnectionCode
     data class Ticket(val ticket: String) : ParsedConnectionCode
     data class Grant(val url: String, val token: String) : ParsedConnectionCode
 }
@@ -44,24 +47,44 @@ internal fun centerOrigin(address: String): String {
 internal fun normalizeOriginOrNull(address: String): String? =
     runCatching { centerOrigin(address) }.getOrNull()
 
-internal fun formatLanCode(code: String): String {
-    val digits = code.filter(Char::isDigit)
-    return if (digits.length == 6) "${digits.substring(0, 3)} ${digits.substring(3)}" else code
+internal fun formatConnectionCode(code: String): String {
+    val digits = code.filterNot(Char::isWhitespace)
+    return if (digits.length in setOf(6, 9) && digits.all { it in '0'..'9' }) {
+        digits.chunked(3).joinToString(" ")
+    } else code
 }
 
-internal fun formatGrantPreview(token: String): String {
-    val clean = token.trim().uppercase(Locale.ROOT)
-    if (clean.length <= 10) return clean
-    return "${clean.take(4)} · ${clean.takeLast(4)}"
-}
+internal fun encodeConnectionCode(url: String, code: String): String =
+    CONNECTION_PREFIX + Base64.getEncoder().encodeToString(
+        wireJson.encodeToString(ListSerializer(String.serializer()), listOf(url, code)).toByteArray(),
+    )
 
 internal fun parseConnectionCode(raw: String): ParsedConnectionCode? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return null
 
-    val compact = trimmed.replace(" ", "").replace("-", "")
-    if (compact.length == 6 && compact.all(Char::isDigit)) {
+    val compact = trimmed.filterNot { it.isWhitespace() || it == '-' }
+    if (shortCode.matches(compact)) return ParsedConnectionCode.Short(compact)
+    if (compact.length == 6 && compact.all { it in '0'..'9' }) {
         return ParsedConnectionCode.Lan(compact)
+    }
+    if (trimmed.startsWith(CONNECTION_PREFIX) && trimmed.length <= 1024) {
+        return runCatching {
+            val bytes = Base64.getDecoder().decode(trimmed.removePrefix(CONNECTION_PREFIX))
+            val fields = wireJson.decodeFromString(ListSerializer(String.serializer()), bytes.toString(Charsets.UTF_8))
+            if (fields.size != 2 || !shortCode.matches(fields[1])) return null
+            ParsedConnectionCode.Short(fields[1], centerOrigin(fields[0]))
+        }.getOrNull()
+    }
+    if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+        return runCatching {
+            val uri = URI(trimmed)
+            val fragment = uri.fragment.orEmpty()
+            val code = fragment.removePrefix("connect=")
+            if (uri.userInfo != null || uri.path != "/" || code == fragment || !shortCode.matches(code)) return null
+            val origin = centerOrigin(URI(uri.scheme, null, uri.host, uri.port, null, null, null).toString())
+            ParsedConnectionCode.Short(code, origin)
+        }.getOrNull()
     }
 
     if (trimmed.startsWith(LOGIN_PREFIX)) {

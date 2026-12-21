@@ -9,6 +9,7 @@ enum ServiceMode: String, CaseIterable, Identifiable {
 
 enum ParsedConnectionCode {
     case lan(code: String)
+    case short(code: String, url: String?)
     case ticket(ticket: String)
     case grant(url: String, token: String)
 }
@@ -91,28 +92,45 @@ final class ServiceConfig: ObservableObject {
         return normalized == officialCenterURL || normalized.hasPrefix(officialCenterURL + "/")
     }
 
-    nonisolated static func formatLanCode(_ code: String) -> String {
-        let digits = code.filter(\.isNumber)
-        if digits.count == 6 {
-            return "\(digits.prefix(3)) \(digits.suffix(3))"
-        }
-        return code
-    }
-
-    nonisolated static func formatGrantPreview(_ token: String) -> String {
-        let clean = token.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if clean.count <= 10 { return clean }
-        return "\(clean.prefix(4)) · \(clean.suffix(4))"
+    nonisolated static func formatConnectionCode(_ code: String) -> String {
+        let digits = Array(code.filter { !$0.isWhitespace })
+        guard digits.count == 6 || digits.count == 9 else { return code }
+        return stride(from: 0, to: digits.count, by: 3).map {
+            String(digits[$0..<$0 + 3])
+        }.joined(separator: " ")
     }
 
     nonisolated static func parseConnectionCode(_ raw: String) -> ParsedConnectionCode? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        let compact = trimmed.replacingOccurrences(of: " ", with: "")
-            .replacingOccurrences(of: "-", with: "")
-        if compact.count == 6 && compact.allSatisfy(\.isNumber) {
-            return .lan(code: compact)
+        let compact = trimmed.filter { !$0.isWhitespace && $0 != "-" }
+        if compact.utf8.allSatisfy({ (48...57).contains($0) }) {
+            if compact.count == 9 { return .short(code: compact, url: nil) }
+            if compact.count == 6 { return .lan(code: compact) }
+        }
+        let prefix = "ruxhop:connect:1:"
+        if trimmed.hasPrefix(prefix) {
+            guard trimmed.count <= 1024,
+                  let data = Data(base64Encoded: String(trimmed.dropFirst(prefix.count))),
+                  let parts = try? JSONSerialization.jsonObject(with: data) as? [String],
+                  parts.count == 2, let url = OAuthSession.normalizeOrigin(parts[0]),
+                  parts[1].utf8.count == 9, parts[1].utf8.allSatisfy({ (48...57).contains($0) })
+            else { return nil }
+            return .short(code: parts[1], url: url)
+        }
+        if let link = URLComponents(string: trimmed), let scheme = link.scheme,
+           ["http", "https"].contains(scheme), link.user == nil, link.password == nil,
+           link.path == "/", let fragment = link.fragment, fragment.hasPrefix("connect=") {
+            let code = String(fragment.dropFirst("connect=".count))
+            var origin = link
+            origin.path = ""
+            origin.fragment = nil
+            origin.query = nil
+            if code.utf8.count == 9, code.utf8.allSatisfy({ (48...57).contains($0) }),
+               let address = origin.string.flatMap(OAuthSession.normalizeOrigin) {
+                return .short(code: code, url: address)
+            }
         }
 
         if trimmed.hasPrefix("ruxhop:login:1:") {

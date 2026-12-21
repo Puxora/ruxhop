@@ -1,4 +1,4 @@
-type Signer = { id: string; sign(path: string, body: string): string }
+export type Signer = { id: string; sign(path: string, body: string): string }
 
 const REGISTRATION = '/v1/auth/registration/get'
 const REDEEM = '/v1/auth/redeem'
@@ -47,7 +47,11 @@ export async function post<T>(
     if (path === REGISTRATION && (response.status === 404 || response.status === 405)) throw 'unsupported'
     const data = await response.json()
     if (response.ok && data.code === 0) return data.data as T
-    if (response.status === data.code) throw errors[data.code] || 'centerOffline'
+    if (response.status === data.code) {
+      const reason = data.data?.reason
+      if (path.startsWith('/v1/connection/') && (reason === 'invite' || reason === 'denied')) throw reason
+      throw errors[data.code] || 'centerOffline'
+    }
     throw 'centerOffline'
   } catch (error) {
     if (typeof error === 'string') throw error

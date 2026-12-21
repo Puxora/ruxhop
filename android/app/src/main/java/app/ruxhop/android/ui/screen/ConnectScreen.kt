@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -75,8 +76,7 @@ import androidx.compose.ui.unit.sp
 import app.ruxhop.android.R
 import app.ruxhop.android.core.DeviceState
 import app.ruxhop.android.core.Invite
-import app.ruxhop.android.core.formatGrantPreview
-import app.ruxhop.android.core.formatLanCode
+import app.ruxhop.android.core.formatConnectionCode
 import app.ruxhop.android.ui.CircularIconButton
 import app.ruxhop.android.ui.GroupedCard
 import app.ruxhop.android.ui.SmallSpinner
@@ -116,22 +116,9 @@ internal fun ConnectScreen(
     val isLoggedIn = state.center != null
     val activeInvite = if (isLoggedIn) grantInvite else state.invite
 
-    val displayCode = remember(isLoggedIn, grantInvite?.code, state.invite?.code) {
-        if (isLoggedIn) {
-            val token = grantInvite?.code.orEmpty()
-            if (token.isNotEmpty()) formatGrantPreview(token) else ""
-        } else {
-            val code = state.invite?.code.orEmpty()
-            if (code.isNotEmpty()) formatLanCode(code) else ""
-        }
-    }
-
-    val copyPayload = remember(isLoggedIn, grantInvite?.ticket, state.invite) {
-        if (isLoggedIn) grantInvite?.ticket.orEmpty()
-        else state.invite?.code ?: state.invite?.ticket.orEmpty()
-    }
-
-    val ticket = activeInvite?.ticket.orEmpty()
+    val copyPayload = activeInvite?.code.orEmpty()
+    val displayCode = formatConnectionCode(copyPayload)
+    val ticket = activeInvite?.qrPayload.orEmpty()
     val qrBitmap = remember(ticket) {
         if (ticket.isEmpty()) {
             null
@@ -399,7 +386,7 @@ internal fun ConnectScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),
                             cursorBrush = SolidColor(accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(onGo = { if (canSubmit) triggerSubmit(partnerCode) }),
                             modifier = Modifier.weight(1f),
                             decorationBox = { innerTextField ->

@@ -17,6 +17,7 @@ struct RuxHopApp: App {
 @MainActor
 final class DeviceModel: ObservableObject {
     let client = DeviceClient()
+    private let localDiscovery = LocalConnectionDiscovery()
     @Published var state: DeviceState?
     @Published private(set) var startupError: String?
     @Published var message: String? {
@@ -88,6 +89,7 @@ final class DeviceModel: ObservableObject {
             initializedJobs = true
         }
         seenIncomingJobIDs = incomingIDs
+        localDiscovery.publish(next.center == nil ? next.invite : nil, id: next.id)
         state = next
     }
 
@@ -121,6 +123,26 @@ final class DeviceModel: ObservableObject {
         activeTab = .devices
     }
 
+    func joinConnection(code: String, origin: String?) async throws {
+        let name = state?.me?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let url = origin ?? OAuthSession.normalizeOrigin(state?.center?.url ?? ServiceConfig.shared.activeCenterURL)
+        var request: [String: Any] = [
+            "op": "connect", "code": code, "name": name.isEmpty ? t("device") : name,
+            "kind": "phone", "centerOnly": origin != nil, "remember": true,
+        ]
+        if let url { request["url"] = url }
+        if origin == nil, state?.center == nil, let peer = await localDiscovery.find(code) {
+            request["local"] = ["id": peer.id, "hints": peer.hints]
+        }
+        let (next, guest) = try await client.connect(request)
+        apply(next)
+        if guest, let url, var link = URLComponents(string: url) {
+            link.path = "/"
+            link.fragment = "connect=\(code)"
+            if let value = link.url { UIApplication.shared.open(value) }
+        }
+    }
+
     func changeNetwork(_ value: Bool) {
         guard !sending, state?.requests.isEmpty == true, state?.jobs.isEmpty == true else {
             message = t("busy")
@@ -136,6 +158,16 @@ final class DeviceModel: ObservableObject {
         do {
             if state?.me == nil {
                 apply(try await client.call("create", ["name": t("device"), "kind": "phone"]))
+            }
+            if state?.internet == true,
+               let url = OAuthSession.normalizeOrigin(ServiceConfig.shared.activeCenterURL) {
+                do {
+                    apply(try await client.account(["op": "connectionPeer", "url": url, "fresh": fresh]))
+                    return true
+                } catch {
+                    apply(try await client.call("view"))
+                    if state?.invite != nil { return true }
+                }
             }
             apply(try await client.call(fresh ? "invite" : "keepInvite"))
             return true

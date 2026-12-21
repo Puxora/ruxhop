@@ -71,8 +71,8 @@
 "signOut" = "退出登录";
 "signingOut" = "正在退出…";
 "passwordLogin" = "账号密码";
-"codeLogin" = "授权码";
-"pasteGrant" = "粘贴登录授权码";
+"codeLogin" = "连接码";
+"pasteGrant" = "输入 9 位连接码";
 "scanAccount" = "扫描登录二维码";
 "invalidGrant" = "请使用设备中心生成的登录授权码。";
 "grantTitle" = "授权新设备";
@@ -213,7 +213,7 @@
 "orUseThirdParty" = "或使用第三方登录";
 "useCodeLogin" = "使用授权码登录";
 "usePasswordLogin" = "使用账号密码登录";
-"codeLoginTitle" = "使用授权码登录";
+"codeLoginTitle" = "使用连接码加入";
 "lanOnlyMode" = "仅使用局域网传输";
 "joinDevice" = "加入设备";
 "leaveGroup" = "退出设备组";
@@ -221,7 +221,7 @@
 
 "tabConnect" = "首页";
 "connectHeading" = "连接你的设备";
-"connectPlaceholder" = "输入 6 位码或设备连接码";
+"connectPlaceholder" = "输入 9 位连接码";
 "connectAction" = "连接";
 "refreshCode" = "重新生成";
 "serviceSection" = "服务来源";

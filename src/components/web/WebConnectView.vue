@@ -3,15 +3,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, ChevronRight, Cloud, Copy, Link2, Loader2, QrCode, RefreshCw, X } from 'lucide-vue-next'
 import QRCode from 'qrcode'
-import { encodeGrant, type Center, type Grant } from '../../account'
-import { formatGrantPreview } from '../../utils/connectionCode'
+import type { Center, ConnectionInvite } from '../../account'
+import { encodeConnectionCode, formatConnectionCode } from '../../utils/connectionCode'
 import Scanner from '../../Scanner.vue'
 
 const props = defineProps<{
   center?: Center
   busy?: boolean
   errorHint?: string
-  issueGrant: () => Promise<Grant>
+  issueGrant: () => Promise<ConnectionInvite>
 }>()
 
 const emit = defineEmits<{
@@ -29,8 +29,7 @@ const loading = ref(false)
 const errorText = ref('')
 const qrUrl = ref('')
 
-const grantFull = ref('')
-const grantToken = ref('')
+const code = ref('')
 const grantExpires = ref(0)
 
 let copyTimer = 0
@@ -41,7 +40,7 @@ let unmounted = false
 const isLoggedIn = computed(() => Boolean(props.center))
 const isTemporary = computed(() => Boolean(props.center?.temporary))
 
-const displayCode = computed(() => (grantToken.value ? formatGrantPreview(grantToken.value) : ''))
+const displayCode = computed(() => formatConnectionCode(code.value))
 const ready = computed(() => Boolean(partnerCode.value.trim()) && !props.busy)
 
 async function renderQr(payload: string) {
@@ -82,8 +81,7 @@ async function generateCode(options: { silent?: boolean } = {}) {
   const silent = options.silent ?? false
   clearGrantTimer()
   if (!isLoggedIn.value || isTemporary.value || !props.center) {
-    grantFull.value = ''
-    grantToken.value = ''
+    code.value = ''
     grantExpires.value = 0
     qrUrl.value = ''
     errorText.value = ''
@@ -97,9 +95,8 @@ async function generateCode(options: { silent?: boolean } = {}) {
   try {
     const g = await props.issueGrant()
     if (unmounted || seq !== grantRequestSeq) return
-    const encoded = encodeGrant(props.center.url, g.token)
-    grantFull.value = encoded
-    grantToken.value = g.token
+    const encoded = encodeConnectionCode(props.center.url, g.code)
+    code.value = g.code
     grantExpires.value = g.expires
     errorText.value = ''
     await renderQr(encoded)
@@ -109,8 +106,7 @@ async function generateCode(options: { silent?: boolean } = {}) {
     const expiredNow = !grantExpires.value || grantExpires.value <= Math.floor(Date.now() / 1000)
     if (!silent || expiredNow) {
       if (expiredNow) {
-        grantFull.value = ''
-        grantToken.value = ''
+        code.value = ''
         grantExpires.value = 0
         qrUrl.value = ''
       }
@@ -124,8 +120,8 @@ async function generateCode(options: { silent?: boolean } = {}) {
 function handleVisibilityChange() {
   if (document.visibilityState !== 'visible' || !isLoggedIn.value || isTemporary.value) return
   const nowSec = Math.floor(Date.now() / 1000)
-  if (!grantToken.value || grantExpires.value <= nowSec + 10) {
-    void generateCode({ silent: Boolean(grantToken.value) })
+  if (!code.value || grantExpires.value <= nowSec + 10) {
+    void generateCode({ silent: Boolean(code.value) })
   }
 }
 
@@ -151,9 +147,9 @@ onBeforeUnmount(() => {
 })
 
 async function handleCopy() {
-  if (!grantFull.value) return
+  if (!code.value) return
   try {
-    await navigator.clipboard.writeText(grantFull.value)
+    await navigator.clipboard.writeText(code.value)
     copied.value = true
     window.clearTimeout(copyTimer)
     copyTimer = window.setTimeout(() => {
@@ -265,6 +261,7 @@ function onScanned(value: string) {
               <input
                 v-model="partnerCode"
                 type="text"
+          inputmode="numeric"
                 class="web-input-field"
                 :placeholder="t('connectPeerPlaceholder')"
                 :aria-label="t('connectPeerPlaceholder')"

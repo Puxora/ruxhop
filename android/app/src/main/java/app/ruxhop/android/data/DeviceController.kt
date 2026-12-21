@@ -51,6 +51,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.put
 import java.io.File
 import java.security.SecureRandom
@@ -451,7 +453,22 @@ internal class DeviceController(private val context: Context) {
                             put("kind", "phone")
                         }
                     }
-                    repository.action(if (fresh) "invite" else "keepInvite")
+                    val url = normalizeOriginOrNull(activeCenterUrl)
+                    var published = false
+                    if (snapshot.value?.internet == true && url != null) {
+                        try {
+                            repository.center("connectionPeer") {
+                                put("url", url)
+                                put("fresh", fresh)
+                            }
+                            published = true
+                        } catch (failure: Exception) {
+                            if (failure is CancellationException) throw failure
+                            refreshSnapshot()
+                            published = snapshot.value?.invite?.guest == false
+                        }
+                    }
+                    if (!published) repository.action(if (fresh) "invite" else "keepInvite")
                     refreshSnapshot()
                     heroCodeError.value = null
                 } catch (failure: Exception) {
@@ -478,12 +495,35 @@ internal class DeviceController(private val context: Context) {
         }
         val current = snapshot.value
         val center = current?.center
-        if (center != null && (!center.blocked || parsed !is ParsedConnectionCode.Grant)) {
+        if (center != null && (!center.blocked ||
+                (parsed !is ParsedConnectionCode.Grant && parsed !is ParsedConnectionCode.Short))) {
             notices.tryEmit(R.string.already_bound)
             return false
         }
         val devName = current?.me?.trim()?.takeIf { it.isNotEmpty() } ?: repository.deviceName
         return when (parsed) {
+            is ParsedConnectionCode.Short -> {
+                try {
+                    ensureStarted()
+                    val url = parsed.url ?: normalizeOriginOrNull(center?.url ?: activeCenterUrl)
+                    val result = repository.center("connect") {
+                        if (url != null) put("url", url)
+                        put("code", parsed.code)
+                        put("name", devName)
+                        put("kind", "phone")
+                        put("centerOnly", parsed.url != null)
+                    }.jsonObject
+                    refreshSnapshot()
+                    if (result["guest"]?.jsonPrimitive?.booleanOrNull == true && url != null) {
+                        openBrowserTab("$url/#connect=${parsed.code}".toUri())
+                    }
+                    true
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    report(failure)
+                    false
+                }
+            }
             is ParsedConnectionCode.Grant -> {
                 if (changing.value) return false
                 changing.value = true

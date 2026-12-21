@@ -308,6 +308,8 @@ async fn relay_only_invite_and_transfer() {
             http: Default::default(),
             limit: Arc::new(Semaphore::new(10)),
             hints: Mutex::new(HashMap::new()),
+            #[cfg(not(target_os = "ios"))]
+            bonjour: Default::default(),
             conns: Mutex::new(HashMap::new()),
             clipboard_tx: tokio::sync::broadcast::channel(32).0,
             incoming_tx: tokio::sync::broadcast::channel(512).0,
@@ -403,13 +405,21 @@ async fn lan_locator_requires_matching_channel_confirmation() {
     a.create("Admin", "desktop").unwrap();
     a.invite().unwrap();
     let locator = a.view()["invite"]["code"].as_str().unwrap().to_owned();
+    assert_eq!(locator.len(), 9);
     // Model a delivered multicast packet, and use real QUIC for the full exchange.
     local(&a, &b);
     b.hints.lock().unwrap().insert(
         format!("{locator}:{}", a.id()),
         (SocketAddr::from(([127, 0, 0, 1], a.port())), now()),
     );
-    b.begin_join(&locator, "Work", "desktop").unwrap();
+    let typed = format!("{} {} {}", &locator[..3], &locator[3..6], &locator[6..]);
+    let result = b
+        .connection_action(json!({
+            "op": "connect", "code": typed, "name": "Work", "kind": "desktop",
+        }))
+        .await
+        .unwrap();
+    assert_eq!(result["local"], true);
     let inbound = wait(&a, |state| state["requests"][0]["type"] == "join").await;
     let local_code = inbound["requests"][0]["code"].clone();
     assert_eq!(local_code, b.view()["joining"]);

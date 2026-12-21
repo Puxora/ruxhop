@@ -9,7 +9,7 @@
 
     <string name="loading">Preparing…</string>
     <string name="connect_heading">Connect your devices</string>
-    <string name="connect_placeholder">Enter 6-digit or connection code</string>
+    <string name="connect_placeholder">Enter a 9-digit connection code</string>
     <string name="connect_action">Connect</string>
     <string name="refresh_code">Regenerate</string>
     <string name="scan_code">Scan QR code</string>
@@ -81,8 +81,8 @@
     <string name="connecting">Connecting…</string>
     <string name="pairing_waiting">Waiting for host device approval</string>
     <string name="already_bound">Already signed in. Sign out first to join another group.</string>
-    <string name="use_grant_code">Use a sign-in code</string>
-    <string name="paste_grant_code">Paste sign-in code</string>
+    <string name="use_grant_code">Join with a connection code</string>
+    <string name="paste_grant_code">Enter the 9-digit connection code</string>
     <string name="registration_pending">Device registration is unconfirmed. Try again.</string>
 
     <string name="invite_device">Add device</string>

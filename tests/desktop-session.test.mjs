@@ -76,7 +76,7 @@ function fixture(t, request) {
   return { view, ...grants, calls: () => calls }
 }
 
-const code = n => ({ token: 'fixture-' + n, expires: Date.now() / 1000 + 120 })
+const code = n => ({ code: String(n).padStart(9, '0'), expires: Date.now() / 1000 + 120 })
 const isRemoved = e => e === 'removed'
 
 test('desktop shares in-flight and active grants across views, renews only on request or near expiry', async t => {

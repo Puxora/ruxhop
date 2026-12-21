@@ -37,6 +37,7 @@ targets:
         NSPhotoLibraryAddUsageDescription: Save received images and videos to Photos.
         NSCameraUsageDescription: Scan a sign-in code or device invitation.
         NSLocalNetworkUsageDescription: Connect to paired devices on the local network.
+        NSBonjourServices: ["_ruxhop-join._udp"]
         RuxHopKeychain: $(AppIdentifierPrefix)$(ROOT_BUNDLE_ID)
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true

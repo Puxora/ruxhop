@@ -28,16 +28,21 @@ export interface Center {
   temporary?: boolean
 }
 export interface Credentials {
-  op: 'login' | 'redeem'
+  op: 'login' | 'redeem' | 'connect'
   username?: string
   password?: string
   name: string
   url: string
   remember: boolean
   token?: string
+  code?: string
 }
 export interface Grant {
   token: string
+  expires: number
+}
+export interface ConnectionInvite {
+  code: string
   expires: number
 }
 export const GRANT_PREFIX = 'ruxhop:login:1:'

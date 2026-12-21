@@ -152,12 +152,24 @@ struct Invite: Decodable, Identifiable {
     let ticket: String
     let code: String?
     let until: UInt64?
+    let url: String?
+    let port: Int?
+    let guest: Bool?
     var id: String { ticket }
+
+    var qrPayload: String {
+        guard let url, let code,
+              let data = try? JSONSerialization.data(withJSONObject: [url, code]) else { return ticket }
+        return "ruxhop:connect:1:" + data.base64EncodedString()
+    }
 
     init(ticket: String, code: String? = nil, until: UInt64? = nil) {
         self.ticket = ticket
         self.code = code
         self.until = until
+        self.url = nil
+        self.port = nil
+        self.guest = nil
     }
 }
 
@@ -393,21 +405,34 @@ final class DeviceClient: @unchecked Sendable {
         }
     }
 
+    func connect(_ request: [String: Any]) async throws -> (DeviceState, Bool) {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    let result = try self.rawLocked("center", ["request": request])
+                    continuation.resume(returning: (try self.callLocked("view", [:]), result["guest"] as? Bool == true))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     func grant() async throws -> Invite {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
                     let current = try self.callLocked("view", [:])
                     guard let center = current.center else { throw ClientFailure("notpaired") }
-                    let result = try self.rawLocked("center", ["request": ["op": "grant"]])
-                    guard let token = result["token"] as? String else { throw ClientFailure() }
+                    let result = try self.rawLocked("center", ["request": ["op": "connection"]])
+                    guard let code = result["code"] as? String else { throw ClientFailure() }
                     let expires = (result["expires"] as? UInt64)
                         ?? (result["expires"] as? Int).map(UInt64.init)
                         ?? UInt64(Date().timeIntervalSince1970) + 120
-                    let data = try JSONSerialization.data(withJSONObject: [center.url, token])
+                    let data = try JSONSerialization.data(withJSONObject: [center.url, code])
                     continuation.resume(returning: Invite(
-                        ticket: "ruxhop:login:1:" + data.base64EncodedString(),
-                        code: token,
+                        ticket: "ruxhop:connect:1:" + data.base64EncodedString(),
+                        code: code,
                         until: expires
                     ))
                 } catch {

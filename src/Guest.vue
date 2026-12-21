@@ -172,6 +172,8 @@ const {
   rename,
   logout,
   grant,
+  connectionRequest,
+  answerConnection,
   updatePool, linkIdentity,
 } = useDirectory(handle, reset, error, () => busy.value || !!(receiving.value || offer.value))
 
@@ -479,6 +481,27 @@ function reset() {
 async function signIn(data: Credentials) {
   await login(data)
   message.value = ''
+}
+
+async function connectWithCode(value: string) {
+  let ticket: string | undefined
+  try {
+    ticket = await login({
+      op: 'connect', url: location.origin, code: value,
+      name: name.value.trim() || t('defaultName'), remember: true,
+    }, verification => {
+      code.value = verification
+      joinStep.value = 'guestApproval'
+    })
+  } finally {
+    joinStep.value = undefined
+    code.value = ''
+  }
+  if (ticket) {
+    await joinWithTicket(ticket)
+    return Boolean(guest.value)
+  }
+  return Boolean(directory.value)
 }
 
 async function retrySignIn() {
@@ -886,6 +909,7 @@ onUnmounted(() => {
     :mini-transfer="miniTransfer"
     :format-time="fmt"
     :issue-grant="grant"
+    :connect-with-code="connectWithCode"
     :sign-in="signIn"
     :retry-registration="registrationPending ? retrySignIn : undefined"
     :link-identity="linkIdentity"
@@ -947,10 +971,12 @@ onUnmounted(() => {
     :busy="busy"
     :logging-out="loggingOut"
     :grant="grant"
+    :connection-request="connectionRequest"
     :rename="rename"
     :logout="logout"
     @close="closeModal"
     @answer="answer"
+    @answer-connection="(yes) => answerConnection(yes).catch(error)"
     @edit="edit"
     @clear-records="clearRecords"
     @confirm-logout="confirmLogout"

@@ -9,7 +9,7 @@
 
     <string name="loading">正在准备…</string>
     <string name="connect_heading">连接你的设备</string>
-    <string name="connect_placeholder">输入 6 位码或设备连接码</string>
+    <string name="connect_placeholder">输入 9 位连接码</string>
     <string name="connect_action">连接</string>
     <string name="refresh_code">重新生成</string>
     <string name="scan_code">扫描二维码</string>
@@ -81,8 +81,8 @@
     <string name="connecting">正在连接…</string>
     <string name="pairing_waiting">等待管理设备核对</string>
     <string name="already_bound">当前设备已登录账号，请先退出账号</string>
-    <string name="use_grant_code">使用授权码登录</string>
-    <string name="paste_grant_code">粘贴登录授权码</string>
+    <string name="use_grant_code">使用连接码加入</string>
+    <string name="paste_grant_code">输入 9 位连接码</string>
     <string name="registration_pending">暂未确认设备登记结果，请重试</string>
 
     <string name="invite_device">添加设备</string>

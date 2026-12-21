@@ -171,13 +171,18 @@ pub enum Group {
         name: Option<String>,
     },
     #[command(about = "生成邀请并等待核对 / Invite and verify")]
-    Invite,
-    #[command(about = "输入邀请或六位码 / Join via ticket or 6 digits")]
+    Invite {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    #[command(about = "输入 9 位连接码 / Join with a 9-digit connection code")]
     Join {
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         stdin: bool,
+        #[arg(long)]
+        server: Option<String>,
     },
     #[command(about = "移除成员 / Revoke device")]
     Revoke { device: String },
