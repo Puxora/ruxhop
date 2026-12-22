@@ -37,6 +37,12 @@ jobs:
       - run: npm ci
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - if: runner.os == 'macOS'
+        name: Configure the WebAssembly C toolchain
+        run: |
+          llvm_bin="$(brew --prefix llvm@18)/bin"
+          "$llvm_bin/clang" --target=wasm32-unknown-unknown -x c -c /dev/null -o "$RUNNER_TEMP/wasm32-probe.o"
+          printf 'CC_wasm32_unknown_unknown=%s/clang\nAR_wasm32_unknown_unknown=%s/llvm-ar\n' "$llvm_bin" "$llvm_bin" >> "$GITHUB_ENV"
       - if: runner.os == 'Windows'
         run: npm run package
       - if: runner.os == 'macOS'
