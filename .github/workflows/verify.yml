@@ -119,9 +119,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up the Android and Rust toolchains
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;${{ env.ANDROID_BUILD_TOOLS }} ndk;${{ env.RUXHOP_ANDROID_NDK }}
+      - name: Set up the Rust toolchain for Android
         run: |
-          sdkmanager 'platforms;android-36' "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$RUXHOP_ANDROID_NDK"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$RUXHOP_ANDROID_NDK" >> "$GITHUB_ENV"
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --locked --version 4.1.2

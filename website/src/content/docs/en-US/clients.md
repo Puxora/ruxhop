@@ -11,6 +11,16 @@
 | **Android** | Center sign-in, local pairing, clipboard, and sharing from other apps | Android 8.0 or later. Download the ARM64 preview APK from [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) or [build from source](https://github.com/Puxora/ruxhop/blob/main/android/README.en-US.md). |
 | **Web / PWA** | Center sign-in, QR sign-in, and supported temporary guest transfers | A modern browser with WebAssembly and internet access |
 
+## macOS Installation FAQ
+
+### How do I find RuxHop in Launchpad or the system app list?
+
+Choose the DMG for your processor on the [download page](https://ruxhop.com/download). Open the disk image and drag `RuxHop.app` to Applications. You can then find RuxHop in Launchpad or the system app list. For older ZIP downloads, extract the archive and move `RuxHop.app` to Applications.
+
+### Why does macOS say it cannot verify RuxHop?
+
+The macOS preview uses an ad hoc signature, so Gatekeeper may show a verification alert on first launch. Use the matching SHA-256 manifest on the [release page](https://github.com/Puxora/ruxhop/releases/latest) to verify the integrity of your download. Apple verifies the developer's identity and notarization status using Developer ID signing and notarization. [Apple's notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+
 ## Desktop Tray & Auto-Receive
 
 - Closing the desktop window minimizes RuxHop to the system tray so transfers remain active. Exiting from the tray menu stops ongoing transfers.

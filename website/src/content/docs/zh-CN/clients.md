@@ -11,6 +11,16 @@
 | **Android** | 登录设备中心、本地配对、剪贴板与系统分享 | Android 8.0 及以上。[发布页](https://github.com/Puxora/ruxhop/releases/latest)提供 ARM64 预览 APK。也可以[从源码构建](https://github.com/Puxora/ruxhop/blob/main/android/README.md)。 |
 | **网页 / PWA** | 登录设备中心、扫码授权、使用受支持的临时访客邀请 | 支持 WebAssembly 且可联网的现代浏览器 |
 
+## macOS 安装常见问题
+
+### 怎样从启动台或系统应用列表打开 RuxHop？
+
+在[官网](https://ruxhop.com/download)选择对应芯片的 DMG。打开磁盘映像，将里面的 `RuxHop.app` 拖到「应用程序」，之后可以从启动台或系统应用列表找到 RuxHop。早期 ZIP 包解压后，也可以将 `RuxHop.app` 移到「应用程序」。
+
+### 为什么 macOS 提示无法验证 RuxHop？
+
+macOS 预览包使用 ad hoc 签名，首次打开时 Gatekeeper 可能提示无法验证。可以使用[发布页](https://github.com/Puxora/ruxhop/releases/latest)同版本的 SHA-256 清单核对下载文件的完整性。Apple 对发布者身份和公证状态的校验依赖 Developer ID 签名与公证。[Apple 公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+
 ## 桌面端托盘与自动收件
 
 - 桌面端关闭窗口后默认最小化到系统托盘继续保持在线；**彻底退出应用会中断进行中的传输**，如需退出请右键托盘菜单。
