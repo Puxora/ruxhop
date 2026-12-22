@@ -1,0 +1,53 @@
+# RuxHop
+
+[English](README.md) · [下载安装](https://github.com/Puxora/ruxhop/releases/latest) · [打开网页版](https://app.ruxhop.com)
+
+<img align="right" src="public/app-192.png" width="84" alt="RuxHop 图标">
+
+**Files in a hop.** 在自己的电脑、手机和 Linux 服务器之间传文件和文件夹，支持剪贴板的客户端也可以互传剪贴板内容。设备优先直连，跨网传输可用中继。
+
+RuxHop 目前是免费公开预览版，源码可查。[预览使用条款](LICENSE.zh-CN.md)涵盖个人使用、内部评估与私有自建。商业中继托管、收费会员服务和付费分发改版需另行授权。
+
+## 下载
+
+在 [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) 选择对应的下载包。
+
+| 平台 | 使用方式 |
+| --- | --- |
+| Windows x64 | 选择 NSIS 安装版（`setup.exe`）或绿色版（`portable.exe`）。系统需要 WebView2。 |
+| macOS | 下载 Apple 芯片（`arm64`）或 Intel 芯片（`x64`）对应的 ZIP 包并解压。 |
+| Linux x86_64 或 ARM64 | 使用下方命令安装，或手动下载对应的 CLI 压缩包和 SHA-256 校验文件。 |
+| Android | 参照 [Android 指南](android/README.md) 构建调试 APK。 |
+| iPhone | 使用 Xcode 构建并签名后安装到自己的设备。详见 [iPhone 指南](ios/README.md)。 |
+| 网页 / PWA | 打开[网页版](https://app.ruxhop.com)登录设备中心，或使用支持网页加入的邀请。 |
+
+Windows 预览包未做 Authenticode 签名。macOS 预览包使用 ad hoc 签名。
+
+### 安装 Linux CLI
+
+安装脚本会从 GitHub 下载对应架构的压缩包，校验后将 `ruxhop` 安装到 `~/.local/bin`。
+
+```sh
+curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-install.sh
+```
+
+运行 `ruxhop --version` 验证安装。若已有后台收件服务，等在途任务结束后执行 `ruxhop restart` 加载新版。详见 [Linux CLI 指南](crates/cli/README.md)。
+
+## 发送第一个文件
+
+1. 在处于同一局域网的两台设备上打开 RuxHop。第一台创建设备组，再打开**添加设备**。
+2. 另一台输入 **9 位连接码**、粘贴完整邀请，或在支持扫码的客户端里扫描二维码。Linux 上用 `ruxhop group invite` 显示邀请，新设备用 `ruxhop group join` 加入。
+3. 对照两台设备显示的核对数字，一致后批准。接着选中接收方并选择文件。默认由接收方确认收件。
+
+常用设备跨网络使用时，可登录同一个设备中心，并按需开启「互联网互传」。设备中心同步账号、设备名单和权限。传输时收发双方都需要在线。详见[私有设备中心指南](center/README.md)。
+
+## 文档
+
+| 主题 | 指南 |
+| --- | --- |
+| 日常使用 | [快速入门](website/src/content/docs/zh-CN/getting-started.md) · [客户端、网页互传与线路诊断](website/src/content/docs/zh-CN/clients.md) |
+| 命令行与 Agent | [Linux CLI](crates/cli/README.md) · [桌面 CLI 与 Agent Skill](website/src/content/docs/zh-CN/cli-and-agent.md) |
+| 自建部署 | [私有设备中心](center/README.md) · [共享中继池](center/POOL.md) |
+| 构建与验证 | [信任边界与本地构建](website/src/content/docs/zh-CN/security.md) · [Android](android/README.md) · [iPhone](ios/README.md) |
+
+欢迎通过 [GitHub Issues](https://github.com/Puxora/ruxhop/issues) 报告问题或反馈建议。免费试用范围与商业使用条件见 [RuxHop 公开预览条款](LICENSE.zh-CN.md)。

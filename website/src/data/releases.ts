@@ -1,6 +1,6 @@
 import { SITE } from './site'
 
-export type PlatformId = 'windows' | 'macos' | 'linux' | 'ios' | 'web' | 'center'
+export type PlatformId = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web' | 'center'
 
 export interface PlatformDownloadItem {
   id: PlatformId
@@ -51,6 +51,17 @@ export const PLATFORM_DOWNLOADS: PlatformDownloadItem[] = [
     href: SITE.latestReleaseUrl,
     external: true,
     featured: true,
+  },
+  {
+    id: 'android',
+    nameKey: 'download.platforms.android.name',
+    archKey: 'download.platforms.android.arch',
+    statusKey: 'download.platforms.android.status',
+    summaryKey: 'download.platforms.android.summary',
+    requirementKey: 'download.platforms.android.requirement',
+    actionKey: 'download.platforms.android.action',
+    href: `${SITE.repoUrl}/tree/main/android`,
+    external: true,
   },
   {
     id: 'ios',

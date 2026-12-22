@@ -1,5 +1,7 @@
 # 公共设备中心与共享中继
 
+[English](POOL.en-US.md) · [预览使用条款](../LICENSE.zh-CN.md)
+
 公共中心管理账号和设备名单，官方中继和社区节点负责转发。贡献者可以只运行一个共享节点，也可以在私有中心旁边用独立域名、进程、存储和凭证运行共享节点。原有的私有中心不需要注册到公共中心。
 
 ```text
@@ -17,7 +19,7 @@
 ## 运营公共中心
 
 1. 准备两个 HTTPS 源地址，例如 `https://center.example.com/` 和 `https://relay.example.com/`。中心反代至本机 8096，官方中继反代至本机 3340。中继需要转发 `/relay` 的 WebSocket 升级，以及 `/ping` 和 `/generate_204`。中继与中心都无需把容器端口直接暴露到公网。
-2. 从项目根目录执行 `npm ci`、`npm run wasm`、`npm run build` 和 `node scripts/center-web.mjs`，将同版本网页复制到 `center/web`。构建要求见[项目说明](../README.md)。已附带网页的中心包可以跳过这一步。
+2. 从项目根目录执行 `npm ci`、`npm run wasm`、`npm run build` 和 `node scripts/center-web.mjs`，将同版本网页复制到 `center/web`。构建要求见[本地构建指南](../website/src/content/docs/zh-CN/security.md)。已附带网页的中心包可以跳过这一步。
 3. 使用独立的部署目录和 Compose 项目。按 `center/.env.example` 在 `center/.env` 设置下列变量。占位值需要替换。为数据库、管理入口和每台中继分别运行一次 `openssl rand -hex 32`，各用一个不同的随机值。将密钥文件权限限制在部署用户。
 
 ```dotenv

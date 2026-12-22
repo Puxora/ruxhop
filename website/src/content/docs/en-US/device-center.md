@@ -13,7 +13,7 @@ Requires Docker Compose 2.24+ (binds `127.0.0.1:8096` by default):
 
 ## First-Time Setup
 
-Copy `.env.example` to `.env`, set `RUXHOP_PUBLIC_URL=https://files.example.com/` (keep the trailing slash), and run:
+From source, build the web client and populate `center/web` as described in the [device center guide](https://github.com/Puxora/ruxhop/blob/main/center/README.en-US.md). Then open the `center` directory, create `.env` from `.env.example`, and set `RUXHOP_PUBLIC_URL=https://files.example.com/` to your HTTPS origin with its trailing slash. Start the center and its relay as follows.
 
 ```sh
 docker compose build center
@@ -25,4 +25,6 @@ curl --fail http://127.0.0.1:8096/ping
 
 ## Public Center & Community Pool
 
-Use `compose.public.yaml` (with PostgreSQL and Redis) for multi-tenant operation with **Linux DO** and **GitHub** OAuth sign-in. Accounts default to official relays; users can opt into community relays (`ruxhop config set pool on`), while direct P2P hops remain unthrottled.
+The [shared relay guide](https://github.com/Puxora/ruxhop/blob/main/center/POOL.en-US.md) covers `compose.public.yaml` with PostgreSQL, Redis, and optional Linux DO, GitHub, or Google sign-in. Accounts use the official relay by default. Users can opt into community relays with `ruxhop config set pool on`. Relay limits apply to relayed traffic.
+
+For the authorization needed to operate a commercial hosted service, see the [public preview terms](/docs/preview-terms).

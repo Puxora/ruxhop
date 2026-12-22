@@ -4,7 +4,7 @@
 
 ## 两种私有部署方案
 
-发布包内含两份独立的 Docker Compose 配置（需 Docker Compose 2.24+），均默认监听 `127.0.0.1:8096`：
+源码提供两份可独立运行的配置，需要 Docker Compose 2.24 或更高版本，默认监听 `127.0.0.1:8096`。
 
 | 配置文件 | 包含服务 | 中继策略 |
 | :--- | :--- | :--- |
@@ -13,7 +13,7 @@
 
 ## 首次部署（推荐带自建中继）
 
-将 `.env.example` 复制为 `.env`，建议配置 `RUXHOP_PUBLIC_URL=https://files.example.com/`（保留末尾斜线）用于 Iroh v3 地址校验，然后执行：
+从源码开始时，先按[设备中心完整指南](https://github.com/Puxora/ruxhop/blob/main/center/README.md)构建网页并复制到 `center/web`。进入 `center` 目录后，将 `.env.example` 复制为 `.env`，设置 `RUXHOP_PUBLIC_URL=https://files.example.com/` 为实际使用的 HTTPS 地址，保留末尾斜线。然后启动带自建中继的设备中心。
 
 ```sh
 docker compose build center
@@ -27,8 +27,10 @@ curl --fail http://127.0.0.1:8096/ping
 
 ## 公共设备中心与共享中继池
 
-面向多账号运营时，可使用 `compose.public.yaml`（集成 PostgreSQL 与 Redis）：
+如需了解含 PostgreSQL 与 Redis 的 `compose.public.yaml`，参阅[共享中继指南](https://github.com/Puxora/ruxhop/blob/main/center/POOL.md)。
 
-- 支持分别启用 **Linux DO** 与 **GitHub** OAuth 登录，桌面端通过系统浏览器授权后自动回跳；也可访问 `/?login` 获取两分钟有效的一次性授权码供 Linux CLI 登录（`ruxhop login --grant`）。
+- 可单独启用 Linux DO、GitHub 或 Google 登录。桌面端使用系统浏览器授权，Linux CLI 可访问 `/?login` 获取两分钟有效的一次性授权内容，再运行 `ruxhop login --grant`。
 - 账号默认只使用官方中继；桌面、网页与 Linux CLI 可自主选择开启 **允许社区中继**（Linux 命令：`ruxhop config set pool on`）。
-- 直连 P2P 流量不受中继带宽限速影响。
+- 中继带宽限速仅用于经过中继的流量。
+
+对外提供商业托管服务的授权范围见[公开预览条款](/docs/preview-terms)。

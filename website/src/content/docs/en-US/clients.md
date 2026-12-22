@@ -4,23 +4,32 @@
 
 | Endpoint | Capabilities | Requirements |
 | :--- | :--- | :--- |
-| **Windows Desktop** | Persistent group, drag & drop, folders, tray residency, bundled CLI & Agent Skill | Windows x64 + WebView2 Runtime |
-| **macOS Desktop** | Shared Tauri 2 desktop app, Keychain storage, bundled `~/.local/bin/ruxhop` CLI | Build on macOS or preview bundle |
+| **Windows desktop** | Persistent group, drag & drop, folders, tray, bundled CLI and Agent Skill | Windows x64 with WebView2. Installer and portable EXE on [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest). |
+| **macOS desktop** | Keychain storage, bundled `~/.local/bin/ruxhop` CLI and Agent Skill | Apple Silicon and Intel ZIP bundles on [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest). |
 | **Linux CLI** | Device center, local group, foreground/daemon receive, interactive history, JSON output | Linux x86_64 or ARM64 |
 | **iPhone** | Center sign-in, QR grant, local pairing, clipboard, Photos & Files Share Extension | iOS 16+, Xcode self-sign |
-| **Web / PWA** | Center sign-in, QR grant, anonymous temporary guest transfers | Modern browser + WebAssembly |
+| **Android** | Center sign-in, local pairing, clipboard, and sharing from other apps | Android 8.0 or later. [Build a debug APK](https://github.com/Puxora/ruxhop/blob/main/android/README.en-US.md). |
+| **Web / PWA** | Center sign-in, QR sign-in, and supported temporary guest transfers | A modern browser with WebAssembly and internet access |
 
 ## Desktop Tray & Auto-Receive
 
 - Closing the desktop window minimizes RuxHop to the system tray so transfers remain active. Exiting from the tray menu stops ongoing transfers.
 - Incoming files are saved under your Downloads `RuxHop` folder.
-- Enable per-device auto-receive via `⋯` only for devices you personally control.
+- Open it from **Settings → Receive Directory**. Open `⋯` on a trusted device to enable automatic acceptance for that device.
+
+## Browser transfers
+
+Sign in to the same device center as the other device, or open a supported temporary invitation. Temporary guests exchange files with the approving device only. A private relay configured by the center requires registered devices.
+
+Turn on Internet Transfer on the native client and keep the browser in the foreground during receipt. The browser accepts up to 96 MiB per file and keeps up to 100 files or 288 MiB ready to save. Save the received files before closing the page. **Remember This Device** keeps the browser identity across reloads. Clearing site data clears that identity.
 
 ## Live Route Diagnostics
 
-Open `⋯` → **Connection Details** on any device to inspect the active QUIC route, RTT latency, and cumulative traffic:
+Open `⋯` → **Connection Details** on a device to inspect the active route, round-trip latency, and traffic. Online status is separate from route selection. The browser shows route information after it connects for a transfer.
 
 - **LAN Direct**: Automatically detected when the active path shares a local network interface subnet.
 - **Virtual LAN Direct**: Virtual mesh adapters are distinguished separately.
-- **P2P Direct**: Direct peer-to-peer connection bypassing relay bandwidth caps.
+- **P2P Direct**: A direct connection on another IP path. The label alone does not identify whether the path crosses the public internet.
 - **Self-Hosted Encrypted Relay**: Matches the private relay configured by your device center. Public or external relays are labeled explicitly.
+
+Traffic counters include protocol overhead and other transfers on the same connection. They reset when the connection is rebuilt.

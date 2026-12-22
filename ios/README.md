@@ -1,5 +1,7 @@
 # iPhone 自签与实机验证
 
+[English](README.en-US.md) · [预览使用条款](../LICENSE.zh-CN.md)
+
 工程包含主应用 RuxHop 和系统分享扩展 RuxHopShare。主应用负责设备组、扫码和接收，扩展允许从「照片」或「文件」选择接收设备。两个目标共享同一个钥匙串访问组，不需要额外的 App Groups 容器。
 
 ## 在 Mac 上生成工程
@@ -12,7 +14,7 @@ bash ios/build.sh device
 open ios/RuxHop.xcodeproj
 ```
 
-脚本会为 arm64 iPhone 构建 Rust 静态库并调用 XcodeGen。修改 Rust 代码后请重新执行构建脚本。Apple Silicon 模拟器可用 `bash ios/build.sh simulator` 进行免签名构建验证。
+脚本会为 arm64 iPhone 构建 Rust 静态库并调用 XcodeGen，最低版本为 iOS 16。修改 Rust 代码后请重新执行构建脚本。Apple Silicon 模拟器可用 `bash ios/build.sh simulator` 进行免签名构建验证。
 
 1. 在 Xcode 的项目 Build Settings 将 `ROOT_BUNDLE_ID` 换成唯一的反向域名，例如 `com.example.myruxhop`。重新生成工程时会覆盖 Xcode 内手动设置，长期使用可修改 `project.yml`。
 2. 在两个 Target 的 Signing & Capabilities 选择同一个 Personal Team，启用自动管理签名。扩展的 Bundle ID 应在主应用标识末尾加 `.share`。
@@ -38,4 +40,4 @@ open ios/RuxHop.xcodeproj
 - 分享扩展读取系统提供的文件表示，具体格式可能随「照片」的共享选项变化。长视频和超大文件可能超过系统给扩展的内存和时间预算。
 - 终止扩展或系统中断时，临时目录由应用沙盒及系统管理。常规完成或取消时会清理本次暂存文件。
 - 本地组的分享扩展使用主应用保存的签名名单。登录设备中心后，扩展展示收件人前会核对当前账号授权。缓存过期时先打开主应用同步名单。iPhone 熄屏或应用进入后台可能导致传输中断。
-- 当前源码在 Windows 上完成 Swift 语法解析及 Rust C 接口测试。Xcode 编译、自动签名、权限弹窗和「照片」分享面板尚需 Apple 环境实测。
+- GitHub Actions 校验 Apple Silicon 模拟器构建。真机自动签名、权限弹窗和「照片」分享流程请用 iPhone 验证。

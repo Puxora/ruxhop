@@ -1,174 +1,53 @@
-# RuxHop · 私人设备互传
+# RuxHop
 
-<img align="right" src="public/app-192.png" width="84" alt="">
+[简体中文](README.zh-CN.md) · [Downloads](https://github.com/Puxora/ruxhop/releases/latest) · [Open web app](https://app.ruxhop.com)
 
-**Files in a hop.**
+<img align="right" src="public/app-192.png" width="84" alt="RuxHop logo">
 
-0.5.5 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
+**Files in a hop.** Send files and folders between your own computers, phones, and Linux servers. Supported clients also share clipboard content. RuxHop connects devices directly when possible and supports relays for transfers across networks.
 
-## Windows、macOS 与 Agent
+RuxHop is a free public preview. The source is available for review, and the [preview terms](LICENSE) cover personal use, internal evaluation, and private self-hosting. Commercial relay hosting, paid membership services, and paid distribution of modified builds require separate authorization.
 
-[GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) 提供 Windows x64 安装版（`setup.exe`）和绿色版（`portable.exe`），以及 macOS Apple 芯片（`arm64`）和 Intel 芯片（`x64`）的 ZIP 包。
+## Download
 
-安装桌面版后启动一次，RuxHop 会在后台配置当前用户的 `ruxhop` 命令。打开新终端或重启 Agent 宿主，运行 `ruxhop --version` 即可检查。需要操作设备时，在 **设置 → AI 与命令行** 开启 **允许本机命令行控制**。桌面端可最小化到托盘，退出应用会中断传输。
+Choose assets from [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest).
 
-Windows 的命令位于 `%LOCALAPPDATA%\RuxHop\bin\ruxhop.exe`，macOS 位于 `~/.local/bin/ruxhop`。桌面版启动时会检查内嵌 CLI 和用户 PATH，升级未被修改的旧副本。遇到同名文件、本地改动或更高版本时会保留原文件。若设置页出现提示，可悬停查看路径，处理冲突、文件占用或目录权限后点**重试**。
+| Platform | Getting started |
+| --- | --- |
+| Windows x64 | Choose the NSIS installer (`setup.exe`) or the portable executable (`portable.exe`). Windows requires WebView2. |
+| macOS | Choose Apple Silicon (`arm64`) or Intel (`x64`) and extract the ZIP. |
+| Linux x86_64 or ARM64 | Use the quick installer below or download the matching CLI archive and SHA-256 file. |
+| Android | Build a debug APK using the [Android guide](android/README.en-US.md). |
+| iPhone | Build and sign for your device in Xcode. See the [iPhone guide](ios/README.en-US.md). |
+| Web / PWA | Open the [web app](https://app.ruxhop.com) for device-center sign-in or a supported browser invitation. |
 
-```sh
-ruxhop status --json
-ruxhop send "report.zip" --to pulab --detach --json
-ruxhop watch --json
-ruxhop history --json
-```
+Windows preview executables are unsigned. The macOS preview bundles use ad hoc signing.
 
-将回执中的 `taskId` 传给 `ruxhop task 任务ID --json` 查询，或用 `ruxhop cancel 任务ID --yes --json` 取消整批。排队成功时状态为 `queued`，全部送达时为 `completed`。当前只允许一个发送批次，多个文件可一起提交。交互终端仍可用 `ruxhop h`、`ruxhop w` 和 `ruxhop x`。
+### Install the Linux CLI
 
-在 **安装 Agent Skill** 中选择 **全局**，会把 [RuxHop Skill](skills/ruxhop/SKILL.md) 安装到当前用户的 `~/.agents/skills/ruxhop/SKILL.md`。Codex 和读取该目录的其他 Agent 可共用这一份。旧版通过 Codex 入口安装的文件会自动识别，无需迁移。只给 Codex 安装时使用 `~/.codex/skills/ruxhop/`，Claude Code 使用 `~/.claude/skills/ruxhop/`。鼠标悬停可查看实际路径，也可以选择「导出通用 Skill」自行指定目录。
-
-新会话中可以说“用 RuxHop 把下载目录里的 report.zip 发给 pulab，确认是否收到了”。Linux 在安装 CLI 后执行 `ruxhop skill` 即可全局安装，使用 `ruxhop skill status` 查看路径和状态。需要单独安装时可用 `ruxhop skill codex` 或 `ruxhop skill claude`。
-
-桌面命令通过仅限同一系统用户的本机通道复用设备身份和发送队列，Windows 使用命名管道，macOS 使用 Unix 套接字。无需 MCP 或额外的网络监听端口。命令行控制默认关闭。开启后，同一用户的本地进程默认能查询状态和历史、发送可读取的文件、取消传输。修改自动收件名单需要单独授权，且仅在关闭全局自动收件时可用。已有传输在关闭控制开关后仍会继续。如需终止，请在桌面端取消。账号、登录、服务启停和全局偏好由桌面端管理。
-
-## Linux CLI
-
-Linux 支持 x86_64 和 ARM64。以下命令会从 [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) 下载对应的安装包，校验后安装到 `~/.local/bin`。
+The script downloads the archive for your CPU from GitHub, verifies its checksum, and puts `ruxhop` in `~/.local/bin` by default.
 
 ```sh
 curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-install.sh
 ```
 
-也可以手动下载压缩包，解压后运行包内的 `./install.sh`。
+Run `ruxhop --version` to check the install. If you already run a background receiver, finish any active transfers and run `ruxhop restart` to load the new binary. See the [Linux CLI guide](crates/cli/README.en-US.md).
 
-```sh
-ruxhop login
-ruxhop start
-ruxhop
-ruxhop send Windows-PC ./report.pdf
-```
+## Send your first file
 
-直接运行 `ruxhop` 查看本机和在线设备，`ruxhop status -a` 查看全部设备。另开 SSH 终端执行 `ruxhop h`，可以按批次实时查看传输、取消任务和回看最近记录。回车查看文件明细，按 `Q` 退出。首次登录时勾选允许自动收件的设备，之后可运行 `ruxhop c` 修改，也可在接收端执行 `ruxhop config allow 发送方ID`。前台确认、配对、自动化及升级步骤见 [Linux CLI 使用说明](crates/cli/README.md)。
+1. Open RuxHop on two devices on the same local network. Create a **local device group** on the first device and open **Add device**.
+2. On the second device, enter the **9-digit connection code**, paste the full invitation, or scan the QR code in a client with a scanner. On Linux use `ruxhop group invite` to show the invitation and `ruxhop group join` on the joining device.
+3. Check that the verification digits shown on both devices match. Approve the request, then choose the recipient and select a file. The recipient confirms incoming files by default.
 
-RuxHop 使用独立的设备身份、邀请和传输协议。首次使用时，请让收发双方都安装 RuxHop，重新配对或登录新版设备中心。旧版的本地记录和下载文件保留在原处。
+For devices you use across networks, sign in to the same device center and enable Internet Transfer on the clients as needed. A device center synchronizes accounts, device lists, and permissions. The sender and receiver stay online while files transfer. See the [private device center guide](center/README.en-US.md).
 
-## 使用设备中心
+## Documentation
 
-Windows、macOS、iPhone 原生应用和网页可以登录同一个私有设备中心。所有常用设备都能查看名单、授权新设备、改名和移除设备。新增设备和撤销权限由中心同步，无需第一台电脑在线。
-
-1. 先在常在线服务器安装 [设备中心](center/README.md) 并初始化账号。中心部署包包含网页。默认 `compose.yaml` 在同一个 HTTPS 入口运行 Web 和独立的 Iroh 中继。只部署中心时选 `compose.no-relay.yaml`。单独部署静态网页可继续用临时邀请，账号功能还需要同源的中心 API。
-2. 在 Windows 首页点「登录设备中心」，选择中心支持的登录方式。没有预置中心的版本需要先填写 HTTPS 地址。网页版从首页的同名入口登录，在自己的手机上开启「记住这台设备」。也可以用常用设备生成的单次二维码授权。
-3. 每台电脑首次加入时单独登录。为了避免扩大授权范围，不会自动把本地设备组成员加入新账号。退出账号后恢复本地设备组，历史记录保留。原生 iOS 可在首次启动、空设备列表或设置页点「登录设备中心」，也可继续使用本地设备组。
-4. 桌面端跨网和浏览器互传需打开「互联网互传」。该开关控制文件通道。已登录的客户端会联系设备中心更新名单。中心失联时双方可在缓存的授权有效期内继续互传，默认最多 24 小时。接收端要在线。
-5. 选中设备后选择文件。Windows 可用 Ctrl 或 Shift 多选，也可拖入一批文件。向 A 发送后，可返回设备列表，选择 B 发起另一批传输。每台目标设备同时保留一个发送批次，每批最多 500 项。
-6. 同一批次中的文件可以并行传输，每个文件独立分片、续传和校验。桌面端每个目标在局域网、跨网直连和中继下分别最多并行 4、3、2 个文件，所有目标合计最多 8 个。浏览器接收端每次接收一个文件。实际速度取决于双方的网络和磁盘性能。
-7. 桌面端和网页版的「传输」页按设备显示进度，可展开查看文件、取消单项或停止该批剩余任务。单项失败后继续处理后续文件。重试仅发送失败和取消的项目，已完成和被拒收的文件不会自动重发。
-
-客户端启动、登录或回到前台时，会主动更新设备列表并重新探测连接。新版设备中心通过 `/v1/device/watch` 通知同账号设备刷新名单。自建中心需转发该接口，代理读取超时应大于 7 秒。连接旧版中心时仍会定期同步名单。中心显示在线代表设备近期联系过中心，传输路径经双方确认后才会显示为直连或中继。
-
-## 公共设备中心与共享池
-
-运营者可以在同一个公共中心向多个隔离账号提供官方中继，并邀请其他服务器贡献带宽。账号默认只用官方中继。桌面和 Web 常用设备可在设置中开启「允许社区中继」。Linux 用 `ruxhop config set pool on`。直连流量不经过中继限速。私有中心和本地设备组继续独立运行。
-
-设备中心可分别启用 Linux DO 和 GitHub。桌面端通过系统浏览器授权后自动返回，网页端直接登录。切换平台前请在设置的「登录方式」中绑定另一个身份，单独登录会创建不同的设备组。打开中心的 `/?login` 可以获取单次授权码供其他客户端使用。部署方法、隐私范围和故障处理见[共享池指南](center/POOL.md)。
-
-## 查看当前线路
-
-在设备旁点「⋯」，展开「连接详情」。列表中的延迟取自选中路径的往返时间。连接建立中或还没有选中路径时，在线状态和线路信息单独显示。浏览器会在实际建立传输连接后显示路径信息。
-
-- 「局域网直连」基于当前直连地址与本机网卡网段判断。可识别的虚拟网卡单列为「虚拟网络直连」。其他 IP 连接显示「P2P 直连」，不代表一定经过公网。
-- 「自建加密中继」表示选中路径与设备中心指定的中继地址一致。公共中继和无法确认归属的中继分别标注。保留一条备用中继连接并不影响直连判断。
-- 收发量是当前 QUIC 连接上各路径的累计流量，包含协议开销和同连接的其他传输。连接重建后统计重置。中继转直连和检测到 NAT 打洞协商分别判断，未观测到协商时只报告实际路径。
-
-## 使用本地设备组
-
-1. 打开 Windows 版，给电脑取名，点「创建我的设备组」。首台设备负责批准加入和移除成员。建议选自己长期控制、密钥能妥善保存的一台电脑。
-2. 在发码设备生成 9 位连接码。另一台设备可输入或粘贴这 9 位数字，也可用应用扫描二维码。局域网配对可直接发现发码设备。
-3. **对照两台设备显示的核对数字，完全相同再批准。** 配对邀请五分钟有效，用过一次需要重新生成。局域网配对码用于定位管理设备，属于可被附近设备看到的信息。
-4. 在设备列表点纸飞机发送文件或文件夹，也可以把文件拖进窗口再选择接收设备。默认由收件人确认。桌面端通过「设置 → 接收目录」打开系统下载目录下的 RuxHop 文件夹。
-5. 需要跨网络时，在两端打开「互联网互传」。默认只在局域网工作。已配对设备保持在列表中，暂时离线不影响下次使用。
-
-文件夹发送成 ZIP，接收端不会自动解压。多个文件按顺序传输。重名时保留已有文件并追加编号。传输意外中断后，重新选择原文件发给同一设备，客户端按部分文件长度尝试续传，写入完成再校验 SHA-256。局部文件损坏时校验会失败，再发一次即可从头传输。发送方返回成功表示接收端已确认，网页接收时还需手动保存。
-
-桌面端关闭窗口后仍留在托盘，右键托盘菜单可退出。要自动接收，在设备行点「…」，只对自己控制的设备单独开启。支持修改本机对其他设备的备注。在本地设备组中，普通成员能相互发送文件，只有管理设备能加入或撤销成员。
-
-## 客户端
-
-| 入口 | 当前支持 | 使用条件 |
-| --- | --- | --- |
-| Windows 桌面 | 持久设备组、拖放、多文件、文件夹、收发历史、托盘、CLI 和 Skill | Windows x64，安装 WebView2 运行时 |
-| Linux CLI | 设备中心、本地组、文件和文件夹、前台收件、后台服务、JSON 输出 | Linux x86_64 或 ARM64 |
-| macOS 桌面 | 复用 Tauri 工程，密钥存入钥匙串，支持 CLI 和 Skill | 在 Mac 上编译，未完成实机验证 |
-| iPhone | 账号登录、扫码授权、本地配对、剪贴板和前台收发，支持照片与文件分享扩展 | iOS 16 及以上，需用 Mac 构建签名。详见 [iPhone 使用说明](ios/README.md) |
-| 网页 / PWA | 登录设备中心、扫码授权、临时邀请、多文件收发 | 浏览器需联网，电脑开启互联网互传。暂不支持在 iPhone 系统分享列表中接收内容 |
-
-指定私有中继的中心只允许已登记设备接入。自己的手机可选一次性授权登录，不勾选记住设备时授权一小时。一次性授权会加入账号，只能交给可信设备。匿名临时访客邀请适用于本地组或使用默认公共中继的中心。临时访客离开页面后失去当前身份，批准端最迟一小时后移除临时授权，也可以手动撤销。访客只能向批准它的设备收发，无法获取设备组名单。网页单文件上限 96 MiB，最多暂存 100 个文件且合计不超过 288 MiB，请及时保存并关闭已保存的项目。浏览器通过 WebAssembly 运行 Iroh，使用中继，接收后请先保存再关闭。原生客户端的单文件协议上限为 128 GiB，实际受磁盘容量、网络和系统资源限制。
-
-## 数据和信任边界
-
-- 每台设备本地生成身份密钥。Windows 使用当前用户的 DPAPI，Apple 平台使用钥匙串。设备名称和 IP 不作为身份凭证。请勿把身份文件复制给其他机器。
-- [Iroh](https://docs.rs/iroh/latest/iroh/) 在 QUIC 通道中验证对方公钥，并对传输内容加密。配对核对码由这条连接的 TLS 导出材料生成。本地组由管理设备对有版本号的成员名单签名。账号模式仅接受已配置中心返回的名单，不接受对端推送的本地组。中心及其提供的 Web 代码属于信任范围，文件内容不经过设备中心。
-- 仅局域网模式下，原生端可通过 Bonjour 发现发码设备。桌面和 Android 还支持现有的 IPv4 组播发现。网络屏蔽本地发现时，可用携带局域网地址的邀请二维码。
-- 开启互联网后，账号设备使用中心指定的中继，原生端仍可切换至直连。指定中继后不会自动回退到公共中继。未指定中继的中心和独立本地组使用 Iroh 默认公共查址和中继。中继转发密文，服务方仍可能观察设备标识、网络地址、连接时间及数据量。公共服务的连通性和速度没有保证。使用公司网络前请确认数据外发规则。
-- 设备组名单、名称、最近连接信息和最近 80 条传输记录存在本机。文件落盘后以及未完成的部分文件使用操作系统文件权限保护，并未额外加密。本地设备组之间交换的成员名单含有局域网地址提示。设备中心模式通过本地发现获取内网地址。清空记录不会删除已收文件。
-- 撤销在其他设备收到更新后生效。离线成员在同步前仍可能按旧名单互信。本地设备组丢失管理密钥后需要重建，账号模式可从服务器控制台重置密码并撤销全部设备。暂不支持云端文件存储和无人值守的手机后台收件。
-- 预览版未经独立安全审计。请先用不敏感的测试文件试用。
-
-## 本地构建
-
-需要 Node.js 22.12 以上、Rust 稳定版和平台对应的 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/)。Windows 需要 MSVC C++ Build Tools、Windows SDK 及 WebView2。源码压缩包附带已经生成的浏览器模块。直接使用 Git 源码时需先按下一节配置 WebAssembly 工具链。
-
-```sh
-npm ci
-npm run desktop
-```
-
-生成桌面可执行文件并检查项目。
-
-```sh
-npm run package
-npm run test:web
-cargo test --locked --workspace
-cargo clippy --locked --workspace --all-targets -- -D warnings
-```
-
-Windows 执行 `npm run package` 生成 `target/release/ruxhop.exe`，macOS 执行 `npm exec -- tauri build --bundles app` 生成 `target/release/bundle/macos/RuxHop.app`。构建时会编译同平台的 CLI 并嵌入桌面程序，只需分发桌面程序。开发时可先执行 `node scripts/desktop-cli.mjs`，再运行 `npm run desktop`。只打开 Vite 地址会进入网页访客界面。
-
-### 应用图标
-
-图标原图为 `assets/ruxhop.png`。更换原图后运行 `npm run icons`，同步生成桌面端、系统托盘、网页、iOS 和 Android 所需的图标。
-
-### 网页端和 WebAssembly
-
-项目在 `src/wasm` 缺失时自动构建。修改 Rust 网页代码或通信协议后执行以下命令。还需要可编译 wasm32 的 Clang 和 llvm-ar，Windows 可使用 LLVM。在 PATH 里放入工具链的可执行文件。
-
-```sh
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-npm run wasm
-npm run build
-npm run preview
-```
-
-将 `dist` 下的内容部署到自己信任的 HTTPS 静态站点，保留目录结构，并为 .wasm 配置 `application/wasm`。网页仅缓存应用资源。只允许自己控制的站点取得邀请，避免把配对信息写入公开链接或代理日志。应用可离线打开，网页访客传输仍需网络连接。
-
-## 工程划分
-
-| 目录 | 职责 |
+| Topic | Guide |
 | --- | --- |
-| `crates/wire` | 帧格式、邀请、公钥签名、文件名约束 |
-| `crates/core` | 连接、身份验证、名单同步、续传、移动端 C 桥接 |
-| `crates/client` | 桌面端与命令行共用的发送队列、文件夹打包和更新检查 |
-| `crates/cli` | 跨平台命令行、Linux 身份与配置、收件策略、用户服务和本地控制 |
-| `crates/web` | 浏览器账号或临时身份和 WebAssembly 传输 |
-| `center` | FastAPI、账号与节点调度、SQLite 或 PostgreSQL、可选 Redis |
-| `crates/relay`、`deploy/relay` | Iroh 共享节点、带宽和流量控制、独立部署 |
-| `src-tauri` | 桌面密钥保护、原生文件选择、拖放、托盘 |
-| `src` | Vue 界面、语言包、主题及网页访客入口 |
-| `ios` | iPhone 主应用、钥匙串共享、系统分享扩展和 XcodeGen 工程 |
+| Everyday use | [Quick start](website/src/content/docs/en-US/getting-started.md) · [Clients, browser transfers, and route details](website/src/content/docs/en-US/clients.md) |
+| Terminal and agent use | [Linux CLI](crates/cli/README.en-US.md) · [Desktop CLI and Agent Skill](website/src/content/docs/en-US/cli-and-agent.md) |
+| Self-hosting | [Private device center](center/README.en-US.md) · [Shared relay pool](center/POOL.en-US.md) |
+| Building and testing | [Trust boundaries and build instructions](website/src/content/docs/en-US/security.md) · [Android](android/README.en-US.md) · [iPhone](ios/README.en-US.md) |
 
-## 验证范围
-
-Windows 上的自动化测试涵盖独立设备配对、数字核对、邀请过期和重放、签名校验、撤销、访客隔离、拒收、不覆盖同名文件、续传、重启、归档、密钥存储以及移动端 C 接口。强制中继测试启动本地 Iroh 中继并关闭直连。测试中的自签中继信任选项只用于本机测试，正式客户端沿用 Iroh 的证书校验。
-
-如需验证私有中继，可以在隔离的本机测试环境启动带中继版，创建专用测试账号，完成 Web 构建后运行 `node --test tests/relay-live.test.mjs`。使用环境变量 `RUXHOP_QA_USER`、`RUXHOP_QA_PASSWORD` 和 `RUXHOP_PORT` 指定测试账号、密码和回环端口。未提供密码时测试跳过。测试检查连接目标、内容校验、接收进度、取消、并发剪贴板和连接复用。
-
-发布前还需两台实机分别在同一 Wi-Fi、移动网络和受限公司网络下验证，并完成 iPhone 自签、分享和接收测试。
+Report bugs and share feedback through [GitHub Issues](https://github.com/Puxora/ruxhop/issues). See the [RuxHop public preview terms](LICENSE) for the scope of the free preview and commercial authorization.

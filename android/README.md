@@ -1,5 +1,7 @@
 # RuxHop Android
 
+[English](README.en-US.md) · [预览使用条款](../LICENSE.zh-CN.md)
+
 原生 Android 客户端使用 Kotlin 和 Jetpack Compose。首页、设备、剪贴板、传输及设置沿用 iOS 的视觉和操作流程。
 
 - `app` 按页面组织 Compose 界面。数据层维护设备中心、传输任务及应用状态，系统适配层负责文件选择、分享、剪贴板和通知。
@@ -7,6 +9,8 @@
 - 中英文文案位于 Android 字符串资源中，视觉样式集中在 Compose 主题。
 
 ## 内测构建
+
+Android 客户端支持 Android 8.0（API 26）及以上。当前通过调试 APK 试用，按下方步骤从源码构建。
 
 准备 JDK 17、Android SDK 36、Build Tools 35.0.0、NDK 28.2.13676358 和 Rust 工具链。在 Windows PowerShell 中配置当前会话的构建环境后，从本目录运行以下命令。
 

@@ -86,7 +86,7 @@ const recommendedItem = computed<PlatformDownloadItem | null>(() => {
                 <Monitor v-if="item.id === 'windows'" class="h-4 w-4" />
                 <Laptop v-else-if="item.id === 'macos'" class="h-4 w-4" />
                 <Terminal v-else-if="item.id === 'linux'" class="h-4 w-4" />
-                <Smartphone v-else-if="item.id === 'ios'" class="h-4 w-4" />
+                <Smartphone v-else-if="item.id === 'ios' || item.id === 'android'" class="h-4 w-4" />
                 <Globe v-else-if="item.id === 'web'" class="h-4 w-4" />
                 <Server v-else class="h-4 w-4" />
               </span>

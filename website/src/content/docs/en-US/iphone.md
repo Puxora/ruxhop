@@ -1,6 +1,6 @@
 # iPhone Build & Share Extension
 
-The iOS project builds both the main **RuxHop** app and the **RuxHopShare** system Share Extension, sharing a single Keychain access group without extra App Group containers.
+The iOS project builds the **RuxHop** app and its **RuxHopShare** extension. Both use the same Keychain access group. Build and sign the app for your own device with Xcode. See the [full iPhone build guide](https://github.com/Puxora/ruxhop/blob/main/ios/README.en-US.md).
 
 ## Generate the Xcode Project on macOS
 
@@ -23,5 +23,7 @@ For unsigned Apple Silicon simulator verification, run `bash ios/build.sh simula
 
 ## Sending & Receiving
 
+- On your local network, enter a 9-digit connection code, paste the full invitation, or scan the QR code. Check the verification digits on both devices before approving.
+- To use an account, sign in to the same HTTPS device center or scan a one-time authorization QR code from a signed-in device.
 - Send up to 30 attachments at once from **Photos** or **Files** via the iOS Share sheet (keep the share sheet open until complete).
 - Keep the main RuxHop app in the foreground when receiving files from computers or Linux servers.

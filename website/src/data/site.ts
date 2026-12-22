@@ -42,6 +42,7 @@ export const FOOTER_COLUMNS = [
       { labelKey: 'footer.links.cliAgent', to: '/docs/cli-and-agent' },
       { labelKey: 'footer.links.deviceCenter', to: '/docs/device-center' },
       { labelKey: 'footer.links.security', to: '/docs/security' },
+      { labelKey: 'footer.links.previewTerms', to: '/docs/preview-terms' },
     ],
   },
   {

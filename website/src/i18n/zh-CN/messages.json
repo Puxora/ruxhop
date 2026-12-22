@@ -40,7 +40,7 @@
     "subtitle": "把常用电脑、手机和 Linux 服务器连到同一个私人设备中心，选中接收方就能直传文件。由 Rust 与 Iroh QUIC 驱动。",
     "downloadFor": "下载 {platform} 版",
     "downloadGeneric": "下载 RuxHop",
-    "platformsStrip": "Windows · macOS · iPhone · Linux CLI · Web PWA"
+    "platformsStrip": "Windows · macOS · Linux CLI · Android · iPhone · Web PWA"
   },
   "preview": {
     "windowTitle": "RuxHop",
@@ -82,8 +82,8 @@
       "statRelay": "28 ms"
     },
     "platforms": {
-      "title": "五端原生覆盖",
-      "body": "桌面端采用 Tauri 2 + Vue 3，iPhone 采用 SwiftUI 与系统分享扩展，Linux 静态单文件 CLI 无需图形界面，浏览器支持 WASM 即开即用。"
+      "title": "桌面、移动端、Linux CLI 与网页",
+      "body": "可下载 Windows 或 macOS 桌面版，从源码构建 Android 和 iPhone 应用，也可以使用 Linux CLI 或网页版。"
     },
     "integrity": {
       "title": "大文件断点续传",
@@ -115,7 +115,7 @@
     "local": {
       "label": "本地设备组",
       "title": "零服务器，纯局域网互信",
-      "body": "首台电脑作为管理设备生成六位配对码或二维码，核对两端数字即完成配对。默认仅在局域网工作，不启用公共查址。",
+      "body": "管理设备生成 9 位连接码或二维码。核对两台设备显示的数字后批准加入，默认使用局域网传输。",
       "points": [
         "IPv4 组播自动发现，无需手动输入 IP",
         "管理设备对成员名单签名，随时批准或撤销",
@@ -145,7 +145,7 @@
   },
   "security": {
     "eyebrow": "数据与信任边界",
-    "title": "把规则摊在明面上，而不是藏在隐私条款里。",
+    "title": "了解 RuxHop 如何处理数据",
     "readMore": "阅读完整安全说明",
     "items": {
       "keys": {
@@ -161,14 +161,14 @@
         "body": "跨网传输由独立的「互联网互传」开关控制，命令行控制与自动收件均默认关闭。"
       },
       "openSource": {
-        "title": "开源可审、可完全自托管",
-        "body": "客户端、CLI、设备中心与中继全链路开源，可部署在完全受你掌控的服务器上。"
+        "title": "公开预览与私有自建",
+        "body": "源码可查，可按预览条款自建私有设备中心或中继。"
       }
     }
   },
   "ctaBand": {
     "title": "现在就让文件在设备间轻快一跳。",
-    "body": "开源免费，支持自建私有设备中心，几分钟即可完成全部常用设备配对。",
+    "body": "在自己的设备上免费试用，也可以自建私有设备中心。",
     "primary": "前往下载中心",
     "secondary": "浏览 GitHub 源码"
   },
@@ -206,6 +206,14 @@
         "summary": "无图形界面依赖，支持交互终端视图、systemd 用户服务、JSON 输出与 Agent Skill。",
         "requirement": "解压后执行 ./install.sh 默认安装至 ~/.local/bin",
         "action": "获取 Linux 压缩包"
+      },
+      "android": {
+        "name": "Android",
+        "arch": "Android 8.0 及以上",
+        "status": "调试构建",
+        "summary": "Android 原生客户端，支持设备中心登录、本地配对和系统分享。",
+        "requirement": "从源码构建调试 APK",
+        "action": "查看 Android 构建指南"
       },
       "ios": {
         "name": "iPhone 原生应用",
@@ -256,7 +264,8 @@
       "cli-and-agent": "Linux CLI 与 AI Agent",
       "iphone": "iPhone 自签与分享扩展",
       "device-center": "私有设备中心与共享池",
-      "security": "数据安全与本地构建"
+      "security": "数据安全与本地构建",
+      "preview-terms": "公开预览条款"
     }
   },
   "changelog": {
@@ -335,11 +344,11 @@
     }
   },
   "footer": {
-    "blurb": "Files in a hop. 开源的私人设备互传工具，让常用电脑、手机与服务器连成一体。",
+    "blurb": "Files in a hop. 在自己的电脑、手机和服务器之间传文件。",
     "columns": {
       "product": "产品",
       "docs": "文档",
-      "community": "开源与社区"
+      "community": "项目与社区"
     },
     "links": {
       "download": "下载中心",
@@ -349,6 +358,7 @@
       "cliAgent": "CLI 与 AI Agent",
       "deviceCenter": "自建设备中心",
       "security": "数据与信任边界",
+      "previewTerms": "预览使用条款",
       "githubRepo": "GitHub 仓库",
       "releases": "版本发布",
       "issues": "问题反馈"

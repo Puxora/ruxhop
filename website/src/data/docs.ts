@@ -6,6 +6,7 @@ import zhCliAndAgent from '@/content/docs/zh-CN/cli-and-agent.md?raw'
 import zhIphone from '@/content/docs/zh-CN/iphone.md?raw'
 import zhDeviceCenter from '@/content/docs/zh-CN/device-center.md?raw'
 import zhSecurity from '@/content/docs/zh-CN/security.md?raw'
+import zhPreviewTerms from '@/content/docs/zh-CN/preview-terms.md?raw'
 
 import enGettingStarted from '@/content/docs/en-US/getting-started.md?raw'
 import enClients from '@/content/docs/en-US/clients.md?raw'
@@ -13,6 +14,7 @@ import enCliAndAgent from '@/content/docs/en-US/cli-and-agent.md?raw'
 import enIphone from '@/content/docs/en-US/iphone.md?raw'
 import enDeviceCenter from '@/content/docs/en-US/device-center.md?raw'
 import enSecurity from '@/content/docs/en-US/security.md?raw'
+import enPreviewTerms from '@/content/docs/en-US/preview-terms.md?raw'
 
 export type DocSlug =
   | 'getting-started'
@@ -21,6 +23,7 @@ export type DocSlug =
   | 'iphone'
   | 'device-center'
   | 'security'
+  | 'preview-terms'
 
 export type DocGroupKey = 'guide' | 'platforms' | 'selfhost'
 
@@ -73,6 +76,12 @@ export const DOC_PAGES: DocPageMeta[] = [
     group: 'selfhost',
     titleKey: 'docs.items.security',
     content: { 'zh-CN': zhSecurity, 'en-US': enSecurity },
+  },
+  {
+    slug: 'preview-terms',
+    group: 'guide',
+    titleKey: 'docs.items.preview-terms',
+    content: { 'zh-CN': zhPreviewTerms, 'en-US': enPreviewTerms },
   },
 ]
 

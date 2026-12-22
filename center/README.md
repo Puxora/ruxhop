@@ -1,5 +1,7 @@
 # RuxHop 设备中心 0.5.5
 
+[English](README.en-US.md) · [预览使用条款](../LICENSE.zh-CN.md)
+
 设备中心提供 Web、账号、一次性授权、设备名单和撤销。收发两端需要同时在线。中继转发加密数据，设备中心不暂存文件。首次部署或升级时请同步更新桌面端、设备中心和 Web。旧客户端可能继续连接公共中继，与私有端点无法互通。
 
 ## 公共中心与社区中继
@@ -21,7 +23,15 @@
 
 ## 首次安装
 
-在服务器解压发布包，进入含有两份 YAML 的目录。包内已经有 `web/index.html`。如果从源码构建，先在项目根目录运行 `npm ci`、`npm run wasm`、`npm run build` 和 `node scripts/center-web.mjs`，再进入 `center` 目录。工具链要求见项目根目录说明。
+从项目源码开始时，先按[本地构建指南](../website/src/content/docs/zh-CN/security.md)配置工具链，再在仓库根目录运行以下命令。脚本会把构建好的网页复制到 `center/web`。如果使用已经包含 `web/index.html` 的自有部署包，可从包内的 Compose 目录开始。
+
+```sh
+npm ci
+npm run wasm
+npm run build
+node scripts/center-web.mjs
+cd center
+```
 
 如需改端口或指定域名，首次安装时将 `.env.example` 复制为 `.env`。已有配置请保留。带中继版建议设置 `RUXHOP_PUBLIC_URL=https://files.example.com:8443/`，替换成用户实际访问的公网地址，包含非标准端口并保留末尾斜线。此配置用于 Iroh v3 的地址校验。留空可使用兼容握手，客户端仍连接同源中继。所有设备应使用同一个站点地址。
 

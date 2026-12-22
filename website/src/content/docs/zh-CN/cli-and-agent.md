@@ -21,13 +21,19 @@ export PATH="$HOME/.local/bin:$PATH"
 ruxhop -v
 ```
 
-初始化登录并启动后台收件服务（支持 systemd 用户级自启动）：
+使用设备中心时，运行以下命令登录并启动后台收件：
 
 ```sh
 ruxhop login
 ruxhop start
 ruxhop
 ```
+
+## 加入本地设备组
+
+如果需要新建设备组，在管理设备运行 `ruxhop group create --name Home`。接着运行 `ruxhop group invite` 并保持终端打开。终端会显示 **9 位连接码**、完整邀请和二维码。二维码需要足够的终端宽度。
+
+要加入的 Linux 设备运行 `ruxhop group join`，也可以在支持扫码的客户端扫描邀请。两台设备显示的核对数字一致时，再批准加入。
 
 ## 常用发送与管理命令
 
@@ -44,29 +50,29 @@ ruxhop h
 
 # 修改允许自动收件的设备名单
 ruxhop c
-ruxhop config allow <发送方ID>
+ruxhop config allow a83f21e4
 ```
 
 ## Windows / macOS 桌面内置 CLI
 
-安装桌面版并启动一次后，RuxHop 会自动配置用户级 `ruxhop` 命令（Windows 位于 `%LOCALAPPDATA%\RuxHop\bin\ruxhop.exe`，macOS 位于 `~/.local/bin/ruxhop`）。
+安装桌面版并启动一次后，RuxHop 会自动配置用户级 `ruxhop` 命令。Windows 位于 `%LOCALAPPDATA%\RuxHop\bin\ruxhop.exe`，macOS 位于 `~/.local/bin/ruxhop`。安装后打开新的终端。若设置页显示路径冲突，处理后点重试。
 
-前往桌面端 **设置 → AI 与命令行** 开启 **允许本机命令行控制** 后，即可执行：
+在 **设置 → AI 与命令行** 开启 **允许本机命令行控制**，就可以从终端收发和管理任务。执行时请将下面的设备名、设备 ID 和任务 ID 换成自己的值。
 
 ```sh
 ruxhop status --json
-ruxhop send "report.zip" --to pulab --detach --json
-ruxhop task <任务ID> --json
-ruxhop cancel <任务ID> --yes --json
+ruxhop send "report.zip" --to "Office PC" --detach --json
+ruxhop task task-b12345678 --json
+ruxhop cancel task-b12345678 --yes --json
 ruxhop watch --json
 ruxhop history --json
 ```
 
-> 桌面命令通过仅限同一系统用户的本机通道（Windows 命名管道 / macOS Unix 套接字）复用桌面端身份与发送队列，**无需 MCP 或开放额外的网络监听端口**。命令行控制默认关闭。
+命令行控制默认关闭。开启后，同一系统用户下运行的程序可以访问桌面端的本地传输控制。Windows 使用命名管道，macOS 使用 Unix 套接字。
 
 ## 安装 AI Agent Skill
 
 - **桌面端**：在 **设置 → AI 与命令行 → 安装 Agent Skill** 中选择 **全局**（安装至 `~/.agents/skills/ruxhop/SKILL.md`，Codex 与兼容 Agent 共用），或单独安装给 Codex / Claude Code。
 - **Linux CLI**：直接执行 `ruxhop skill` 全局安装，`ruxhop skill status` 查看状态，也可使用 `ruxhop skill codex` 或 `ruxhop skill claude`。
 
-安装后在新会话中直接描述需求即可，例如：“用 RuxHop 把下载目录里的 report.zip 发给 pulab，确认是否收到了。”
+详见 [Linux CLI 完整指南](https://github.com/Puxora/ruxhop/blob/main/crates/cli/README.md)，包括收件策略、JSON 输出和后台任务。

@@ -1,5 +1,7 @@
 # RuxHop Linux CLI
 
+[English](https://github.com/Puxora/ruxhop/blob/main/crates/cli/README.en-US.md) · [预览使用条款](https://github.com/Puxora/ruxhop/blob/main/LICENSE.zh-CN.md)
+
 在 SSH 终端或本地 Shell 中收发文件。支持 x86_64 与 ARM64，发布包里的 `ruxhop` 为静态可执行文件，可在没有图形界面的 Linux 上运行。
 
 ## 第一次使用
@@ -24,7 +26,7 @@ ruxhop start
 ruxhop
 ```
 
-安装脚本默认把程序放在 `~/.local/bin`。也可传入有写权限的绝对安装目录，或直接使用解压后的 `./ruxhop`。请用同一 Linux 用户安装、登录和运行。升级时先运行 `ruxhop stop`，安装新包后再运行 `ruxhop start`，设备身份和配置会保留。
+安装脚本默认把程序放在 `~/.local/bin`。也可传入有写权限的绝对安装目录，或直接使用解压后的 `./ruxhop`。请用同一 Linux 用户安装、登录和运行。升级时，等待在途传输完成，安装新包后运行 `ruxhop restart` 加载新版。设备身份和配置会保留。
 
 交互登录时输入设备中心 HTTPS 地址、用户名、密码和设备名称。登录后选择收件策略。推荐勾选允许自动收件的电脑或手机，用方向键移动，空格勾选，回车保存。可按提示启动后台接收。有用户级 systemd 时还可选择登录自启动。若已通过向导启动，跳过上面的 `ruxhop start`。按 Esc 跳过策略选择会保留当前设置，稍后可用 `ruxhop c` 修改。
 
@@ -36,7 +38,7 @@ ruxhop
 
 ## 公共账号与共享中继
 
-中心启用 Linux DO 或 GitHub 后，可在有浏览器的设备上打开中心的 `/?login`。登录后在 Linux 上执行 `ruxhop login --grant`，粘贴完整授权内容。也可以通过 `--server` 指定中心地址并校验授权来源。授权码两分钟内有效，不能重复使用。
+中心启用 Linux DO、GitHub 或 Google 后，可在有浏览器的设备上打开中心的 `/?login`。登录后在 Linux 上执行 `ruxhop login --grant`，粘贴完整授权内容。也可以通过 `--server` 指定中心地址并校验授权来源。授权码两分钟内有效，不能重复使用。
 
 使用支持共享池的中心时，账号默认使用官方中继。社区节点能看到设备公钥、IP 和流量信息，传输内容经过端到端加密。以下设置会影响这个账号的所有设备。仅在同意使用第三方节点时执行开启命令。
 

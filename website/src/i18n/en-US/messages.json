@@ -40,7 +40,7 @@
     "subtitle": "Sign your laptops, phones, and Linux servers into one private device center and send files in a click. Powered by Rust and Iroh QUIC.",
     "downloadFor": "Download for {platform}",
     "downloadGeneric": "Download RuxHop",
-    "platformsStrip": "Windows · macOS · iPhone · Linux CLI · Web PWA"
+    "platformsStrip": "Windows · macOS · Linux CLI · Android · iPhone · Web PWA"
   },
   "preview": {
     "windowTitle": "RuxHop",
@@ -82,8 +82,8 @@
       "statRelay": "28 ms"
     },
     "platforms": {
-      "title": "Native across five endpoints",
-      "body": "Desktop built with Tauri 2 + Vue 3, iPhone with SwiftUI & Share Extension, static Linux CLI with zero GUI dependencies, and WebAssembly PWA."
+      "title": "Desktop, mobile, Linux CLI, and web",
+      "body": "Run RuxHop on Windows or macOS, build the Android and iPhone apps, or use the Linux CLI and browser."
     },
     "integrity": {
       "title": "Resumable & SHA-256 verified",
@@ -115,7 +115,7 @@
     "local": {
       "label": "Local Group",
       "title": "Zero server, pure LAN trust",
-      "body": "Pair devices with a 6-digit code or QR invite and verify the matching SAS digits. Stays strictly on LAN by default with no public discovery.",
+      "body": "Pair devices with a 9-digit connection code or QR invitation. Confirm that the verification digits match before approving. The default transfer mode uses the local network.",
       "points": [
         "Automatic IPv4 multicast discovery without typing IP addresses",
         "Signed versioned member roster controlled by the admin device",
@@ -145,7 +145,7 @@
   },
   "security": {
     "eyebrow": "Data & Trust Boundaries",
-    "title": "Clear boundaries upfront — not buried in fine print.",
+    "title": "How RuxHop handles your data",
     "readMore": "Read full security boundary",
     "items": {
       "keys": {
@@ -161,14 +161,14 @@
         "body": "Internet transfers, local CLI control, and per-device auto-receive are all explicitly opt-in and off by default."
       },
       "openSource": {
-        "title": "Open source & self-hostable",
-        "body": "Clients, CLI, device center, and relay node are all open source and deployable on infrastructure you control."
+        "title": "Public preview and self-hosting",
+        "body": "Review the source and run a private device center or relay under the preview terms."
       }
     }
   },
   "ctaBand": {
     "title": "Move files between your devices in a hop.",
-    "body": "Free, open source, and ready for your own server. Pair your daily machines in minutes.",
+    "body": "Try the preview free on your devices, or set up a private device center.",
     "primary": "Go to Downloads",
     "secondary": "Browse Source on GitHub"
   },
@@ -206,6 +206,14 @@
         "summary": "Zero GUI dependencies with interactive history TUI, systemd user service, JSON output, and Agent Skill.",
         "requirement": "Extract and run ./install.sh into ~/.local/bin",
         "action": "Get Linux Archive"
+      },
+      "android": {
+        "name": "Android",
+        "arch": "Android 8.0+",
+        "status": "Debug build",
+        "summary": "Native Android app with device-center sign-in, local pairing, and Android sharing.",
+        "requirement": "Build a debug APK from source",
+        "action": "Read Android Build Guide"
       },
       "ios": {
         "name": "iPhone Native App",
@@ -256,7 +264,8 @@
       "cli-and-agent": "Linux CLI & AI Agent Skill",
       "iphone": "iPhone Build & Share Extension",
       "device-center": "Private Device Center & Pool",
-      "security": "Security & Build From Source"
+      "security": "Security & Build From Source",
+      "preview-terms": "Public Preview Terms"
     }
   },
   "changelog": {
@@ -335,11 +344,11 @@
     }
   },
   "footer": {
-    "blurb": "Files in a hop. Open-source private file transfer connecting your computers, phones, and servers.",
+    "blurb": "Files in a hop. Private file transfer between your computers, phones, and servers.",
     "columns": {
       "product": "Product",
       "docs": "Documentation",
-      "community": "Open Source"
+      "community": "Project & Community"
     },
     "links": {
       "download": "Downloads",
@@ -349,6 +358,7 @@
       "cliAgent": "CLI & AI Agent",
       "deviceCenter": "Self-Hosted Center",
       "security": "Data & Trust",
+      "previewTerms": "Preview Terms",
       "githubRepo": "GitHub Repository",
       "releases": "Releases",
       "issues": "Issue Tracker"

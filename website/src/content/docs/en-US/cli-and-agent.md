@@ -18,8 +18,16 @@ tar -xzf ruxhop-cli-0.5.5-linux-x86_64.tar.gz
 cd ruxhop-cli-0.5.5-linux-x86_64
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
-ruxhop login && ruxhop start
+ruxhop -v
 ```
+
+To use a device center, run `ruxhop login` and then `ruxhop start` to start the background receiver.
+
+## Pair with a local device group
+
+On the managing Linux device, run `ruxhop group create --name Home` if you need a new group. Run `ruxhop group invite` and keep the terminal open. It displays a 9-digit connection code, the full invitation, and a QR code when the terminal is wide enough.
+
+Run `ruxhop group join` on the joining Linux device, or scan the invitation in a client with a QR scanner. Compare the confirmation digits on both devices before approving.
 
 ## Everyday Commands
 
@@ -33,13 +41,15 @@ ruxhop c
 
 ## Desktop Bundled CLI & JSON Output
 
-Enable **Allow Local CLI Control** under **Settings → AI & CLI** on Windows or macOS. Desktop communicates over a same-user Named Pipe (Windows) or Unix Socket (macOS) with **no extra open network port or MCP server required**:
+Start the Windows or macOS desktop app once to register the bundled CLI. On Windows the command is in `%LOCALAPPDATA%\RuxHop\bin`, and on macOS it is in `~/.local/bin`. Open a new shell after installation. If the CLI settings show an installation conflict, check the path and retry after resolving the conflict.
+
+Enable **Allow Local CLI Control** under **Settings → AI & CLI** to send or manage transfers from the shell. It is off by default. It gives processes running as the same system user access to the desktop app's local transfer controls. The app uses a named pipe on Windows or a Unix socket on macOS. Replace the example device name and task ID with the values returned by your own app.
 
 ```sh
 ruxhop status --json
-ruxhop send "report.zip" --to pulab --detach --json
-ruxhop task <taskId> --json
-ruxhop cancel <taskId> --yes --json
+ruxhop send "report.zip" --to "Office PC" --detach --json
+ruxhop task task-b12345678 --json
+ruxhop cancel task-b12345678 --yes --json
 ruxhop watch --json
 ```
 
@@ -47,3 +57,5 @@ ruxhop watch --json
 
 - **Desktop**: Open **Settings → AI & CLI → Install Agent Skill** and choose **Global** (`~/.agents/skills/ruxhop/SKILL.md`), Codex, or Claude Code.
 - **Linux**: Run `ruxhop skill` (or `ruxhop skill codex` / `ruxhop skill claude`), and check installation paths with `ruxhop skill status`.
+
+See the [full Linux CLI guide](https://github.com/Puxora/ruxhop/blob/main/crates/cli/README.en-US.md) for receive policies, JSON output, and background tasks.
