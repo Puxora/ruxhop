@@ -41,7 +41,18 @@ const currentYear = new Date().getFullYear()
     </div>
 
     <div class="site-container footer-bottom">
-      <span>{{ t('footer.copyright', { year: currentYear }) }}</span>
+      <div class="footer-legal">
+        <span>{{ t('footer.copyright', { year: currentYear }) }}</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <a
+          :href="SITE.irohLicenseUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="footer-ack-link"
+        >
+          {{ t('footer.irohAck') }}
+        </a>
+      </div>
       <span class="footer-version">v{{ SITE.version }}</span>
     </div>
   </footer>
@@ -131,10 +142,33 @@ const currentYear = new Date().getFullYear()
   padding-top: 22px;
   border-top: 1px solid var(--line);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 10px 18px;
   font-size: 13px;
   color: var(--ink-muted);
+}
+
+.footer-legal {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.footer-sep {
+  opacity: 0.5;
+}
+
+.footer-ack-link {
+  color: var(--ink-muted);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.footer-ack-link:hover {
+  color: var(--ink);
 }
 
 .footer-version {

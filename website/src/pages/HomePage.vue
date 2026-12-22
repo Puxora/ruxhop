@@ -4,8 +4,9 @@ import { useI18n } from 'vue-i18n'
 import { ArrowRight, Download, Github } from 'lucide-vue-next'
 import { SITE } from '@/data/site'
 import { usePlatform } from '@/composables/usePlatform'
-import HeroPreview from '@/components/HeroPreview.vue'
-import FeaturesShowcase from '@/components/FeaturesShowcase.vue'
+import HeroStage from '@/components/HeroStage.vue'
+import HopComparison from '@/components/HopComparison.vue'
+import BentoGrid from '@/components/BentoGrid.vue'
 import CliAgentShowcase from '@/components/CliAgentShowcase.vue'
 import WorkflowModes from '@/components/WorkflowModes.vue'
 import SecurityStrip from '@/components/SecurityStrip.vue'
@@ -22,9 +23,11 @@ const downloadCtaLabel = computed(() =>
 
 <template>
   <div>
-    <section class="hero-section">
-      <div class="site-container hero-grid">
-        <div class="hero-copy animate-rise">
+    <!-- Centered Grand Hero Stage -->
+    <section class="hero-stage-section bg-grid-surface">
+      <div class="hero-ambient" aria-hidden="true" />
+      <div class="site-container hero-inner">
+        <div class="hero-center animate-rise">
           <RouterLink to="/changelog" class="announcement-pill">
             <span class="pill-dot" />
             <span>{{ t('hero.announcement') }}</span>
@@ -46,39 +49,42 @@ const downloadCtaLabel = computed(() =>
             </RouterLink>
 
             <RouterLink to="/docs/getting-started" class="btn-secondary">
-              <span>{{ t('common.learnMore') }}</span>
+              <span>{{ t('hero.secondaryDocs') }}</span>
             </RouterLink>
           </div>
-
-          <p class="hero-platforms">{{ t('hero.platformsStrip') }}</p>
         </div>
 
-        <HeroPreview />
+        <HeroStage />
       </div>
     </section>
 
-    <FeaturesShowcase />
+    <HopComparison />
+    <BentoGrid />
     <CliAgentShowcase />
     <WorkflowModes />
     <SecurityStrip />
 
-    <section class="cta-section section-rule">
-      <div class="site-container cta-inner">
-        <div class="cta-copy">
-          <h2 class="cta-title">{{ t('ctaBand.title') }}</h2>
-          <p class="cta-body">{{ t('ctaBand.body') }}</p>
-        </div>
+    <!-- High-Contrast Final CTA Card -->
+    <section class="cta-section">
+      <div class="site-container">
+        <div v-reveal class="cta-banner">
+          <div class="cta-glow" aria-hidden="true" />
+          <div class="cta-copy">
+            <h2 class="cta-title">{{ t('ctaBand.title') }}</h2>
+            <p class="cta-body">{{ t('ctaBand.body') }}</p>
+          </div>
 
-        <div class="cta-actions">
-          <RouterLink to="/download" class="btn-primary">
-            <Download class="h-4 w-4" />
-            <span>{{ t('ctaBand.primary') }}</span>
-          </RouterLink>
+          <div class="cta-actions">
+            <RouterLink to="/download" class="btn-brand">
+              <Download class="h-4 w-4" />
+              <span>{{ t('ctaBand.primary') }}</span>
+            </RouterLink>
 
-          <a :href="SITE.repoUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary">
-            <Github class="h-4 w-4" />
-            <span>{{ t('ctaBand.secondary') }}</span>
-          </a>
+            <a :href="SITE.repoUrl" target="_blank" rel="noopener noreferrer" class="cta-ghost">
+              <Github class="h-4 w-4" />
+              <span>{{ t('ctaBand.secondary') }}</span>
+            </a>
+          </div>
         </div>
       </div>
     </section>
@@ -86,42 +92,53 @@ const downloadCtaLabel = computed(() =>
 </template>
 
 <style scoped>
-.hero-section {
-  padding: clamp(48px, 7vw, 92px) 0 clamp(64px, 8vw, 104px);
+.hero-stage-section {
+  position: relative;
+  padding: clamp(46px, 6.5vw, 84px) 0 clamp(68px, 8vw, 108px);
+  overflow: hidden;
 }
 
-.hero-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 44px;
+.hero-ambient {
+  position: absolute;
+  inset: 0;
+  background: var(--ambient-glow);
+  pointer-events: none;
+}
+
+.hero-inner {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-center {
+  max-width: 760px;
+  margin-inline: auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-}
-
-@media (min-width: 960px) {
-  .hero-grid {
-    grid-template-columns: 1.05fr 1fr;
-    gap: 56px;
-  }
 }
 
 .announcement-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 13px;
+  padding: 6px 14px;
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--surface-elevated);
   border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-xs);
   font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-secondary);
   text-decoration: none;
-  transition: border-color 160ms ease, color 160ms ease;
+  transition: border-color 160ms ease, color 160ms ease, transform 200ms var(--ease-out-expo);
 }
 
 .announcement-pill:hover {
   border-color: var(--brand-line);
   color: var(--ink);
+  transform: translateY(-1px);
 }
 
 .pill-dot {
@@ -132,12 +149,12 @@ const downloadCtaLabel = computed(() =>
 }
 
 .hero-title {
-  margin: 22px 0 0;
+  margin: 24px 0 0;
   font-family: var(--font-display);
-  font-size: clamp(2.65rem, 6vw, 4.3rem);
+  font-size: clamp(2.85rem, 6.6vw, 4.9rem);
   font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 1.04;
+  letter-spacing: -0.045em;
+  line-height: 1.02;
   color: var(--ink);
 }
 
@@ -147,64 +164,104 @@ const downloadCtaLabel = computed(() =>
 
 .hero-subtitle {
   margin: 20px 0 0;
-  max-width: 46ch;
-  font-size: clamp(1rem, 1.4vw, 1.12rem);
-  line-height: 1.68;
+  max-width: 54ch;
+  font-size: clamp(1rem, 1.5vw, 1.16rem);
+  line-height: 1.66;
   color: var(--ink-secondary);
 }
 
 .hero-actions {
-  margin-top: 28px;
+  margin-top: 30px;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 12px;
 }
 
-.hero-platforms {
-  margin: 24px 0 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-muted);
-  letter-spacing: 0.02em;
-}
-
+/* Dark Contrast CTA Banner */
 .cta-section {
-  padding: clamp(56px, 7vw, 88px) 0 0;
+  padding-top: 16px;
 }
 
-.cta-inner {
+.cta-banner {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(34px, 5vw, 56px);
+  border-radius: 26px;
+  background: var(--contrast-bg);
+  border: 1px solid var(--contrast-line-strong);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 28px;
 }
 
-@media (min-width: 820px) {
-  .cta-inner {
+@media (min-width: 860px) {
+  .cta-banner {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
   }
 }
 
+.cta-glow {
+  position: absolute;
+  top: -80px;
+  right: -60px;
+  width: 340px;
+  height: 340px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 117, 68, 0.24) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.cta-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 560px;
+}
+
 .cta-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.6rem, 3vw, 2.2rem);
-  font-weight: 700;
+  font-size: clamp(1.7rem, 3.2vw, 2.35rem);
+  font-weight: 800;
   letter-spacing: -0.03em;
-  color: var(--ink);
+  line-height: 1.14;
+  color: var(--contrast-ink);
 }
 
 .cta-body {
-  margin: 8px 0 0;
-  color: var(--ink-secondary);
+  margin: 10px 0 0;
+  color: var(--contrast-secondary);
 }
 
 .cta-actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
   flex-shrink: 0;
+}
+
+.cta-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  background: var(--contrast-surface);
+  border: 1px solid var(--contrast-line-strong);
+  color: var(--contrast-ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 160ms ease, transform 200ms var(--ease-out-expo);
+}
+
+.cta-ghost:hover {
+  background: var(--contrast-elevated);
+  transform: translateY(-1px);
 }
 </style>

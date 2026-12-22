@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ArrowUpRight, Github, Menu, Moon, Sun, X } from 'lucide-vue-next'
@@ -11,6 +11,20 @@ const { t } = useI18n()
 const route = useRoute()
 const { isDark, cycleTheme } = useTheme()
 const mobileOpen = ref(false)
+const scrolled = ref(false)
+
+function handleScroll() {
+  scrolled.value = window.scrollY > 14
+}
+
+onMounted(() => {
+  handleScroll()
+  window.addEventListener('scroll', handleScroll, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', handleScroll)
+})
 
 watch(
   () => route.fullPath,
@@ -26,11 +40,12 @@ function isActive(prefix?: string): boolean {
 </script>
 
 <template>
-  <header class="site-header">
-    <div class="site-container header-inner">
+  <header class="site-header" :class="{ 'is-scrolled': scrolled }">
+    <div :class="isActive('/docs') ? 'docs-header-inner' : 'site-container'" class="header-inner">
       <RouterLink to="/" class="brand-link">
         <img src="/app-192.png" :alt="t('brand.name')" class="brand-logo" width="28" height="28" />
         <span class="brand-wordmark">{{ t('brand.name') }}</span>
+        <span class="brand-version">v{{ SITE.version }}</span>
       </RouterLink>
 
       <nav class="desktop-nav" :aria-label="t('nav.menu')">
@@ -108,23 +123,36 @@ function isActive(prefix?: string): boolean {
   top: 0;
   z-index: 40;
   background: var(--header-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid transparent;
+  transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.site-header.is-scrolled {
+  background: var(--header-bg-scrolled);
+  border-bottom-color: var(--line);
+  box-shadow: var(--shadow-xs);
+}
+
+.docs-header-inner {
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: clamp(18px, 3vw, 50px);
 }
 
 .header-inner {
-  height: 62px;
+  height: 64px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 18px;
 }
 
 .brand-link {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   text-decoration: none;
   color: var(--ink);
 }
@@ -136,15 +164,35 @@ function isActive(prefix?: string): boolean {
 
 .brand-wordmark {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 750;
   font-size: 16px;
   letter-spacing: -0.025em;
+}
+
+.brand-version {
+  display: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+}
+
+@media (min-width: 900px) {
+  .brand-version {
+    display: inline-block;
+  }
 }
 
 .desktop-nav {
   display: none;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
 }
 
 @media (min-width: 768px) {
@@ -154,53 +202,50 @@ function isActive(prefix?: string): boolean {
 }
 
 .nav-link {
-  padding: 7px 13px;
+  padding: 6px 14px;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--ink-secondary);
   text-decoration: none;
-  transition: color 160ms ease, background-color 160ms ease;
+  transition: color 150ms ease, background-color 150ms ease;
 }
 
 .nav-link:hover {
   color: var(--ink);
-  background: var(--surface-hover);
 }
 
 .nav-link.is-active {
   color: var(--ink);
-  background: var(--surface-active);
+  background: var(--surface-muted);
+  font-weight: 600;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .web-link {
   display: none;
   align-items: center;
   gap: 4px;
-  padding: 7px 12px;
+  padding: 6px 11px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 500;
   color: var(--ink-secondary);
-  border: 1px solid var(--line-strong);
   text-decoration: none;
-  margin-right: 4px;
-  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+  transition: color 150ms ease, background-color 150ms ease;
 }
 
 .web-link:hover {
   color: var(--ink);
-  background: var(--surface);
-  border-color: var(--ink-muted);
+  background: var(--surface-hover);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 960px) {
   .web-link {
     display: inline-flex;
   }
@@ -218,7 +263,7 @@ function isActive(prefix?: string): boolean {
   justify-content: center;
   cursor: pointer;
   text-decoration: none;
-  transition: color 160ms ease, background-color 160ms ease;
+  transition: color 150ms ease, background-color 150ms ease;
 }
 
 .icon-btn:hover {
@@ -229,7 +274,6 @@ function isActive(prefix?: string): boolean {
 .locale-tag {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
 }
 
 .mobile-toggle {

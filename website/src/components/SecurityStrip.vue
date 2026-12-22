@@ -16,10 +16,7 @@ const pillars = [
   <section class="security-section section-rule">
     <div class="site-container">
       <div class="security-head">
-        <div>
-          <span class="eyebrow">{{ t('security.eyebrow') }}</span>
-          <h2 class="section-title">{{ t('security.title') }}</h2>
-        </div>
+        <h2 class="section-title">{{ t('security.title') }}</h2>
 
         <RouterLink to="/docs/security" class="read-link">
           <span>{{ t('security.readMore') }}</span>
@@ -56,18 +53,8 @@ const pillars = [
   }
 }
 
-.eyebrow {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--brand-text);
-}
-
 .section-title {
-  margin: 12px 0 0;
+  margin: 0;
   font-family: var(--font-display);
   font-size: clamp(1.7rem, 3vw, 2.35rem);
   font-weight: 700;

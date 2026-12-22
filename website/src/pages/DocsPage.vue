@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Search, X } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChevronRight, Search, X } from 'lucide-vue-next'
 import { DOC_GROUPS, DOC_PAGES, findDocBySlug } from '@/data/docs'
 import { SITE } from '@/data/site'
 import type { SiteLocale } from '@/i18n'
@@ -13,10 +13,16 @@ const route = useRoute()
 
 const searchQuery = ref('')
 const drawerOpen = ref(false)
+const activeHeadingId = ref('')
 
 const currentDoc = computed(() => {
   const slug = typeof route.params.slug === 'string' ? route.params.slug : 'getting-started'
   return findDocBySlug(slug)
+})
+
+const currentGroupTitleKey = computed(() => {
+  const grp = DOC_GROUPS.find((g) => g.key === currentDoc.value.group)
+  return grp ? grp.titleKey : 'docs.title'
 })
 
 const activeLocale = computed<SiteLocale>(() =>
@@ -55,10 +61,36 @@ const filteredGroups = computed(() => {
   }).filter((group) => group.items.length > 0)
 })
 
+function updateActiveHeading() {
+  const list = rendered.value.headings
+  if (list.length === 0) {
+    activeHeadingId.value = ''
+    return
+  }
+  let current = list[0].id
+  for (const h of list) {
+    const el = document.getElementById(h.id)
+    if (el && el.getBoundingClientRect().top <= 120) {
+      current = h.id
+    }
+  }
+  activeHeadingId.value = current
+}
+
+onMounted(() => {
+  nextTick(updateActiveHeading)
+  window.addEventListener('scroll', updateActiveHeading, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', updateActiveHeading)
+})
+
 watch(
-  () => route.fullPath,
+  () => [route.fullPath, locale.value],
   () => {
     drawerOpen.value = false
+    nextTick(updateActiveHeading)
   }
 )
 
@@ -83,7 +115,7 @@ async function handleProseClick(event: MouseEvent) {
 </script>
 
 <template>
-  <div class="site-container docs-layout">
+  <div class="docs-shell docs-layout">
     <div class="mobile-docs-bar">
       <button type="button" class="mobile-menu-btn" @click="drawerOpen = !drawerOpen">
         <BookOpen class="h-4 w-4" />
@@ -145,6 +177,12 @@ async function handleProseClick(event: MouseEvent) {
     </aside>
 
     <main class="docs-main">
+      <div class="doc-breadcrumb">
+        <span>{{ t('docs.title') }}</span>
+        <ChevronRight class="h-3.5 w-3.5" />
+        <span class="crumb-group">{{ t(currentGroupTitleKey) }}</span>
+      </div>
+
       <article class="prose-doc" v-html="rendered.html" @click="handleProseClick" />
 
       <div class="doc-meta-foot">
@@ -183,7 +221,13 @@ async function handleProseClick(event: MouseEvent) {
             :key="heading.id"
             :class="{ 'is-sub': heading.level === 3 }"
           >
-            <a :href="`#${heading.id}`" class="toc-link">{{ heading.text }}</a>
+            <a
+              :href="`#${heading.id}`"
+              class="toc-link"
+              :class="{ 'is-active': activeHeadingId === heading.id }"
+            >
+              {{ heading.text }}
+            </a>
           </li>
         </ul>
       </div>
@@ -192,6 +236,12 @@ async function handleProseClick(event: MouseEvent) {
 </template>
 
 <style scoped>
+.docs-shell {
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: clamp(18px, 3vw, 50px);
+}
+
 .docs-layout {
   padding-top: 32px;
   display: grid;
@@ -201,16 +251,17 @@ async function handleProseClick(event: MouseEvent) {
 
 @media (min-width: 960px) {
   .docs-layout {
-    padding-top: 44px;
-    grid-template-columns: 240px minmax(0, 1fr);
-    gap: 44px;
+    padding-top: 40px;
+    grid-template-columns: 252px minmax(0, 1fr);
+    gap: 48px;
     align-items: start;
   }
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 1120px) {
   .docs-layout {
-    grid-template-columns: 240px minmax(0, 1fr) 200px;
+    grid-template-columns: 260px minmax(0, 1fr) 224px;
+    gap: clamp(36px, 4vw, 64px);
   }
 }
 
@@ -255,7 +306,7 @@ async function handleProseClick(event: MouseEvent) {
   .docs-sidebar.is-open {
     display: block;
     position: sticky;
-    top: 86px;
+    top: 88px;
     padding: 0;
     background: transparent;
     box-shadow: none;
@@ -266,7 +317,7 @@ async function handleProseClick(event: MouseEvent) {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 20px;
+  margin-bottom: 22px;
 }
 
 .search-box {
@@ -286,7 +337,7 @@ async function handleProseClick(event: MouseEvent) {
 .search-input {
   width: 100%;
   padding: 8px 30px 8px 34px;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--ink);
@@ -356,8 +407,8 @@ async function handleProseClick(event: MouseEvent) {
 
 .doc-link {
   display: block;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
+  padding: 7px 11px;
+  border-radius: 9px;
   font-size: 14px;
   color: var(--ink-secondary);
   text-decoration: none;
@@ -382,10 +433,28 @@ async function handleProseClick(event: MouseEvent) {
 
 .docs-main {
   min-width: 0;
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
+}
+
+.doc-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.crumb-group {
+  color: var(--brand-text);
+  font-weight: 600;
 }
 
 .doc-meta-foot {
-  margin-top: 40px;
+  margin-top: 44px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
 }
@@ -404,7 +473,7 @@ async function handleProseClick(event: MouseEvent) {
 }
 
 .pager-nav {
-  margin-top: 24px;
+  margin-top: 22px;
   display: grid;
   grid-template-columns: 1fr;
   gap: 12px;
@@ -420,16 +489,17 @@ async function handleProseClick(event: MouseEvent) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 14px 16px;
+  padding: 15px 17px;
   border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--shadow-card);
   text-decoration: none;
-  transition: transform 180ms var(--ease-out-expo);
+  transition: transform 180ms var(--ease-out-expo), box-shadow 180ms ease;
 }
 
 .pager-card:hover {
   transform: translateY(-1px);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .pager-card.is-next {
@@ -455,7 +525,7 @@ async function handleProseClick(event: MouseEvent) {
   display: none;
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 1120px) {
   .docs-toc {
     display: block;
   }
@@ -463,13 +533,13 @@ async function handleProseClick(event: MouseEvent) {
 
 .toc-sticky {
   position: sticky;
-  top: 86px;
+  top: 88px;
   padding-left: 16px;
   border-left: 1px solid var(--line);
 }
 
 .toc-title {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
@@ -484,7 +554,7 @@ async function handleProseClick(event: MouseEvent) {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 
 .toc-list .is-sub {
@@ -492,13 +562,20 @@ async function handleProseClick(event: MouseEvent) {
 }
 
 .toc-link {
+  display: block;
   font-size: 13px;
   line-height: 1.45;
   color: var(--ink-muted);
   text-decoration: none;
+  transition: color 140ms ease;
 }
 
 .toc-link:hover {
   color: var(--ink);
+}
+
+.toc-link.is-active {
+  color: var(--brand-text);
+  font-weight: 600;
 }
 </style>

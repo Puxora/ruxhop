@@ -14,9 +14,9 @@
 </div>
 
 <p align="center">
-  <img src="docs/media/ruxhop-desktop-zh.png" width="820" alt="RuxHop 桌面端显示已配对的设备和正在进行的文件传输">
+  <img src="docs/media/ruxhop-demo-zh.gif" width="820" alt="RuxHop 桌面端动态演示：连接码配对、设备列表、文件直传进度与剪贴板互传">
   <br>
-  <sub>RuxHop 桌面端演示，使用示例设备和文件。</sub>
+  <sub>RuxHop 动态演示，展示配对连接、设备列表、传输进度与剪贴板同步（示例设备和文件）。</sub>
 </p>
 
 ## 功能概览
@@ -69,7 +69,7 @@ curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-i
 | --- | --- |
 | 日常使用 | [快速入门](website/src/content/docs/zh-CN/getting-started.md) · [客户端、网页互传与线路诊断](website/src/content/docs/zh-CN/clients.md) |
 | 命令行与 Agent | [Linux CLI](crates/cli/README.md) · [桌面 CLI 与 Agent Skill](website/src/content/docs/zh-CN/cli-and-agent.md) |
-| 自建部署 | [私有设备中心](center/README.md) · [共享中继池](center/POOL.md) |
+| 自建部署 | [私有设备中心](center/README.md) · [共享中继池](center/POOL.md) · [接入共享节点](center/POOL.md#贡献一个节点) |
 | 构建与验证 | [信任边界与本地构建](website/src/content/docs/zh-CN/security.md) · [Android](android/README.md) · [iPhone](ios/README.md) |
 
 欢迎通过 [GitHub Issues](https://github.com/Puxora/ruxhop/issues) 报告问题或反馈建议。

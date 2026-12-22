@@ -34,118 +34,228 @@
     "backHome": "Back Home"
   },
   "hero": {
-    "announcement": "v0.5.5 Preview · Nine-Digit Connection Codes",
+    "announcement": "v0.5.5 Preview · Nine-Digit Connection Codes & Desktop Bundles",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
-    "subtitle": "Sign your laptops, phones, and Linux servers into one private device center and send files in a click. Powered by Rust and Iroh QUIC.",
+    "subtitle": "Send files, folders, and clipboard items directly between your computers, phones, and Linux servers — zero cloud upload detours. Powered by Rust and Iroh QUIC.",
     "downloadFor": "Download for {platform}",
     "downloadGeneric": "Download RuxHop",
-    "platformsStrip": "Windows · macOS · Linux CLI · Android · iPhone · Web PWA"
+    "secondaryDocs": "Read Docs"
   },
-  "preview": {
-    "windowTitle": "RuxHop",
-    "centerOnline": "Center Online",
-    "internetOn": "Internet Transfer",
-    "tapHint": "Click any device to simulate a hop",
-    "sendAction": "Send",
-    "sending": "Sending",
+  "stage": {
+    "sidebar": {
+      "home": "Home",
+      "devices": "My Devices",
+      "clipboard": "Clipboard",
+      "history": "Transfers",
+      "settings": "Settings",
+      "account": "Sign In"
+    },
+    "home": {
+      "title": "Connect your device",
+      "placeholder": "Enter 9-digit connection code",
+      "connect": "Connect",
+      "loginCenter": "Sign in to Device Center"
+    },
+    "devicesHeading": "My Devices",
+    "addDevice": "Add Device",
+    "localTag": "This Device",
+    "localName": "My Computer",
+    "localStatus": "Online",
+    "sendingPill": "Sending 64%",
+    "sendingPillPct": "Sending {pct}%",
+    "justNow": "Just now",
+    "clipScreenshotTag": "PNG",
+    "back": "Back",
+    "transferring": "Transferring",
     "delivered": "Delivered",
     "verified": "SHA-256 Verified",
+    "resend": "Send Again",
+    "speedUnit": "MB/s",
     "sampleFile": "release-0.5.5.zip",
     "sampleSize": "482 MB",
+    "clipboardHeading": "Clipboard",
+    "historyHeading": "Transfers",
+    "clearRecords": "Clear History",
+    "today": "Today",
+    "batchSummary": "Sent 0 / 1 · {speed} MB/s · ~2s left",
+    "batchSummaryLive": "Sent 0 / 1 · {speed} MB/s · ~{seconds}s left",
+    "batchDoneSummary": "Sent 1 / 1 · SHA-256 Verified",
+    "sendingBadge": "Sending 1 file",
+    "doneBadge": "Delivered · SHA-256 Verified",
+    "etaText": "~2s left",
+    "sentTo": "To {name}",
+    "receivedFrom": "From {name}",
     "routes": {
       "lan": "LAN Direct",
       "p2p": "P2P Direct",
       "relay": "Self-Hosted Relay"
     },
     "devices": {
-      "studio": "Studio-PC",
-      "macbook": "MacBook Pro",
-      "server": "pulab-srv",
-      "iphone": "iPhone 16 Pro"
-    },
-    "deviceMeta": {
-      "studio": "Windows 11",
-      "macbook": "macOS · LAN",
-      "server": "Linux ARM64 CLI",
-      "iphone": "iOS Share Extension"
+      "server": {
+        "name": "Linux Server",
+        "meta": "LAN Direct · 2 ms",
+        "speed": "318",
+        "latency": "2 ms"
+      },
+      "macbook": {
+        "name": "MacBook Air",
+        "meta": "LAN Direct · 3 ms",
+        "speed": "284",
+        "latency": "3 ms"
+      },
+      "phone": {
+        "name": "Pixel 8",
+        "meta": "LAN Direct · 4 ms",
+        "speed": "142",
+        "latency": "4 ms"
+      }
     }
   },
-  "features": {
-    "eyebrow": "Architecture",
-    "title": "Built for every device you own — far beyond one Wi-Fi.",
+  "compare": {
+    "title": "Skip cloud uploads and throttling. Hop straight to your device.",
+    "cloudTitle": "Cloud Drive / Chat Workarounds",
+    "cloudTag": "2× Wait · Throttled",
+    "cloudFrom": "Your Computer",
+    "cloudMid": "3rd-Party Cloud",
+    "cloudTo": "Target Device",
+    "cloudFoot": "Upload first, wait, download again — throttled on large files and left sitting on remote servers.",
+    "hopTitle": "RuxHop Direct Hop",
+    "hopTag": "Single Hop · Full Speed",
+    "hopFrom": "Your Computer",
+    "hopTo": "Any Trusted Device",
+    "hopBadge": "Encrypted QUIC Stream",
+    "hopFoot": "Streams directly to the recipient as bytes land on disk, with automatic resume and SHA-256 checks.",
+    "metrics": {
+      "fileLimit": {
+        "value": "128 GiB",
+        "label": "Native File Ceiling"
+      },
+      "batch": {
+        "value": "500 Items",
+        "label": "Per Batch Queue"
+      },
+      "cloud": {
+        "value": "0 Bytes",
+        "label": "Stored in Cloud"
+      },
+      "endpoints": {
+        "value": "6 Targets",
+        "label": "Desktop · Mobile · CLI · Web"
+      }
+    }
+  },
+  "bento": {
+    "title": "Effortless on LAN, resilient across networks and servers.",
     "route": {
-      "title": "Transparent route selection",
-      "body": "Direct on LAN, hole-punched P2P across networks, or your self-hosted encrypted relay when behind strict NAT — with live path & RTT visibility.",
-      "statLan": "1.2 ms",
-      "statP2p": "14 ms",
-      "statRelay": "28 ms"
+      "title": "Transparent multi-path routing",
+      "body": "Direct on LAN, direct P2P across networks, or your self-hosted encrypted relay when needed — with live route and latency visibility.",
+      "from": "Local",
+      "to": "Recipient",
+      "relayNode": "Self-Hosted Relay",
+      "statusLan": "IPv4 multicast discovery · full LAN throughput",
+      "statusP2p": "Direct peer path · unthrottled transfer",
+      "statusRelay": "Same-origin HTTPS relay · ciphertext only"
     },
     "platforms": {
-      "title": "Desktop, mobile, Linux CLI, and web",
-      "body": "Run RuxHop on Windows or macOS, build the Android and iPhone apps, or use the Linux CLI and browser."
+      "title": "Across six platforms",
+      "body": "Desktop bundles for Windows and macOS, static Linux CLI, zero-install web app, plus native Android and iPhone source builds.",
+      "items": [
+        { "name": "Windows", "tag": "Setup / Portable + CLI" },
+        { "name": "macOS", "tag": "Apple Silicon / Intel" },
+        { "name": "Linux", "tag": "x64 / ARM64 Static CLI" },
+        { "name": "Android", "tag": "Native · System Share" },
+        { "name": "iPhone", "tag": "SwiftUI Share Sheet" },
+        { "name": "Web / PWA", "tag": "WASM Instant Handoff" }
+      ]
     },
     "integrity": {
-      "title": "Resumable & SHA-256 verified",
-      "body": "Up to 128 GiB per file on native clients, automatic folder ZIP packaging, 500 items per batch, automatic resume and post-write SHA-256 verification."
+      "title": "Resumable transfers & clipboard sync",
+      "body": "Drop files and folders in batches, resume matching files with post-write SHA-256 checks, and share copied text or images across devices.",
+      "chunkLabel": "Chunked Stream Write",
+      "resumeTag": "Auto-Resume",
+      "hashLabel": "SHA-256 Verified"
     },
     "encryption": {
-      "title": "End-to-end encrypted, zero cloud storage",
-      "body": "Every device generates local identity keys verified over Iroh QUIC. Your device center syncs rosters only and never touches file payloads."
+      "title": "Your center never touches file data",
+      "body": "Private keys stay in Windows DPAPI or Apple Keychain. The device center syncs signed rosters and grants while payloads flow strictly end to end.",
+      "centerNode": "Private Device Center",
+      "centerRole": "Roster & Grant Sync Only",
+      "senderNode": "Sender",
+      "receiverNode": "Receiver",
+      "dataPlane": "Encrypted QUIC Stream (bypasses center)"
     }
   },
   "cliAgent": {
-    "eyebrow": "CLI & Automation",
-    "title": "Fast in your terminal. Native to AI Agents.",
-    "body": "Desktop apps expose a local same-user CLI channel with no extra open port or MCP server. Install the global Agent Skill once and let AI send files across your machines.",
-    "tabs": {
-      "cli": "Linux & Desktop CLI",
-      "agent": "AI Agent Skill"
+    "title": "One command in your shell. Native to AI Agents.",
+    "body": "Desktop apps expose a local same-user CLI channel with zero open network ports or MCP boilerplate. Install the global Agent Skill once and send files by natural language.",
+    "scenarios": {
+      "linux": {
+        "tab": "Linux Server CLI",
+        "title": "Push directly from SSH",
+        "desc": "Zero GUI dependencies with one-command install, interactive history TUI (ruxhop h), and systemd user daemon."
+      },
+      "json": {
+        "tab": "Desktop JSON CLI",
+        "title": "Built for scripts & pipelines",
+        "desc": "Queue batches with --detach --json, poll by taskId, or cancel cleanly from any local script."
+      },
+      "agent": {
+        "tab": "AI Agent Skill",
+        "title": "Send files by prompt",
+        "desc": "Install ~/.agents/skills/ruxhop once for Codex, Claude Code, and compatible AI agents."
+      }
     },
     "agentPromptLabel": "Prompt",
     "agentPrompt": "\"Use RuxHop to send report.zip from Downloads to pulab and confirm it arrived.\"",
-    "agentReplyLabel": "Receipt",
-    "agentReply": "Delivered to pulab (task_9f2a · LAN Direct · SHA-256 verified)",
-    "installSkillCmd": "ruxhop skill",
-    "readCliDocs": "Read CLI & Skill Guide"
+    "agentReplyLabel": "Agent Receipt",
+    "agentReply": "Delivered to pulab · task_9f2a · LAN Direct · SHA-256 verified",
+    "readCliDocs": "Read full CLI & Skill Guide"
   },
   "modes": {
-    "eyebrow": "Three Modes",
-    "title": "Start local in seconds, scale to a private center anytime.",
+    "title": "Start serverless on LAN, grow into a private center anytime.",
     "local": {
       "label": "Local Group",
       "title": "Zero server, pure LAN trust",
-      "body": "Pair devices with a 9-digit connection code or QR invitation. Confirm that the verification digits match before approving. The default transfer mode uses the local network.",
+      "body": "Pair on the same local network with a 9-digit connection code, full invitation, or QR code and verify the matching digits before approving.",
+      "visualBadge": "9-Digit Connection Code",
+      "visualCode": "482 · 917 · 305",
+      "visualCaption": "QR or full invite supported · verify TLS digits to approve",
       "points": [
-        "Automatic IPv4 multicast discovery without typing IP addresses",
-        "Signed versioned member roster controlled by the admin device",
-        "Optional cross-network toggle whenever you need remote hops"
+        "Automatic IPv4 multicast discovery without typing IPs",
+        "Linux CLI pairs seamlessly via ruxhop group invite / join",
+        "Signed versioned roster controlled by the admin device"
       ]
     },
     "center": {
       "label": "Private Center",
       "title": "Self-hosted via Docker, synced everywhere",
-      "body": "Sign Windows, macOS, iPhone, Linux, and Web into one self-hosted center. Add or revoke devices anytime without keeping the first computer online.",
+      "body": "Sign Windows, macOS, Android, iPhone, Linux, and Web into one private center so new devices and revocations sync automatically.",
+      "visualBadge": "Docker Compose",
+      "visualCode": "docker compose up -d",
+      "visualCaption": "FastAPI Center + dedicated private Iroh Relay",
       "points": [
-        "Ships with an integrated private Iroh relay or relay-free mode",
+        "Ships with both bundled-relay and relay-free Compose profiles",
         "Supports one-time QR grants plus Linux DO and GitHub OAuth",
-        "Continues transferring within cached grant TTL (24h default) if center is unreachable"
+        "Transfers continue within cached grant TTL (24h default) if center is offline"
       ]
     },
     "guest": {
       "label": "Web Guest",
       "title": "Zero install, scan and transfer",
-      "body": "Invite a temporary browser via QR code or link. Runs Iroh over WebAssembly and expires automatically as soon as the guest leaves.",
+      "body": "Open an invitation that supports web guests to send and receive files one-to-one in the browser over WebAssembly, expiring automatically on exit.",
+      "visualBadge": "Isolated Guest Session",
+      "visualCode": "HTTPS · WASM",
+      "visualCaption": "Expires within 1 hour · never exposes device roster",
       "points": [
-        "Strictly isolated to the approving device without exposing your roster",
-        "Revocable anytime and automatically expires within 1 hour",
-        "Batch photos and files right from any modern browser"
+        "Strictly scoped to the approving device only",
+        "Manually revocable anytime by the approving device",
+        "Multi-photo and multi-file transfers up to 96 MiB per file"
       ]
     }
   },
   "security": {
-    "eyebrow": "Data & Trust Boundaries",
-    "title": "How RuxHop handles your data",
+    "title": "Clear boundaries upfront — never buried in fine print.",
     "readMore": "Read full security boundary",
     "items": {
       "keys": {
@@ -157,66 +267,70 @@
         "body": "Pairing digits derive from TLS exporters. Relays only see ciphertext, and device centers never store file payloads."
       },
       "localOnly": {
-        "title": "Local-first & opt-in control",
-        "body": "Internet transfers, local CLI control, and per-device auto-receive are all explicitly opt-in and off by default."
+        "title": "Receive approval & opt-in controls",
+        "body": "Desktop asks before receiving by default, with per-device auto-receive. Internet transfer and local CLI control stay off until enabled."
       },
       "openSource": {
-        "title": "Public preview and self-hosting",
-        "body": "Review the source and run a private device center or relay under the preview terms."
+        "title": "Free public preview · source available",
+        "body": "Review the source and run RuxHop or a private device center and relay for personal use or internal evaluation under the preview terms."
       }
     }
   },
   "ctaBand": {
-    "title": "Move files between your devices in a hop.",
-    "body": "Try the preview free on your devices, or set up a private device center.",
+    "title": "Move files across your devices in a hop.",
+    "body": "Free public preview with private self-hosting. Connect your computers, phones, and servers in minutes.",
     "primary": "Go to Downloads",
     "secondary": "Browse Source on GitHub"
   },
   "download": {
-    "eyebrow": "Downloads",
     "title": "Get RuxHop",
-    "subtitle": "Current release v{version} (Preview). Installers and static binaries are published via GitHub Releases.",
-    "recommended": "Recommended",
-    "detectedOs": "Detected platform: {platform}",
-    "fallbackTitle": "Choose your platform",
-    "downloadNow": "Download Package",
-    "viewAllReleases": "All GitHub Releases",
-    "checksumNote": "Checksums and archived builds are published alongside every release.",
+    "detectedOs": "Detected: {platform}",
+    "viewAllReleases": "View all GitHub Releases",
+    "verifyTitle": "Verify SHA-256 Checksum",
+    "downloadChecksums": "Download SHA256SUMS.txt",
     "platforms": {
       "windows": {
         "name": "Windows Desktop",
+        "short": "Windows",
         "arch": "Windows x64",
         "status": "Recommended",
-        "summary": "System tray residency, drag-and-drop batches, bundled local CLI, and one-click Agent Skill setup.",
-        "requirement": "Windows 10/11 with WebView2 Runtime",
-        "action": "Windows Installer and Portable EXE"
+        "summary": "Choose the NSIS installer or portable executable, with tray residency, drag-and-drop batches, bundled local CLI, and Agent Skill setup.",
+        "requirement": "Windows 10/11 with WebView2 · Preview executables are unsigned",
+        "action": "Download Setup (.exe)",
+        "secondaryAction": "Download Portable (.exe)"
       },
       "macos": {
         "name": "macOS Desktop",
+        "short": "macOS",
         "arch": "Apple Silicon / Intel",
-        "status": "Preview",
-        "summary": "Shared Tauri 2 desktop app with Keychain storage and bundled ~/.local/bin/ruxhop CLI.",
-        "requirement": "Choose the ZIP for your Mac’s processor",
-        "action": "Apple Silicon and Intel Downloads"
+        "status": "Preview Bundle",
+        "summary": "Download the ZIP bundle for your Mac's processor and extract. Uses Apple Keychain storage, camera scanning, and bundled ~/.local/bin/ruxhop CLI.",
+        "requirement": "Apple Silicon (arm64) & Intel (x64) · Ad hoc signed preview bundles",
+        "action": "Download Apple Silicon (arm64)",
+        "secondaryAction": "Download Intel (x64)"
       },
       "linux": {
         "name": "Linux CLI",
+        "short": "Linux CLI",
         "arch": "x86_64 · ARM64 static binary",
         "status": "Server Ready",
-        "summary": "Zero GUI dependencies with interactive history TUI, systemd user service, JSON output, and Agent Skill.",
-        "requirement": "Extract and run ./install.sh into ~/.local/bin",
-        "action": "Get Linux Archive"
+        "summary": "Zero GUI dependencies. One command downloads, verifies, and installs ruxhop to ~/.local/bin with systemd user service, history TUI, JSON output, and Agent Skill.",
+        "requirement": "After upgrading an active daemon, run ruxhop restart once transfers finish",
+        "action": "Download x86_64",
+        "secondaryAction": "Download ARM64"
       },
       "android": {
-        "name": "Android",
-        "arch": "Android 8.0+",
-        "status": "Debug build",
-        "summary": "Native Android app with device-center sign-in, local pairing, and Android sharing.",
+        "name": "Android Native App",
+        "short": "Android",
+        "arch": "Android 8.0+ (API 26)",
+        "status": "Debug Build",
+        "summary": "Kotlin and Jetpack Compose client sharing the Rust core, with device-center sign-in, 9-digit local pairing, clipboard sync, and Android sharing.",
         "requirement": "Build a debug APK from source",
         "action": "Read Android Build Guide"
       },
       "ios": {
         "name": "iPhone Native App",
+        "short": "iPhone",
         "arch": "iOS 16+",
         "status": "Self-Sign",
         "summary": "SwiftUI app with iOS Share Extension to send directly from Photos and Files.",
@@ -225,24 +339,23 @@
       },
       "web": {
         "name": "Web / PWA",
+        "short": "Web / PWA",
         "arch": "Modern Browser · WebAssembly",
         "status": "No Install",
-        "summary": "Sign into a private center, scan QR grants, or run guest transfers up to 96 MiB per file.",
+        "summary": "Sign into a private device center, scan QR grants, or run isolated browser guest transfers up to 96 MiB per file.",
         "requirement": "Bundled with Device Center or static HTTPS host",
         "action": "Open Web App"
       },
       "center": {
         "name": "Private Device Center & Relay",
+        "short": "Device Center",
         "arch": "Docker Compose · FastAPI + Iroh",
         "status": "Self-Host",
-        "summary": "Host account sync, device revocation, and your own encrypted Iroh relay on any server.",
+        "summary": "Host account sync, device revocation, and your own encrypted Iroh relay on any server for personal use or internal evaluation.",
         "requirement": "Docker Compose 2.24+ behind HTTPS",
         "action": "Deployment Guide"
       }
-    },
-    "linuxQuickTitle": "Linux CLI Quick Install",
-    "verifyTitle": "Verify Integrity",
-    "verifyBody": "Each Linux archive ships with a matching .sha256 checksum file:"
+    }
   },
   "docs": {
     "title": "Documentation",
@@ -269,17 +382,6 @@
     }
   },
   "changelog": {
-    "eyebrow": "Changelog",
-    "title": "Every release, documented clearly.",
-    "subtitle": "Follow updates across Desktop, Linux CLI, iPhone, Web/PWA, and the Private Device Center.",
-    "filters": {
-      "all": "All",
-      "desktop": "Desktop",
-      "cli": "CLI & Skill",
-      "ios": "iPhone",
-      "web": "Web / PWA",
-      "center": "Center"
-    },
     "types": {
       "feat": "New",
       "improve": "Improved",
@@ -289,62 +391,31 @@
     "entries": {
       "v055": {
         "date": "2026-12-22",
-        "title": "Nine-Digit Connection Codes and Desktop Packages",
-        "summary": "Aligns connection codes across platforms and adds versioned desktop packages.",
+        "title": "RuxHop Public Preview",
+        "summary": "Send files, folders, and clipboard content between your computers, phones, and Linux servers over LAN or a private device center.",
         "items": [
-          "Linux shows a nine-digit code, a scannable QR code, and a copyable invitation.",
-          "The macOS application bundle includes camera permission for scanning.",
-          "GitHub Releases offers Windows x64 installer and portable executables and separate Apple Silicon and Intel Mac bundles."
+          "Batch file and folder transfers with clipboard sharing; native clients attempt to resume interrupted transfers on resend.",
+          "Unified 9-digit connection codes, full invitations, and QR scanning; Linux CLI displays both the code and QR code.",
+          "Ships Windows x64 (setup and portable), macOS (Apple Silicon and Intel with camera permission for scanning), and static Linux CLI archives.",
+          "Supports cross-network device centers, browser guest transfers, and live desktop route & latency details.",
+          "Publishes free public preview terms covering personal use, internal evaluation, and private self-hosting."
         ]
       },
       "v054": {
         "date": "2026-12-22",
         "title": "RuxHop Website and Linux CLI Installer",
-        "summary": "Adds the download site and documentation. A single command downloads, verifies, and installs the Linux CLI.",
+        "summary": "Unifies Windows, macOS, and Linux CLI releases under Puxora/ruxhop with the new download site, bilingual docs, and Linux CLI quick installer.",
         "items": [
-          "Find the source, releases, and issue tracker under the Puxora GitHub account.",
-          "Install the Linux CLI with curl on x86_64 or ARM64.",
-          "Improves framing and flow control for direct browser transfers on local networks."
-        ]
-      },
-      "v053": {
-        "date": "2026-12-16",
-        "title": "Bundled Desktop CLI, Global Agent Skill & Unified Cross-Platform UI",
-        "summary": "Aligned macOS, Web/PWA, and iOS with the new porcelain & obsidian desktop design, while shipping local same-user CLI control and one-click Agent Skill installation.",
-        "items": [
-          "Desktop automatically configures the user-level ruxhop command over a same-user Named Pipe / Unix Socket with no extra listening port.",
-          "Added one-click global Agent Skill export for Codex, Claude Code, and compatible AI agents.",
-          "Unified macOS, Web/PWA, and iPhone interfaces with unified connection codes, larger drop zones, and faster status sync.",
-          "Distinguished official vs self-hosted relay labels and resolved PWA safe-area spacing and polling watch livelocks.",
-          "Stabilized device ordering, desktop sessions, and sign-out latency."
-        ]
-      },
-      "v052": {
-        "date": "2026-11-28",
-        "title": "Public Center Pool, OAuth Login & Live Route Diagnostics",
-        "summary": "Introduced multi-tenant shared relay pools with Linux DO and GitHub login, alongside transparent live connection path and RTT diagnostics.",
-        "items": [
-          "Added public center deployment (PostgreSQL + Redis) with Linux DO and GitHub OAuth sign-in.",
-          "Added opt-in community relay pool setting while keeping direct P2P traffic unthrottled.",
-          "Added live Connection Details showing LAN Direct, Virtual LAN, P2P Direct, and Self-Hosted/Public Relay routes.",
-          "Added interactive Linux CLI history viewer (ruxhop h), policy wizard (ruxhop c), and JSON automation output."
-        ]
-      },
-      "v050": {
-        "date": "2026-10-15",
-        "title": "Rust + Iroh QUIC Protocol & Five-Endpoint Preview",
-        "summary": "Launched RuxHop's independent public-key identity model, signed device rosters, and QUIC encrypted transport across desktop, mobile, CLI, and browser.",
-        "items": [
-          "Built core transfer engine on Rust + Iroh with 128 GiB native file ceiling, folder ZIP streaming, resume, and SHA-256 verification.",
-          "Released Docker Compose deployment bundles for private device centers with optional bundled Iroh relay.",
-          "Released SwiftUI iPhone app and iOS Share Extension for sending directly from Photos and Files.",
-          "Released WebAssembly guest transfers for zero-install browser handoffs."
+          "Adds the website download center, changelog, and bilingual user guides.",
+          "Publishes Linux CLI x86_64 and ARM64 archives with SHA-256 checksums and a one-line curl installer.",
+          "Improves framing and flow control for direct browser transfers on local networks while maintaining legacy compatibility.",
+          "Updates GitHub repository, release, and update-check links to Puxora/ruxhop."
         ]
       }
     }
   },
   "footer": {
-    "blurb": "Files in a hop. Private file transfer between your computers, phones, and servers.",
+    "blurb": "Files in a hop. Send files between your computers, phones, and Linux servers.",
     "columns": {
       "product": "Product",
       "docs": "Documentation",
@@ -363,6 +434,7 @@
       "releases": "Releases",
       "issues": "Issue Tracker"
     },
+    "irohAck": "Powered by Iroh (MIT / Apache-2.0)",
     "copyright": "© {year} RuxHop · ruxhop.com"
   },
   "notFound": {

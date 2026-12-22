@@ -53,14 +53,35 @@ Recreate the center container after changing environment variables. `GET /v1/oau
 
 ## Contribute a relay
 
-In `deploy/relay`, create a separate `.env` from its example. Set the center address, the approved node origin, the invitation, and your locally generated `NODE_TOKEN`. Official and community nodes follow the same registration process. A standalone relay does not require Python or a local device center.
+Starting the Compose service in `deploy/relay` or running `ruxhop-relay` directly enables shared relay mode. The node registers with its selected device center and reports its status so that the center can assign it to accounts.
 
-```sh
-docker compose up -d --build
-docker compose logs --tail 30 relay
-```
+| Deployment | Entry point and configuration |
+| --- | --- |
+| Private relay for personal or internal use | Follow the [private device center guide](README.en-US.md) and run `center/compose.yaml`. Your device center manages the bundled relay. `NODE_CENTER` applies only to the shared relay process. |
+| Contribute to the official RuxHop pool | Start a shared relay and set `NODE_CENTER` to `https://app.ruxhop.com/`, omit it, or leave it blank. This default applies to both Compose and deployments configured directly through environment variables. |
+| Run your own shared pool | Follow [Run a public center](#run-a-public-center). Set each node's `NODE_CENTER` to your own center's HTTPS origin and use an invitation issued by that center. |
 
-After activation, remove the used `NODE_INVITATION` from your configuration. Persist `NODE_TOKEN` and the ledger volume across restarts. Each token belongs to one process. Use `docker compose stop relay` to stop contributing. If a token is lost or exposed, ask the administrator to revoke the node and issue a new invitation.
+1. Prepare a public HTTPS origin for the relay. Configure its reverse proxy to forward `/relay`, `/ping`, and `/generate_204` to the node's loopback port, which defaults to `3340`. Forward WebSocket upgrades for `/relay`.
+2. Ask an administrator of the selected center to issue an invitation for the node's public origin from the `/?pool` console. Activate the invitation within 15 minutes and use the same origin in the invitation and the node configuration.
+3. In the repository's `deploy/relay` directory, create a separate `.env` from [`.env.example`](../deploy/relay/.env.example). Generate the node credential with `openssl rand -hex 32` and save it as `NODE_TOKEN`.
+
+   ```dotenv
+   NODE_CENTER=https://app.ruxhop.com/
+   NODE_URL=https://relay.example.com/
+   NODE_INVITATION=<invitation issued by the device center>
+   NODE_TOKEN=<credential generated on the node>
+   ```
+
+4. Start the node from the same directory and check its logs.
+
+   ```sh
+   docker compose up -d --build
+   docker compose logs --tail 30 relay
+   ```
+
+   On its first start, the node registers with the selected center using its invitation. When the logs show `RuxHop relay ... ready`, confirm the node is online in the center's console. The node reports connections and usage to the same center every 15 seconds.
+
+After activation, you can remove the used `NODE_INVITATION` from your configuration. Persist `NODE_TOKEN` and the ledger volume across restarts. Each token belongs to one process. Use `docker compose stop relay` to stop contributing. If a token is lost or exposed, ask the administrator to revoke the node and issue a new invitation.
 
 | Setting | Meaning |
 | --- | --- |

@@ -6,7 +6,7 @@ services:
       dockerfile: deploy/relay/Dockerfile
     restart: unless-stopped
     environment:
-      NODE_CENTER: ${NODE_CENTER:?Set the center HTTPS origin}
+      NODE_CENTER: ${NODE_CENTER:-}
       NODE_URL: ${NODE_URL:?Set your relay HTTPS origin}
       NODE_INVITATION: ${NODE_INVITATION:-}
       NODE_TOKEN: ${NODE_TOKEN:?Generate a persistent node token}

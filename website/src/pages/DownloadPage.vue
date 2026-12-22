@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ArrowRight,
@@ -16,372 +16,425 @@ import { SITE } from '@/data/site'
 import {
   LINUX_INSTALL_SNIPPET,
   PLATFORM_DOWNLOADS,
-  SHA256_VERIFY_SNIPPET,
-  type PlatformDownloadItem,
+  buildVerifySnippet,
+  type PlatformId,
 } from '@/data/releases'
 import { usePlatform } from '@/composables/usePlatform'
+import { useLatestRelease } from '@/composables/useLatestRelease'
 import CommandSnippet from '@/components/CommandSnippet.vue'
 
 const { t } = useI18n()
 const { platform, platformLabel } = usePlatform()
+const { release } = useLatestRelease()
 
-const recommendedItem = computed<PlatformDownloadItem | null>(() => {
-  if (platform.value === 'unknown') return null
-  return PLATFORM_DOWNLOADS.find((item) => item.id === platform.value) ?? null
+const initialPlatform: PlatformId =
+  platform.value === 'unknown' ? 'windows' : platform.value
+
+const selectedId = ref<PlatformId>(initialPlatform)
+
+const selectedItem = computed(
+  () => PLATFORM_DOWNLOADS.find((item) => item.id === selectedId.value) ?? PLATFORM_DOWNLOADS[0]
+)
+
+const primaryHref = computed(() => {
+  const item = selectedItem.value
+  if (item.assetKey) return release.value[item.assetKey]
+  return item.href
 })
+
+const secondaryHref = computed(() => {
+  const item = selectedItem.value
+  if (item.secondaryAssetKey) return release.value[item.secondaryAssetKey]
+  return undefined
+})
+
+const verifySnippet = computed(() => buildVerifySnippet(release.value.version))
+
+const platformCommandMap: Partial<Record<PlatformId, { label: string; code: string }>> = {
+  windows: {
+    label: 'powershell',
+    code: 'ruxhop --version\nruxhop status --json',
+  },
+  macos: {
+    label: 'macos-cli',
+    code: 'ruxhop --version\nruxhop status --json',
+  },
+  linux: {
+    label: 'linux-cli',
+    code: LINUX_INSTALL_SNIPPET,
+  },
+  android: {
+    label: 'android-debug',
+    code: 'rustup target add aarch64-linux-android\ncargo install cargo-ndk --locked --version 4.1.2\n./gradlew :app:assembleDebug',
+  },
+  ios: {
+    label: 'xcodegen',
+    code: 'brew install xcodegen\nbash ios/build.sh device\nopen ios/RuxHop.xcodeproj',
+  },
+  center: {
+    label: 'docker-compose',
+    code: 'docker compose build center\ndocker compose run --rm --no-deps center .venv/bin/python manage.py init admin\ndocker compose up -d',
+  },
+}
+
+const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? null)
 </script>
 
 <template>
-  <div class="download-page">
-    <section class="download-hero">
-      <div class="site-container">
-        <span class="eyebrow">{{ t('download.eyebrow') }}</span>
+  <div class="site-container download-page">
+    <header class="page-head">
+      <div class="head-row">
         <h1 class="page-title">{{ t('download.title') }}</h1>
-        <p class="page-subtitle">{{ t('download.subtitle', { version: SITE.version }) }}</p>
-
-        <div v-if="recommendedItem" class="recommend-banner animate-rise">
-          <div class="recommend-meta">
-            <span class="recommend-badge">{{ t('download.recommended') }}</span>
-            <span class="recommend-os">{{ t('download.detectedOs', { platform: platformLabel }) }}</span>
-            <h2 class="recommend-title">{{ t(recommendedItem.nameKey) }}</h2>
-            <p class="recommend-desc">{{ t(recommendedItem.summaryKey) }}</p>
-          </div>
-
-          <div class="recommend-actions">
-            <a
-              v-if="recommendedItem.external && recommendedItem.href"
-              :href="recommendedItem.href"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn-brand"
-            >
-              <Download class="h-4 w-4" />
-              <span>{{ t(recommendedItem.actionKey) }}</span>
-            </a>
-            <RouterLink v-else-if="recommendedItem.to" :to="recommendedItem.to" class="btn-brand">
-              <span>{{ t(recommendedItem.actionKey) }}</span>
-              <ArrowRight class="h-4 w-4" />
-            </RouterLink>
-
-            <a :href="SITE.releasesUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary">
-              <span>{{ t('download.viewAllReleases') }}</span>
-              <ArrowUpRight class="h-4 w-4" />
-            </a>
-          </div>
-        </div>
+        <span class="ver-pill">v{{ release.version }}</span>
       </div>
-    </section>
 
-    <section class="platforms-section section-rule">
-      <div class="site-container">
-        <div class="platforms-grid">
-          <article
-            v-for="item in PLATFORM_DOWNLOADS"
-            :key="item.id"
-            class="platform-card"
-            :class="{ 'is-highlighted': recommendedItem?.id === item.id }"
+      <div class="platform-tabs" role="tablist">
+        <button
+          v-for="item in PLATFORM_DOWNLOADS"
+          :key="item.id"
+          type="button"
+          role="tab"
+          :aria-selected="selectedId === item.id"
+          class="platform-tab"
+          :class="{ 'is-active': selectedId === item.id }"
+          @click="selectedId = item.id"
+        >
+          <Monitor v-if="item.id === 'windows'" class="h-3.5 w-3.5" />
+          <Laptop v-else-if="item.id === 'macos'" class="h-3.5 w-3.5" />
+          <Terminal v-else-if="item.id === 'linux'" class="h-3.5 w-3.5" />
+          <Smartphone v-else-if="item.id === 'android' || item.id === 'ios'" class="h-3.5 w-3.5" />
+          <Globe v-else-if="item.id === 'web'" class="h-3.5 w-3.5" />
+          <Server v-else class="h-3.5 w-3.5" />
+          <span>{{ t(`download.platforms.${item.id}.short`) }}</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="spotlight-stage animate-rise">
+      <div class="stage-main">
+        <div class="stage-badges">
+          <span class="status-pill">{{ t(selectedItem.statusKey) }}</span>
+          <span v-if="platformLabel && selectedId === platform" class="detected-pill">
+            {{ t('download.detectedOs', { platform: platformLabel }) }}
+          </span>
+          <span class="arch-pill">{{ t(selectedItem.archKey) }}</span>
+        </div>
+
+        <h2 class="stage-title">{{ t(selectedItem.nameKey) }}</h2>
+        <p class="stage-summary">{{ t(selectedItem.summaryKey) }}</p>
+        <p class="stage-req">{{ t(selectedItem.requirementKey) }}</p>
+
+        <div class="stage-actions">
+          <a
+            v-if="selectedItem.external && primaryHref"
+            :href="primaryHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-brand"
           >
-            <div class="platform-top">
-              <span class="platform-icon">
-                <Monitor v-if="item.id === 'windows'" class="h-4 w-4" />
-                <Laptop v-else-if="item.id === 'macos'" class="h-4 w-4" />
-                <Terminal v-else-if="item.id === 'linux'" class="h-4 w-4" />
-                <Smartphone v-else-if="item.id === 'ios' || item.id === 'android'" class="h-4 w-4" />
-                <Globe v-else-if="item.id === 'web'" class="h-4 w-4" />
-                <Server v-else class="h-4 w-4" />
-              </span>
-              <span class="platform-status">{{ t(item.statusKey) }}</span>
-            </div>
+            <Download class="h-4 w-4" />
+            <span>{{ t(selectedItem.actionKey) }}</span>
+          </a>
+          <RouterLink v-else-if="selectedItem.to" :to="selectedItem.to" class="btn-brand">
+            <span>{{ t(selectedItem.actionKey) }}</span>
+            <ArrowRight class="h-4 w-4" />
+          </RouterLink>
 
-            <h3 class="platform-name">{{ t(item.nameKey) }}</h3>
-            <p class="platform-arch">{{ t(item.archKey) }}</p>
-            <p class="platform-summary">{{ t(item.summaryKey) }}</p>
+          <a
+            v-if="selectedItem.secondaryActionKey && secondaryHref"
+            :href="secondaryHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-secondary"
+          >
+            <Download class="h-4 w-4" />
+            <span>{{ t(selectedItem.secondaryActionKey) }}</span>
+          </a>
+          <a
+            v-else
+            :href="SITE.releasesUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-secondary"
+          >
+            <span>{{ t('download.viewAllReleases') }}</span>
+            <ArrowUpRight class="h-4 w-4" />
+          </a>
+        </div>
 
-            <div class="platform-foot">
-              <span class="platform-req">{{ t(item.requirementKey) }}</span>
+        <a
+          v-if="selectedItem.secondaryActionKey"
+          :href="release.releasePageUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="all-releases-link"
+        >
+          <span>{{ t('download.viewAllReleases') }}</span>
+          <ArrowUpRight class="h-3.5 w-3.5" />
+        </a>
+      </div>
 
-              <a
-                v-if="item.external && item.href"
-                :href="item.href"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="platform-link"
-              >
-                <span>{{ t(item.actionKey) }}</span>
-                <ArrowUpRight class="h-4 w-4" />
-              </a>
-              <RouterLink v-else-if="item.to" :to="item.to" class="platform-link">
-                <span>{{ t(item.actionKey) }}</span>
-                <ArrowRight class="h-4 w-4" />
-              </RouterLink>
-            </div>
-          </article>
+      <div class="stage-side">
+        <CommandSnippet
+          v-if="activeSnippet"
+          :label="activeSnippet.label"
+          :code="activeSnippet.code"
+        />
+        <div v-else class="web-preview-box">
+          <Globe class="h-7 w-7 web-icon" />
+          <div class="web-url">{{ SITE.webAppUrl }}</div>
         </div>
       </div>
-    </section>
+    </div>
 
-    <section class="verify-section section-rule">
-      <div class="site-container verify-grid">
-        <div>
-          <h2 class="verify-title">{{ t('download.linuxQuickTitle') }}</h2>
-          <div class="snippet-wrap">
-            <CommandSnippet label="linux-cli" :code="LINUX_INSTALL_SNIPPET" />
-          </div>
-        </div>
-
-        <div>
-          <h2 class="verify-title">{{ t('download.verifyTitle') }}</h2>
-          <p class="verify-body">{{ t('download.verifyBody') }}</p>
-          <div class="snippet-wrap">
-            <CommandSnippet label="sha256" :code="SHA256_VERIFY_SNIPPET" />
-          </div>
-        </div>
+    <div class="verify-row">
+      <div class="verify-meta">
+        <h3 class="verify-title">{{ t('download.verifyTitle') }}</h3>
+        <a
+          :href="release.checksums"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="checksum-link"
+        >
+          <span>{{ t('download.downloadChecksums') }}</span>
+          <ArrowUpRight class="h-3.5 w-3.5" />
+        </a>
       </div>
-    </section>
+      <CommandSnippet label="sha256" :code="verifySnippet" />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.download-hero {
-  padding: clamp(48px, 7vw, 84px) 0 48px;
+.download-page {
+  padding-top: clamp(36px, 5vw, 56px);
 }
 
-.eyebrow {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--brand-text);
+.page-head {
+  padding-bottom: 24px;
+}
+
+.head-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .page-title {
-  margin: 12px 0 0;
+  margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(2.1rem, 4.5vw, 3.2rem);
+  font-size: clamp(1.85rem, 3.2vw, 2.45rem);
   font-weight: 800;
-  letter-spacing: -0.035em;
-  line-height: 1.08;
+  letter-spacing: -0.032em;
+  line-height: 1.1;
   color: var(--ink);
 }
 
-.page-subtitle {
-  margin: 14px 0 0;
-  max-width: 56ch;
-  color: var(--ink-secondary);
-  font-size: 16px;
+.ver-pill {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-text);
 }
 
-.recommend-banner {
-  margin-top: 32px;
-  padding: clamp(22px, 3.5vw, 34px);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  border: 1px solid var(--brand-line);
-  box-shadow: var(--shadow-card);
+.platform-tabs {
+  margin-top: 22px;
   display: flex;
-  flex-direction: column;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-@media (min-width: 820px) {
-  .recommend-banner {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
+.platform-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.platform-tab:hover {
+  color: var(--ink);
+  background: var(--surface-elevated);
+}
+
+.platform-tab.is-active {
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+  border-color: var(--cta-bg);
+  font-weight: 600;
+}
+
+.spotlight-stage {
+  padding: clamp(24px, 3.8vw, 36px);
+  border-radius: var(--radius-xl);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+  align-items: center;
+}
+
+@media (min-width: 900px) {
+  .spotlight-stage {
+    grid-template-columns: 1.08fr 1fr;
+    gap: 40px;
   }
 }
 
-.recommend-badge {
-  display: inline-block;
+.stage-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-pill {
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--brand-soft);
   color: var(--brand-text);
   font-size: 12px;
   font-weight: 600;
-  margin-right: 10px;
 }
 
-.recommend-os {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.recommend-title {
-  margin: 10px 0 0;
-  font-family: var(--font-display);
-  font-size: 1.4rem;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.recommend-desc {
-  margin: 6px 0 0;
-  max-width: 52ch;
-  color: var(--ink-secondary);
-}
-
-.recommend-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  flex-shrink: 0;
-}
-
-.platforms-section {
-  padding: 52px 0;
-}
-
-.platforms-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 18px;
-}
-
-@media (min-width: 720px) {
-  .platforms-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (min-width: 1040px) {
-  .platforms-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-.platform-card {
-  display: flex;
-  flex-direction: column;
-  padding: 22px;
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-  transition: transform 200ms var(--ease-out-expo), box-shadow 200ms ease;
-}
-
-.platform-card:hover {
-  transform: translateY(-2px);
-}
-
-.platform-card.is-highlighted {
-  box-shadow: 0 0 0 1.5px var(--brand-line), var(--shadow-xs);
-}
-
-.platform-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.platform-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--surface-muted);
-  color: var(--ink);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.platform-status {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 3px 9px;
+.detected-pill {
+  padding: 3px 10px;
   border-radius: 999px;
-  background: var(--surface-muted);
-  color: var(--ink-secondary);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.platform-name {
-  margin: 16px 0 0;
-  font-family: var(--font-display);
-  font-size: 1.12rem;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.platform-arch {
-  margin: 4px 0 0;
+.arch-pill {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ink-muted);
 }
 
-.platform-summary {
-  margin: 12px 0 0;
-  font-size: 14px;
-  line-height: 1.65;
+.stage-title {
+  margin: 14px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 2.6vw, 1.9rem);
+  font-weight: 800;
+  letter-spacing: -0.028em;
+  color: var(--ink);
+}
+
+.stage-summary {
+  margin: 10px 0 0;
+  font-size: 15px;
+  line-height: 1.66;
   color: var(--ink-secondary);
-  flex: 1;
 }
 
-.platform-foot {
-  margin-top: 20px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.platform-req {
+.stage-req {
+  margin: 10px 0 0;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   color: var(--ink-muted);
 }
 
-.platform-link {
+.stage-actions {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.all-releases-link {
+  margin-top: 14px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.all-releases-link:hover {
+  color: var(--ink);
+}
+
+.web-preview-box {
+  padding: 36px 24px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.web-icon {
+  color: var(--brand-text);
+}
+
+.web-url {
+  font-family: var(--font-mono);
   font-size: 14px;
   font-weight: 600;
-  color: var(--brand-text);
-  text-decoration: none;
+  color: var(--ink);
 }
 
-.platform-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-.verify-section {
-  padding: 52px 0 0;
-}
-
-.verify-grid {
+.verify-row {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
   display: grid;
   grid-template-columns: 1fr;
-  gap: 32px;
+  gap: 16px;
+  align-items: center;
 }
 
 @media (min-width: 860px) {
-  .verify-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 40px;
+  .verify-row {
+    grid-template-columns: 240px 1fr;
+    gap: 32px;
   }
+}
+
+.verify-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .verify-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.18rem;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--ink);
 }
 
-.verify-body {
-  margin: 8px 0 0;
-  font-size: 14px;
-  color: var(--ink-secondary);
+.checksum-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-text);
+  text-decoration: none;
+  width: fit-content;
 }
 
-.snippet-wrap {
-  margin-top: 14px;
+.checksum-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 </style>

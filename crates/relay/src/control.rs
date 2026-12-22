@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 
 use crate::limits::Quota;
 
+const OFFICIAL_CENTER: &str = "https://app.ruxhop.com/";
+
 pub struct Config {
     pub address: SocketAddr,
     pub public: Url,
@@ -19,8 +21,8 @@ pub struct Config {
     pub ledger: PathBuf,
 }
 
-fn origin(key: &str) -> Result<Url> {
-    let url = Url::parse(&env::var(key).context(key.to_owned())?)?;
+fn origin(key: &str, value: &str) -> Result<Url> {
+    let url = Url::parse(value).with_context(|| format!("invalid {key}"))?;
     ensure!(
         url.scheme() == "https"
             && url.host().is_some()
@@ -32,6 +34,14 @@ fn origin(key: &str) -> Result<Url> {
         "{key} must be an HTTPS origin"
     );
     Ok(url)
+}
+
+fn center_origin(value: Option<&str>) -> Result<Url> {
+    let center = value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(OFFICIAL_CENTER);
+    origin("NODE_CENTER", center)
 }
 
 impl Config {
@@ -55,12 +65,18 @@ impl Config {
                 && quota <= (i64::MAX as u64 >> 30),
             "invalid resource limits"
         );
+        let center = match env::var("NODE_CENTER") {
+            Ok(value) => Some(value),
+            Err(env::VarError::NotPresent) => None,
+            Err(err) => return Err(err).context("NODE_CENTER"),
+        };
+
         Ok(Self {
             address: env::var("NODE_LISTEN")
                 .unwrap_or("127.0.0.1:3340".into())
                 .parse()?,
-            public: origin("NODE_URL")?,
-            center: origin("NODE_CENTER")?,
+            public: origin("NODE_URL", &env::var("NODE_URL").context("NODE_URL")?)?,
+            center: center_origin(center.as_deref())?,
             token,
             invitation: env::var("NODE_INVITATION").ok().filter(|s| !s.is_empty()),
             capacity,
@@ -158,5 +174,27 @@ impl Center {
             "bad ticket"
         );
         Ok(ticket)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_center_uses_official_pool() -> Result<()> {
+        for value in [None, Some(""), Some(" \t")] {
+            assert_eq!(center_origin(value)?.as_str(), "https://app.ruxhop.com/");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn configured_center_must_be_an_https_origin() -> Result<()> {
+        let custom = "https://center.example.com:8443/";
+        assert_eq!(center_origin(Some(custom))?.as_str(), custom);
+        assert!(center_origin(Some("http://center.example.com/")).is_err());
+        assert!(center_origin(Some("https://center.example.com/api")).is_err());
+        Ok(())
     }
 }

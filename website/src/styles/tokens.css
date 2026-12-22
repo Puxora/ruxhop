@@ -1,5 +1,5 @@
 /* =========================================================================
-   RuxHop Official Website — Design Tokens (Porcelain Light & Obsidian Dark)
+   RuxHop Official Website v2 — Design Tokens (Porcelain Light & Obsidian Dark)
    ========================================================================= */
 
 :root {
@@ -8,70 +8,93 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
 
   /* Light Mode — Warm Porcelain Paper */
-  --bg: #f5f5f2;
-  --bg-subtle: #ecece7;
+  --bg: #f6f6f3;
+  --bg-subtle: #eeeee9;
   --surface: #fcfcfa;
   --surface-elevated: #ffffff;
   --surface-muted: #f0efe9;
-  --surface-hover: rgba(18, 19, 24, 0.04);
-  --surface-active: rgba(18, 19, 24, 0.075);
+  --surface-hover: rgba(18, 19, 24, 0.045);
+  --surface-active: rgba(18, 19, 24, 0.08);
 
-  --ink: #121318;
-  --ink-secondary: #484d59;
-  --ink-muted: #6c7280;
+  --ink: #111318;
+  --ink-secondary: #484e5c;
+  --ink-muted: #6f7685;
 
-  --line: rgba(18, 19, 24, 0.085);
-  --line-strong: rgba(18, 19, 24, 0.16);
+  --line: rgba(17, 19, 24, 0.085);
+  --line-strong: rgba(17, 19, 24, 0.16);
+  --grid-line: rgba(17, 19, 24, 0.042);
 
-  /* Signature Vermilion (aligned with RuxHop squirrel icon & desktop tokens) */
+  /* Signature Vermilion */
   --brand-rgb: 214, 58, 14;
   --brand: #cd390d;
   --brand-hover: #b22e08;
   --brand-text: #ae2c07;
   --brand-soft: rgba(var(--brand-rgb), 0.085);
   --brand-soft-strong: rgba(var(--brand-rgb), 0.15);
-  --brand-line: rgba(var(--brand-rgb), 0.24);
+  --brand-line: rgba(var(--brand-rgb), 0.25);
   --on-brand: #fffaf7;
 
-  /* High-contrast monochrome CTA (matching RuxHop Windows shell) */
-  --cta-bg: #14151a;
-  --cta-bg-hover: #272933;
+  /* Ambient atmosphere */
+  --ambient-glow: radial-gradient(62% 48% at 50% 0%, rgba(var(--brand-rgb), 0.11) 0%, rgba(var(--brand-rgb), 0.03) 48%, transparent 100%);
+  --stage-halo: radial-gradient(circle, rgba(var(--brand-rgb), 0.18) 0%, rgba(var(--brand-rgb), 0.05) 55%, transparent 75%);
+
+  /* High-contrast CTA */
+  --cta-bg: #13151b;
+  --cta-bg-hover: #262933;
   --cta-fg: #fbfbf9;
+
+  /* High-contrast Dark Editorial Band (used for CLI/Agent stage & final CTA) */
+  --contrast-bg: #101218;
+  --contrast-surface: #171a23;
+  --contrast-elevated: #1e222e;
+  --contrast-ink: #f3f4f7;
+  --contrast-secondary: #a7afbe;
+  --contrast-muted: #7b8394;
+  --contrast-line: rgba(255, 255, 255, 0.09);
+  --contrast-line-strong: rgba(255, 255, 255, 0.17);
+  --contrast-accent: #ff7544;
+  --contrast-accent-soft: rgba(255, 117, 68, 0.16);
+
+  /* Product stage tokens (mirrors RuxHop desktop shell) */
+  --stage-shell: #eef0f4;
+  --stage-canvas: #ffffff;
+  --stage-card: #f7f8fa;
+  --stage-ring-track: rgba(17, 19, 24, 0.08);
 
   /* Status tokens */
   --success: #158f48;
-  --success-soft: rgba(21, 143, 72, 0.1);
+  --success-soft: rgba(21, 143, 72, 0.11);
   --info: #225fc4;
-  --info-soft: rgba(34, 95, 196, 0.1);
+  --info-soft: rgba(34, 95, 196, 0.11);
   --warning: #b05a0c;
-  --warning-soft: rgba(176, 90, 12, 0.1);
+  --warning-soft: rgba(176, 90, 12, 0.11);
 
-  /* Terminal / Code panel (always crafted dark editorial terminal for CLI contrast) */
-  --terminal-bg: #14161c;
-  --terminal-surface: #1b1e26;
+  /* Terminal / Code tokens */
+  --terminal-bg: #12141b;
+  --terminal-surface: #191c25;
   --terminal-line: rgba(255, 255, 255, 0.09);
-  --terminal-ink: #eef0f5;
+  --terminal-ink: #eef0f6;
   --terminal-muted: #8b93a6;
   --terminal-prompt: #ff7c4d;
-  --terminal-string: #90d89e;
+  --terminal-string: #7ee09b;
   --terminal-flag: #8cbcff;
   --terminal-key: #f7c57c;
 
-  /* Inline & doc code */
-  --code-bg: #ebeae4;
+  --code-bg: #eae9e3;
   --code-ink: #22252e;
-  --code-block-bg: #14161c;
+  --code-block-bg: #13151c;
   --code-block-ink: #ebedf3;
 
-  /* Header glass */
-  --header-bg: rgba(245, 245, 242, 0.84);
-  --overlay: rgba(12, 13, 18, 0.42);
+  --header-bg: rgba(246, 246, 243, 0.8);
+  --header-bg-scrolled: rgba(252, 252, 250, 0.92);
 
-  /* Precision hairline shadows */
-  --shadow-xs: 0 1px 2px rgba(18, 19, 24, 0.04);
-  --shadow-card: 0 1px 2px rgba(18, 19, 24, 0.03), 0 0 0 1px rgba(18, 19, 24, 0.065);
-  --shadow-window: 0 28px 64px -22px rgba(18, 19, 24, 0.2), 0 4px 14px -4px rgba(18, 19, 24, 0.07), 0 0 0 1px rgba(18, 19, 24, 0.08);
-  --shadow-brand: 0 10px 26px -10px rgba(var(--brand-rgb), 0.42);
+  /* Precision hairline & layered shadows */
+  --shadow-xs: 0 1px 2px rgba(17, 19, 24, 0.04);
+  --shadow-card: 0 1px 2px rgba(17, 19, 24, 0.03), 0 0 0 1px rgba(17, 19, 24, 0.068);
+  --shadow-card-hover: 0 14px 36px -14px rgba(17, 19, 24, 0.11), 0 0 0 1px rgba(17, 19, 24, 0.12);
+  --shadow-window: 0 36px 84px -26px rgba(17, 19, 24, 0.22), 0 8px 24px -8px rgba(17, 19, 24, 0.08), 0 0 0 1px rgba(17, 19, 24, 0.085);
+  --shadow-float: 0 22px 48px -16px rgba(17, 19, 24, 0.22), 0 0 0 1px rgba(17, 19, 24, 0.09);
+  --shadow-brand: 0 10px 26px -10px rgba(var(--brand-rgb), 0.45);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -81,20 +104,21 @@
 }
 
 .dark {
-  --bg: #0c0d11;
-  --bg-subtle: #111319;
-  --surface: #14161d;
-  --surface-elevated: #1a1d26;
-  --surface-muted: #1e212b;
+  --bg: #0b0c10;
+  --bg-subtle: #101218;
+  --surface: #13151d;
+  --surface-elevated: #191c26;
+  --surface-muted: #1d202b;
   --surface-hover: rgba(255, 255, 255, 0.055);
   --surface-active: rgba(255, 255, 255, 0.095);
 
-  --ink: #f1f2f5;
-  --ink-secondary: #a5acba;
-  --ink-muted: #767e90;
+  --ink: #f2f3f6;
+  --ink-secondary: #a5adbc;
+  --ink-muted: #767f91;
 
-  --line: rgba(255, 255, 255, 0.085);
+  --line: rgba(255, 255, 255, 0.082);
   --line-strong: rgba(255, 255, 255, 0.16);
+  --grid-line: rgba(255, 255, 255, 0.036);
 
   --brand-rgb: 255, 117, 68;
   --brand: #ff7544;
@@ -102,34 +126,50 @@
   --brand-text: #ff946e;
   --brand-soft: rgba(var(--brand-rgb), 0.14);
   --brand-soft-strong: rgba(var(--brand-rgb), 0.22);
-  --brand-line: rgba(var(--brand-rgb), 0.32);
+  --brand-line: rgba(var(--brand-rgb), 0.34);
   --on-brand: #1c0c06;
 
-  --cta-bg: #f1f2f5;
+  --ambient-glow: radial-gradient(62% 48% at 50% 0%, rgba(var(--brand-rgb), 0.16) 0%, rgba(var(--brand-rgb), 0.04) 48%, transparent 100%);
+  --stage-halo: radial-gradient(circle, rgba(var(--brand-rgb), 0.24) 0%, rgba(var(--brand-rgb), 0.06) 55%, transparent 75%);
+
+  --cta-bg: #f2f3f6;
   --cta-bg-hover: #ffffff;
-  --cta-fg: #0c0d11;
+  --cta-fg: #0b0c10;
+
+  --contrast-bg: #07080b;
+  --contrast-surface: #10121a;
+  --contrast-elevated: #171a24;
+  --contrast-line: rgba(255, 255, 255, 0.085);
+  --contrast-line-strong: rgba(255, 255, 255, 0.16);
+
+  --stage-shell: #0e1015;
+  --stage-canvas: #141720;
+  --stage-card: #1a1e29;
+  --stage-ring-track: rgba(255, 255, 255, 0.09);
 
   --success: #31cf7c;
-  --success-soft: rgba(49, 207, 124, 0.14);
+  --success-soft: rgba(49, 207, 124, 0.15);
   --info: #6aa7ff;
-  --info-soft: rgba(106, 167, 255, 0.14);
+  --info-soft: rgba(106, 167, 255, 0.15);
   --warning: #f5b642;
-  --warning-soft: rgba(245, 182, 66, 0.14);
+  --warning-soft: rgba(245, 182, 66, 0.15);
 
-  --terminal-bg: #0f1117;
-  --terminal-surface: #161922;
+  --terminal-bg: #0c0e14;
+  --terminal-surface: #131620;
   --terminal-line: rgba(255, 255, 255, 0.09);
 
-  --code-bg: #20242f;
+  --code-bg: #1e222d;
   --code-ink: #e8ebf2;
-  --code-block-bg: #0f1117;
+  --code-block-bg: #0e1017;
   --code-block-ink: #e8ebf2;
 
-  --header-bg: rgba(12, 13, 17, 0.82);
-  --overlay: rgba(0, 0, 0, 0.65);
+  --header-bg: rgba(11, 12, 16, 0.78);
+  --header-bg-scrolled: rgba(17, 19, 26, 0.9);
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.075);
-  --shadow-window: 0 32px 72px -20px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --shadow-card-hover: 0 18px 42px -14px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  --shadow-window: 0 40px 92px -20px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.11);
+  --shadow-float: 0 24px 56px -14px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.12);
   --shadow-brand: 0 12px 28px -10px rgba(var(--brand-rgb), 0.38);
 }

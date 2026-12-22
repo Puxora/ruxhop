@@ -1,21 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowUpRight } from 'lucide-vue-next'
-import {
-  CHANGELOG_FILTERS,
-  CHANGELOG_RELEASES,
-  type ChangelogTag,
-} from '@/data/changelog'
+import { CHANGELOG_RELEASES } from '@/data/changelog'
 
 const { t, tm } = useI18n()
-const selectedFilter = ref<'all' | ChangelogTag>('all')
-
-const visibleReleases = computed(() => {
-  if (selectedFilter.value === 'all') return CHANGELOG_RELEASES
-  const tag = selectedFilter.value
-  return CHANGELOG_RELEASES.filter((release) => release.tags.includes(tag))
-})
 
 function getEntryItems(id: string): string[] {
   return (tm(`changelog.entries.${id}.items`) as string[]) || []
@@ -23,164 +11,92 @@ function getEntryItems(id: string): string[] {
 </script>
 
 <template>
-  <div class="changelog-page">
-    <section class="changelog-head">
-      <div class="site-container">
-        <span class="eyebrow">{{ t('changelog.eyebrow') }}</span>
-        <h1 class="page-title">{{ t('changelog.title') }}</h1>
-        <p class="page-subtitle">{{ t('changelog.subtitle') }}</p>
+  <div class="site-container changelog-page">
+    <header class="page-head">
+      <h1 class="page-title">{{ t('nav.changelog') }}</h1>
+    </header>
 
-        <div class="filter-bar" role="tablist">
-          <button
-            v-for="filter in CHANGELOG_FILTERS"
-            :key="filter"
-            type="button"
-            role="tab"
-            :aria-selected="selectedFilter === filter"
-            class="filter-pill"
-            :class="{ 'is-active': selectedFilter === filter }"
-            @click="selectedFilter = filter"
-          >
-            {{ t(`changelog.filters.${filter}`) }}
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <section class="timeline-section section-rule">
-      <div class="site-container timeline-stack">
-        <article v-for="release in visibleReleases" :key="release.id" class="release-row">
-          <div class="release-meta">
-            <div class="meta-sticky">
+    <div class="timeline-stack">
+      <article
+        v-for="(release, idx) in CHANGELOG_RELEASES"
+        :key="release.id"
+        class="release-row"
+      >
+        <div class="release-meta">
+          <div class="meta-sticky">
+            <div class="version-line">
+              <span class="timeline-dot" :class="{ 'is-latest': idx === 0 }" />
               <span class="version-badge">{{ release.version }}</span>
-              <time class="release-date">{{ t(`changelog.entries.${release.id}.date`) }}</time>
-              <div class="tag-list">
-                <span v-for="tag in release.tags" :key="tag" class="platform-tag">
-                  {{ t(`changelog.filters.${tag}`) }}
-                </span>
-              </div>
             </div>
+            <time class="release-date">{{ t(`changelog.entries.${release.id}.date`) }}</time>
           </div>
+        </div>
 
-          <div class="release-content">
-            <h2 class="release-title">{{ t(`changelog.entries.${release.id}.title`) }}</h2>
-            <p class="release-summary">{{ t(`changelog.entries.${release.id}.summary`) }}</p>
+        <div class="release-card">
+          <h2 class="release-title">{{ t(`changelog.entries.${release.id}.title`) }}</h2>
+          <p class="release-summary">{{ t(`changelog.entries.${release.id}.summary`) }}</p>
 
-            <ul class="bullet-list">
-              <li v-for="bullet in release.bullets" :key="bullet.index" class="bullet-item">
-                <span class="kind-badge" :class="`is-${bullet.kind}`">
-                  {{ t(`changelog.types.${bullet.kind}`) }}
-                </span>
-                <span class="bullet-text">{{ getEntryItems(release.id)[bullet.index] }}</span>
-              </li>
-            </ul>
+          <ul class="bullet-list">
+            <li v-for="bullet in release.bullets" :key="bullet.index" class="bullet-item">
+              <span class="kind-badge" :class="`is-${bullet.kind}`">
+                {{ t(`changelog.types.${bullet.kind}`) }}
+              </span>
+              <span class="bullet-text">{{ getEntryItems(release.id)[bullet.index] }}</span>
+            </li>
+          </ul>
 
-            <a
-              :href="release.releaseUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="release-link"
-            >
-              <span>{{ t('changelog.viewRelease') }}</span>
-              <ArrowUpRight class="h-4 w-4" />
-            </a>
-          </div>
-        </article>
-      </div>
-    </section>
+          <a
+            :href="release.releaseUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="release-link"
+          >
+            <span>{{ t('changelog.viewRelease') }}</span>
+            <ArrowUpRight class="h-4 w-4" />
+          </a>
+        </div>
+      </article>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.changelog-head {
-  padding: clamp(48px, 7vw, 84px) 0 40px;
+.changelog-page {
+  padding-top: clamp(36px, 5vw, 56px);
 }
 
-.eyebrow {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--brand-text);
+.page-head {
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--line);
 }
 
 .page-title {
-  margin: 12px 0 0;
+  margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(2.1rem, 4.5vw, 3.2rem);
+  font-size: clamp(1.85rem, 3.2vw, 2.45rem);
   font-weight: 800;
-  letter-spacing: -0.035em;
-  line-height: 1.08;
+  letter-spacing: -0.032em;
+  line-height: 1.1;
   color: var(--ink);
-}
-
-.page-subtitle {
-  margin: 14px 0 0;
-  max-width: 56ch;
-  color: var(--ink-secondary);
-  font-size: 16px;
-}
-
-.filter-bar {
-  margin-top: 28px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.filter-pill {
-  padding: 7px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--ink-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
-}
-
-.filter-pill:hover {
-  color: var(--ink);
-}
-
-.filter-pill.is-active {
-  background: var(--cta-bg);
-  color: var(--cta-fg);
-  border-color: var(--cta-bg);
-}
-
-.timeline-section {
-  padding: 48px 0 0;
 }
 
 .timeline-stack {
+  margin-top: 36px;
   display: flex;
   flex-direction: column;
+  gap: 28px;
 }
 
 .release-row {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 20px;
-  padding: 36px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.release-row:first-child {
-  padding-top: 8px;
-}
-
-.release-row:last-child {
-  border-bottom: none;
+  gap: 16px;
 }
 
 @media (min-width: 820px) {
   .release-row {
-    grid-template-columns: 220px minmax(0, 1fr);
-    gap: 48px;
+    grid-template-columns: 196px minmax(0, 1fr);
+    gap: 40px;
   }
 }
 
@@ -194,13 +110,31 @@ function getEntryItems(id: string): string[] {
   .meta-sticky {
     position: sticky;
     top: 88px;
+    padding-top: 6px;
   }
 }
 
+.version-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.timeline-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+
+.timeline-dot.is-latest {
+  background: var(--brand);
+  box-shadow: 0 0 0 4px var(--brand-soft);
+}
+
 .version-badge {
-  align-self: flex-start;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   padding: 4px 11px;
   border-radius: 999px;
@@ -210,47 +144,40 @@ function getEntryItems(id: string): string[] {
 
 .release-date {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--ink-muted);
+  padding-left: 18px;
 }
 
-.tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.platform-tag {
-  font-size: 11.5px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--surface-muted);
-  color: var(--ink-secondary);
+.release-card {
+  padding: clamp(22px, 3.2vw, 30px);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .release-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.45rem;
+  font-size: 1.35rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
 
 .release-summary {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   color: var(--ink-secondary);
-  line-height: 1.7;
+  line-height: 1.68;
 }
 
 .bullet-list {
   list-style: none;
-  margin: 22px 0 0;
+  margin: 20px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 
 .bullet-item {
@@ -258,7 +185,7 @@ function getEntryItems(id: string): string[] {
   align-items: flex-start;
   gap: 10px;
   font-size: 14.5px;
-  line-height: 1.65;
+  line-height: 1.62;
   color: var(--ink);
 }
 

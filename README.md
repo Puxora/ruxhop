@@ -14,9 +14,9 @@
 </div>
 
 <p align="center">
-  <img src="docs/media/ruxhop-desktop-en.png" width="820" alt="RuxHop desktop showing paired devices and a file transfer in progress">
+  <img src="docs/media/ruxhop-demo-en.gif" width="820" alt="RuxHop animated preview showing device pairing, paired devices, file transfer progress, and clipboard sync">
   <br>
-  <sub>RuxHop desktop with sample devices and a transfer in progress.</sub>
+  <sub>RuxHop interactive demo showing pairing, paired devices, live transfer progress, and clipboard sync with sample devices and files.</sub>
 </p>
 
 ## Features
@@ -69,7 +69,7 @@ For devices you use across networks, sign in to the same device center and enabl
 | --- | --- |
 | Everyday use | [Quick start](website/src/content/docs/en-US/getting-started.md) · [Clients, browser transfers, and route details](website/src/content/docs/en-US/clients.md) |
 | Terminal and agent use | [Linux CLI](crates/cli/README.en-US.md) · [Desktop CLI and Agent Skill](website/src/content/docs/en-US/cli-and-agent.md) |
-| Self-hosting | [Private device center](center/README.en-US.md) · [Shared relay pool](center/POOL.en-US.md) |
+| Self-hosting | [Private device center](center/README.en-US.md) · [Shared relay pool](center/POOL.en-US.md) · [Contribute a relay](center/POOL.en-US.md#contribute-a-relay) |
 | Building and testing | [Trust boundaries and build instructions](website/src/content/docs/en-US/security.md) · [Android](android/README.en-US.md) · [iPhone](ios/README.en-US.md) |
 
 Report bugs and share feedback through [GitHub Issues](https://github.com/Puxora/ruxhop/issues).

@@ -1,6 +1,9 @@
 import { SITE } from './site'
+import type { ReleaseAssets } from '@/composables/useLatestRelease'
 
 export type PlatformId = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web' | 'center'
+
+export type ReleaseAssetKey = Exclude<keyof ReleaseAssets, 'version' | 'releasePageUrl'>
 
 export interface PlatformDownloadItem {
   id: PlatformId
@@ -10,6 +13,9 @@ export interface PlatformDownloadItem {
   summaryKey: string
   requirementKey: string
   actionKey: string
+  assetKey?: ReleaseAssetKey
+  secondaryActionKey?: string
+  secondaryAssetKey?: ReleaseAssetKey
   href?: string
   to?: string
   external?: boolean
@@ -25,7 +31,9 @@ export const PLATFORM_DOWNLOADS: PlatformDownloadItem[] = [
     summaryKey: 'download.platforms.windows.summary',
     requirementKey: 'download.platforms.windows.requirement',
     actionKey: 'download.platforms.windows.action',
-    href: SITE.latestReleaseUrl,
+    assetKey: 'windowsSetup',
+    secondaryActionKey: 'download.platforms.windows.secondaryAction',
+    secondaryAssetKey: 'windowsPortable',
     external: true,
     featured: true,
   },
@@ -37,7 +45,9 @@ export const PLATFORM_DOWNLOADS: PlatformDownloadItem[] = [
     summaryKey: 'download.platforms.macos.summary',
     requirementKey: 'download.platforms.macos.requirement',
     actionKey: 'download.platforms.macos.action',
-    href: SITE.releasesUrl,
+    assetKey: 'macosArm64',
+    secondaryActionKey: 'download.platforms.macos.secondaryAction',
+    secondaryAssetKey: 'macosX64',
     external: true,
   },
   {
@@ -48,7 +58,9 @@ export const PLATFORM_DOWNLOADS: PlatformDownloadItem[] = [
     summaryKey: 'download.platforms.linux.summary',
     requirementKey: 'download.platforms.linux.requirement',
     actionKey: 'download.platforms.linux.action',
-    href: SITE.latestReleaseUrl,
+    assetKey: 'linuxX64',
+    secondaryActionKey: 'download.platforms.linux.secondaryAction',
+    secondaryAssetKey: 'linuxArm64',
     external: true,
     featured: true,
   },
@@ -98,4 +110,6 @@ export const PLATFORM_DOWNLOADS: PlatformDownloadItem[] = [
 
 export const LINUX_INSTALL_SNIPPET = `curl -fsSL ${SITE.linuxInstallerUrl} -o ruxhop-install.sh && sh ruxhop-install.sh`
 
-export const SHA256_VERIFY_SNIPPET = `sha256sum -c ruxhop-cli-${SITE.version}-linux-x86_64.tar.gz.sha256`
+export function buildVerifySnippet(version: string = SITE.version): string {
+  return `sha256sum -c RuxHop-${version}-SHA256SUMS.txt --ignore-missing`
+}

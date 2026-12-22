@@ -10,6 +10,7 @@ export const SITE = {
   releasesUrl: `${repoUrl}/releases`,
   latestReleaseUrl: `${repoUrl}/releases/latest`,
   issuesUrl: `${repoUrl}/issues`,
+  irohLicenseUrl: 'https://github.com/n0-computer/iroh#license',
   linuxInstallerUrl: `${webAppUrl}/install.sh`,
   version: '0.5.5',
 } as const

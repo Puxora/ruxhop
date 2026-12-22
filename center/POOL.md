@@ -63,14 +63,35 @@ Google 登录请求 `openid profile`，以 Google 返回的 `sub` 识别账号�
 
 ## 贡献一个节点
 
-在项目的 `deploy/relay` 下，按 `.env.example` 创建独立的 `.env`，设置中心地址、管理员批准的节点地址、邀请码和本机生成的 `NODE_TOKEN`。官方节点也用这一流程。仅部署共享节点时无需启动 Python、数据库或私有设备中心。
+启动 `deploy/relay` 的 Compose 服务或直接运行 `ruxhop-relay`，即启用共享节点。节点向选定的设备中心注册并上报状态，由该中心向账号分配中继。
 
-```sh
-docker compose up -d --build
-docker compose logs --tail 30 relay
-```
+| 部署场景 | 入口与配置 |
+| --- | --- |
+| 个人或组织内部使用私有中继 | 按[私有设备中心指南](README.md)启动 `center/compose.yaml`。内置中继由自己的设备中心管理，`NODE_CENTER` 只作用于共享节点进程。 |
+| 贡献节点到 RuxHop 官方共享池 | 启动共享节点时，`NODE_CENTER` 可以填 `https://app.ruxhop.com/`，也可以省略或留空。Compose 和直接通过环境变量运行都使用这一默认值。 |
+| 自建共享池 | 按[运营公共中心](#运营公共中心)启用共享池，让各节点的 `NODE_CENTER` 明确指向你的中心 HTTPS 地址，并使用该中心签发的邀请码。 |
 
-激活并确认管理页已在线后，可从配置中移去 `NODE_INVITATION`。保留 `NODE_TOKEN` 和计量卷，重启时使用同一凭证。节点退出可执行 `docker compose stop relay`。凭证遗失或泄漏时，请管理员撤销节点，重新邀请并生成新凭证。一个节点凭证只运行一个进程。
+1. 准备节点的公网 HTTPS 地址。反向代理将 `/relay`、`/ping` 和 `/generate_204` 转发到节点的本机端口（默认 `3340`），并为 `/relay` 启用 WebSocket 升级。
+2. 请选定设备中心的管理员在 `/?pool` 管理页，按该节点的公网地址签发邀请码。邀请码须在 15 分钟内激活，同一个节点地址用于邀请和注册。
+3. 在仓库的 `deploy/relay` 目录，从 [`.env.example`](../deploy/relay/.env.example) 创建独立的 `.env`。用 `openssl rand -hex 32` 生成节点凭证，并保存到 `NODE_TOKEN`。
+
+   ```dotenv
+   NODE_CENTER=https://app.ruxhop.com/
+   NODE_URL=https://relay.example.com/
+   NODE_INVITATION=<设备中心签发的邀请码>
+   NODE_TOKEN=<本机生成的节点凭证>
+   ```
+
+4. 在同一目录启动节点并查看日志。
+
+   ```sh
+   docker compose up -d --build
+   docker compose logs --tail 30 relay
+   ```
+
+   首次启动会用邀请码向选定中心注册。看到 `RuxHop relay ... ready` 后，在中心管理页核对节点是否在线。节点每 15 秒向同一个中心报告连接数和用量。
+
+激活后可从配置中移去 `NODE_INVITATION`。保留 `NODE_TOKEN` 和计量卷，重启时使用同一凭证。节点停止共享可执行 `docker compose stop relay`。凭证遗失或泄漏时，请管理员撤销节点，重新邀请并生成新凭证。一个节点凭证只运行一个进程。
 
 | 参数 | 含义 |
 | --- | --- |
