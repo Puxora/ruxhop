@@ -62,13 +62,13 @@ jobs:
           Copy-Item $setup[0].FullName "target/release-assets/RuxHop-$version-Windows-x64-setup.exe"
           Copy-Item target/release/ruxhop.exe "target/release-assets/RuxHop-$version-Windows-x64-portable.exe"
       - if: runner.os == 'macOS'
-        name: Package and verify the macOS app
+        name: Package and verify the macOS DMG
         shell: bash
         env:
           APPLE_SIGNING_IDENTITY: '-'
           PACKAGE_ARCH: ${{ matrix.arch }}
         run: |
-          npm exec -- tauri build --bundles app
+          npm exec -- tauri build --bundles dmg
           version=$(node -p 'require("./package.json").version')
           app=target/release/bundle/macos/RuxHop.app
           plist="$app/Contents/Info.plist"
@@ -81,7 +81,16 @@ jobs:
           codesign --verify --strict "$app"
           codesign -d --entitlements - --xml "$app" | plutil -convert xml1 -o "$RUNNER_TEMP/ruxhop-entitlements.plist" -
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.camera' "$RUNNER_TEMP/ruxhop-entitlements.plist")" = true
+          shopt -s nullglob
+          images=(target/release/bundle/dmg/*.dmg)
+          if [ "${#images[@]}" -ne 1 ]; then
+            echo 'Expected one macOS DMG' >&2
+            exit 1
+          fi
+          hdiutil verify "${images[0]}"
           mkdir -p target/release-assets
+          cp "${images[0]}" "target/release-assets/RuxHop-$version-macOS-$PACKAGE_ARCH.dmg"
+          # Older website builds resolve macOS downloads by ZIP filename.
           ditto -c -k --keepParent "$app" "target/release-assets/RuxHop-$version-macOS-$PACKAGE_ARCH.zip"
       - run: cargo test --workspace --locked
         env:
@@ -90,6 +99,42 @@ jobs:
         with:
           name: ruxhop-desktop-${{ matrix.os }}
           path: target/release-assets/*
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_BUILD_TOOLS: '36.0.0'
+      RUXHOP_ANDROID_NDK: '28.2.13676358'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up the Android and Rust toolchains
+        run: |
+          sdkmanager 'platforms;android-36' "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$RUXHOP_ANDROID_NDK"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$RUXHOP_ANDROID_NDK" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked --version 4.1.2
+      - name: Build and test the Android preview APK
+        working-directory: android
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Verify the Android APK and stage it for release
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          build_tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          "$build_tools/apksigner" verify --print-certs "$apk"
+          badging=$("$build_tools/aapt" dump badging "$apk")
+          grep -Fq "versionName='$version'" <<< "$badging"
+          grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" <<< "$badging"
+          mkdir -p target/release-assets
+          cp "$apk" "target/release-assets/RuxHop-$version-Android-arm64-debug.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruxhop-android-arm64
+          path: target/release-assets/*.apk
           if-no-files-found: error
   center:
     runs-on: ubuntu-latest
@@ -127,3 +172,22 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: bash ios/build.sh simulator
+  publish-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-cli, core-and-desktop, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ruxhop-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish the versioned packages and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/publish-release.sh release-assets

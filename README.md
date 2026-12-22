@@ -37,13 +37,13 @@ Choose assets from [GitHub Releases](https://github.com/Puxora/ruxhop/releases/l
 | Platform | Getting started |
 | --- | --- |
 | Windows x64 | Choose the NSIS installer (`setup.exe`) or the portable executable (`portable.exe`). Windows requires WebView2. |
-| macOS | Choose Apple Silicon (`arm64`) or Intel (`x64`) and extract the ZIP. |
+| macOS | Choose Apple Silicon (`arm64`) or Intel (`x64`), open the DMG, and drag RuxHop to Applications. Older releases offer ZIP bundles. |
 | Linux x86_64 or ARM64 | Use the quick installer below or download the matching CLI archive and SHA-256 file. |
-| Android | Build a debug APK using the [Android guide](android/README.en-US.md). |
+| Android | Download the ARM64 preview APK from Releases for Android 8.0 or later. See the [Android guide](android/README.en-US.md) to build from source. |
 | iPhone | Build and sign for your device in Xcode. See the [iPhone guide](ios/README.en-US.md). |
 | Web / PWA | Open the [web app](https://app.ruxhop.com) for device-center sign-in or a supported browser invitation. |
 
-Windows preview executables are unsigned. The macOS preview bundles use ad hoc signing.
+Windows preview executables are unsigned. macOS previews are ad hoc signed, and Android preview APKs use Gradle's debug signing key.
 
 ### Install the Linux CLI
 

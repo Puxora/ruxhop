@@ -26,7 +26,7 @@
   "common": {
     "copy": "Copy",
     "copied": "Copied",
-    "previewBadge": "0.5.5 Preview",
+    "previewBadge": "0.5.6 Preview",
     "releaseNotes": "Release Notes",
     "allPlatforms": "All Platforms",
     "openWeb": "Open Web App",
@@ -34,7 +34,7 @@
     "backHome": "Back Home"
   },
   "hero": {
-    "announcement": "v0.5.5 Preview · Nine-Digit Connection Codes & Desktop Bundles",
+    "announcement": "v0.5.6 Preview · macOS DMGs and Android APK",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "Send files, folders, and clipboard items directly between your computers, phones, and Linux servers — zero cloud upload detours. Powered by Rust and Iroh QUIC.",
@@ -304,10 +304,10 @@
         "short": "macOS",
         "arch": "Apple Silicon / Intel",
         "status": "Preview Bundle",
-        "summary": "Download the ZIP bundle for your Mac's processor and extract. Uses Apple Keychain storage, camera scanning, and bundled ~/.local/bin/ruxhop CLI.",
+        "summary": "Choose the download for your Mac's processor. Includes Apple Keychain storage, camera scanning, and a bundled ~/.local/bin/ruxhop CLI.",
         "requirement": "Apple Silicon (arm64) & Intel (x64) · Ad hoc signed preview bundles",
-        "action": "Download Apple Silicon (arm64)",
-        "secondaryAction": "Download Intel (x64)"
+        "action": "Apple Silicon (arm64)",
+        "secondaryAction": "Intel (x64)"
       },
       "linux": {
         "name": "Linux CLI",
@@ -326,7 +326,9 @@
         "status": "Debug Build",
         "summary": "Kotlin and Jetpack Compose client sharing the Rust core, with device-center sign-in, 9-digit local pairing, clipboard sync, and Android sharing.",
         "requirement": "Build a debug APK from source",
-        "action": "Read Android Build Guide"
+        "action": "Read Android Build Guide",
+        "apkRequirement": "ARM64 · Debug-signed preview APK",
+        "downloadApk": "Download Android APK"
       },
       "ios": {
         "name": "iPhone Native App",
@@ -389,6 +391,16 @@
     },
     "viewRelease": "View release on GitHub",
     "entries": {
+      "v056": {
+        "date": "2026-12-22",
+        "title": "macOS DMGs and Android Preview",
+        "summary": "Download the package for your Apple Silicon Mac, Intel Mac, or ARM64 Android device from the website.",
+        "items": [
+          "Adds ad hoc signed macOS DMGs for Apple Silicon and Intel.",
+          "Adds a debug-signed ARM64 preview APK for Android 8.0 and later.",
+          "Version tags trigger GitHub Actions to build packages and publish them with a shared SHA-256 manifest."
+        ]
+      },
       "v055": {
         "date": "2026-12-22",
         "title": "RuxHop Public Preview",

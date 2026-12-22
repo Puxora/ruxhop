@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=$(node -p 'require("./package.json").version')
+tag=${GITHUB_REF_NAME:?Expected a version tag}
+if [[ "$tag" != "v$version" ]]; then
+  echo "Tag $tag must match package.json version $version" >&2
+  exit 1
+fi
+
+cd "${1:?Expected the release assets directory}"
+assets=(
+  "RuxHop-$version-Windows-x64-setup.exe"
+  "RuxHop-$version-Windows-x64-portable.exe"
+  "RuxHop-$version-macOS-arm64.dmg"
+  "RuxHop-$version-macOS-x64.dmg"
+  "RuxHop-$version-macOS-arm64.zip"
+  "RuxHop-$version-macOS-x64.zip"
+  "RuxHop-$version-Android-arm64-debug.apk"
+  "ruxhop-cli-$version-linux-x86_64.tar.gz"
+  "ruxhop-cli-$version-linux-x86_64.tar.gz.sha256"
+  "ruxhop-cli-$version-linux-aarch64.tar.gz"
+  "ruxhop-cli-$version-linux-aarch64.tar.gz.sha256"
+)
+for asset in "${assets[@]}"; do
+  if [[ ! -s "$asset" ]]; then
+    echo "Missing or empty release asset: $asset" >&2
+    exit 1
+  fi
+done
+
+manifest="RuxHop-$version-SHA256SUMS.txt"
+sha256sum "${assets[@]}" > "$manifest"
+assets+=("$manifest")
+
+if existing=$(gh release view "$tag" --json isDraft,assets 2>/dev/null); then
+  if [[ $(jq -r '.isDraft' <<< "$existing") == true ]]; then
+    gh release upload "$tag" --clobber "${assets[@]}"
+    gh release edit "$tag" --draft=false
+  else
+    for asset in "${assets[@]}"; do
+      if ! jq -e --arg name "$asset" '.assets | any(.name == $name)' <<< "$existing" >/dev/null; then
+        echo "Published release $tag is missing $asset" >&2
+        exit 1
+      fi
+    done
+    echo "Release $tag already contains all expected assets."
+  fi
+else
+  notes=$'Apple 芯片和 Intel 均提供 DMG。macOS 预览包使用 ad hoc 签名，Android ARM64 预览 APK 使用调试签名。\n\nDMG downloads are available for Apple Silicon and Intel. macOS previews are ad hoc signed, and the Android ARM64 preview APK is debug signed.'
+  gh release create "$tag" --verify-tag --title "RuxHop $tag" --notes "$notes" --generate-notes "${assets[@]}"
+fi

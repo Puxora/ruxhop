@@ -8,13 +8,23 @@ export interface ChangelogBullet {
 }
 
 export interface ChangelogRelease {
-  id: 'v055' | 'v054'
+  id: 'v056' | 'v055' | 'v054'
   version: string
   releaseUrl: string
   bullets: ChangelogBullet[]
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    id: 'v056',
+    version: 'v0.5.6',
+    releaseUrl: `${SITE.releasesUrl}/tag/v0.5.6`,
+    bullets: [
+      { kind: 'feat', index: 0 },
+      { kind: 'feat', index: 1 },
+      { kind: 'improve', index: 2 },
+    ],
+  },
   {
     id: 'v055',
     version: 'v0.5.5',

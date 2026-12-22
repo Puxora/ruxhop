@@ -5,10 +5,10 @@
 | Endpoint | Capabilities | Requirements |
 | :--- | :--- | :--- |
 | **Windows desktop** | Persistent group, drag & drop, folders, tray, bundled CLI and Agent Skill | Windows x64 with WebView2. Installer and portable EXE on [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest). |
-| **macOS desktop** | Keychain storage, bundled `~/.local/bin/ruxhop` CLI and Agent Skill | Apple Silicon and Intel ZIP bundles on [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest). |
+| **macOS desktop** | Keychain storage, bundled `~/.local/bin/ruxhop` CLI and Agent Skill | Get the Apple Silicon or Intel DMG from [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) and drag RuxHop to Applications. |
 | **Linux CLI** | Device center, local group, foreground/daemon receive, interactive history, JSON output | Linux x86_64 or ARM64 |
 | **iPhone** | Center sign-in, QR grant, local pairing, clipboard, Photos & Files Share Extension | iOS 16+, Xcode self-sign |
-| **Android** | Center sign-in, local pairing, clipboard, and sharing from other apps | Android 8.0 or later. [Build a debug APK](https://github.com/Puxora/ruxhop/blob/main/android/README.en-US.md). |
+| **Android** | Center sign-in, local pairing, clipboard, and sharing from other apps | Android 8.0 or later. Download the ARM64 preview APK from [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) or [build from source](https://github.com/Puxora/ruxhop/blob/main/android/README.en-US.md). |
 | **Web / PWA** | Center sign-in, QR sign-in, and supported temporary guest transfers | A modern browser with WebAssembly and internet access |
 
 ## Desktop Tray & Auto-Receive

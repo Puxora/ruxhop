@@ -26,7 +26,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.5 预览版",
+    "previewBadge": "0.5.6 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -34,7 +34,7 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.5 预览版 · 统一 9 位连接码与双端桌面包",
+    "announcement": "v0.5.6 预览版 · macOS DMG 与 Android APK",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "在电脑、手机和 Linux 服务器之间直传文件、文件夹与剪贴板，不经网盘中转。由 Rust 与 Iroh QUIC 驱动。",
@@ -304,10 +304,10 @@
         "short": "macOS",
         "arch": "Apple 芯片 / Intel",
         "status": "预览包",
-        "summary": "下载对应芯片的 ZIP 包解压即可运行，密钥存入系统钥匙串，内置 ~/.local/bin/ruxhop CLI 与扫码权限。",
+        "summary": "下载与 Mac 芯片匹配的安装包。应用支持系统钥匙串和扫码，内置 ~/.local/bin/ruxhop CLI。",
         "requirement": "Apple Silicon (arm64) 与 Intel (x64) · 预览包使用 ad hoc 签名",
-        "action": "下载 Apple 芯片版 (arm64)",
-        "secondaryAction": "下载 Intel 版 (x64)"
+        "action": "Apple 芯片 (arm64)",
+        "secondaryAction": "Intel 芯片 (x64)"
       },
       "linux": {
         "name": "Linux 命令行 CLI",
@@ -326,7 +326,9 @@
         "status": "调试构建",
         "summary": "Kotlin 与 Jetpack Compose 原生客户端，共用 Rust 传输内核，支持设备中心登录、9 位连接码配对、剪贴板与系统分享。",
         "requirement": "当前通过源码构建调试 APK 试用",
-        "action": "查看 Android 构建指南"
+        "action": "查看 Android 构建指南",
+        "apkRequirement": "ARM64 · 预览 APK 使用调试签名",
+        "downloadApk": "下载 Android APK"
       },
       "ios": {
         "name": "iPhone 原生应用",
@@ -389,6 +391,16 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v056": {
+        "date": "2026-12-22",
+        "title": "macOS DMG 与 Android 预览包",
+        "summary": "Apple 芯片、Intel 和 Android ARM64 设备均可从官网选择对应下载包。",
+        "items": [
+          "提供 Apple 芯片和 Intel 两份 macOS DMG。预览包使用 ad hoc 签名。",
+          "提供 Android ARM64 预览 APK，支持 Android 8.0 及以上，使用调试签名。",
+          "版本标签触发 GitHub Actions 打包，发布页统一提供下载包与 SHA-256 校验清单。"
+        ]
+      },
       "v055": {
         "date": "2026-12-22",
         "title": "RuxHop 公开预览",

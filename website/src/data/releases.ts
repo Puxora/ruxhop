@@ -72,6 +72,7 @@ export const PLATFORM_DOWNLOADS: PlatformDownloadItem[] = [
     summaryKey: 'download.platforms.android.summary',
     requirementKey: 'download.platforms.android.requirement',
     actionKey: 'download.platforms.android.action',
+    assetKey: 'androidArm64',
     href: `${SITE.repoUrl}/tree/main/android`,
     external: true,
   },

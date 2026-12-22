@@ -235,7 +235,7 @@
   "unknownPresence": "状态未知",
   "accountLimit": "端到端加密 · 流式大文件与断点续传",
   "accountLimitFallback": "端到端加密 · 当前浏览器限制 96 MB",
-  "buildVersion": "v0.5.5",
+  "buildVersion": "v0.5.6",
   "auth": {
     "linuxdo": "LINUX DO",
     "github": "GitHub",

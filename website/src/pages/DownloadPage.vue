@@ -38,9 +38,11 @@ const selectedItem = computed(
 
 const primaryHref = computed(() => {
   const item = selectedItem.value
-  if (item.assetKey) return release.value[item.assetKey]
-  return item.href
+  const asset = item.assetKey ? release.value[item.assetKey] : undefined
+  return asset || item.href
 })
+
+const androidApkAvailable = computed(() => selectedId.value === 'android' && Boolean(release.value.androidArm64))
 
 const secondaryHref = computed(() => {
   const item = selectedItem.value
@@ -122,7 +124,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
 
         <h2 class="stage-title">{{ t(selectedItem.nameKey) }}</h2>
         <p class="stage-summary">{{ t(selectedItem.summaryKey) }}</p>
-        <p class="stage-req">{{ t(selectedItem.requirementKey) }}</p>
+        <p class="stage-req">{{ t(androidApkAvailable ? 'download.platforms.android.apkRequirement' : selectedItem.requirementKey) }}</p>
 
         <div class="stage-actions">
           <a
@@ -133,7 +135,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
             class="btn-brand"
           >
             <Download class="h-4 w-4" />
-            <span>{{ t(selectedItem.actionKey) }}</span>
+            <span>{{ t(androidApkAvailable ? 'download.platforms.android.downloadApk' : selectedItem.actionKey) }}</span>
           </a>
           <RouterLink v-else-if="selectedItem.to" :to="selectedItem.to" class="btn-brand">
             <span>{{ t(selectedItem.actionKey) }}</span>
@@ -174,7 +176,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
         </a>
       </div>
 
-      <div class="stage-side">
+      <div v-if="!androidApkAvailable" class="stage-side">
         <CommandSnippet
           v-if="activeSnippet"
           :label="activeSnippet.label"
@@ -297,6 +299,10 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.stage-main:only-child {
+  grid-column: 1 / -1;
 }
 
 .status-pill {
