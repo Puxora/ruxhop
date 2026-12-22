@@ -30,8 +30,9 @@ jobs:
         include:
           - os: windows-latest
             arch: x64
-          - os: macos-15
+          - os: macos-15-intel
             arch: arm64
+            target: aarch64-apple-darwin
           - os: macos-15-intel
             arch: x64
     runs-on: ${{ matrix.os }}
@@ -67,11 +68,19 @@ jobs:
         env:
           APPLE_SIGNING_IDENTITY: '-'
           PACKAGE_ARCH: ${{ matrix.arch }}
+          PACKAGE_TARGET: ${{ matrix.target }}
         run: |
-          npm exec -- tauri build --bundles dmg
+          bundle_dir=target/release/bundle
+          build_args=(--bundles dmg)
+          if [ -n "$PACKAGE_TARGET" ]; then
+            rustup target add "$PACKAGE_TARGET"
+            build_args+=(--target "$PACKAGE_TARGET")
+            bundle_dir="target/$PACKAGE_TARGET/release/bundle"
+          fi
+          npm exec -- tauri build "${build_args[@]}"
           version=$(node -p 'require("./package.json").version')
           shopt -s nullglob
-          images=(target/release/bundle/dmg/*.dmg)
+          images=("$bundle_dir"/dmg/*.dmg)
           if [ "${#images[@]}" -ne 1 ]; then
             echo 'Expected one macOS DMG' >&2
             exit 1
@@ -100,12 +109,13 @@ jobs:
           hdiutil detach "$mounted"
           trap - EXIT
           rmdir "$mounted"
-      - run: cargo test --workspace --locked
+      - if: ${{ !matrix.target }}
+        run: cargo test --workspace --locked
         env:
           RUXHOP_TEST_BUNDLED_CLI: '1'
       - uses: actions/upload-artifact@v4
         with:
-          name: ruxhop-desktop-${{ matrix.os }}
+          name: ruxhop-desktop-${{ matrix.os }}-${{ matrix.arch }}
           path: target/release-assets/*
           if-no-files-found: error
   android:
