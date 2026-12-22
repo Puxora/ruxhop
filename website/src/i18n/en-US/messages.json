@@ -304,7 +304,7 @@
         "short": "macOS",
         "arch": "Apple Silicon / Intel",
         "status": "Preview Bundle",
-        "summary": "Choose the download for your Mac's processor. Includes Apple Keychain storage, camera scanning, and a bundled ~/.local/bin/ruxhop CLI.",
+        "summary": "Open the DMG for your Mac's processor and drag RuxHop to Applications. If you downloaded a ZIP, extract it first and move RuxHop to Applications.",
         "requirement": "Apple Silicon (arm64) & Intel (x64) · Ad hoc signed preview bundles",
         "action": "Apple Silicon (arm64)",
         "secondaryAction": "Intel (x64)"

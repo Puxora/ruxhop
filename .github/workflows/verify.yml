@@ -88,6 +88,14 @@ jobs:
             exit 1
           fi
           hdiutil verify "${images[0]}"
+          mounted=$(mktemp -d "$RUNNER_TEMP/ruxhop-dmg.XXXXXX")
+          hdiutil attach "${images[0]}" -readonly -nobrowse -noautoopen -mountpoint "$mounted"
+          trap 'hdiutil detach "$mounted"; rmdir "$mounted"' EXIT
+          test -d "$mounted/RuxHop.app"
+          test "$(readlink "$mounted/Applications")" = /Applications
+          hdiutil detach "$mounted"
+          trap - EXIT
+          rmdir "$mounted"
           mkdir -p target/release-assets
           cp "${images[0]}" "target/release-assets/RuxHop-$version-macOS-$PACKAGE_ARCH.dmg"
           # Older website builds resolve macOS downloads by ZIP filename.

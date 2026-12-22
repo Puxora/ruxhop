@@ -304,7 +304,7 @@
         "short": "macOS",
         "arch": "Apple 芯片 / Intel",
         "status": "预览包",
-        "summary": "下载与 Mac 芯片匹配的安装包。应用支持系统钥匙串和扫码，内置 ~/.local/bin/ruxhop CLI。",
+        "summary": "打开对应芯片的 DMG，将 RuxHop 拖到「应用程序」。如果下载了 ZIP，解压后将应用移到「应用程序」。",
         "requirement": "Apple Silicon (arm64) 与 Intel (x64) · 预览包使用 ad hoc 签名",
         "action": "Apple 芯片 (arm64)",
         "secondaryAction": "Intel 芯片 (x64)"
