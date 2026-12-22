@@ -7,7 +7,7 @@
 - **No Cloud File Storage**: Device centers sync authenticated rosters only. Relays forward ciphertext, though relay operators can observe metadata (peer IDs, IP addresses, session duration, and volume).
 - **Explicit Controls**: Internet transfers, local CLI control, and per-device auto-receive are all off by default.
 
-> Preview `0.5.4` has not undergone an independent third-party security audit. Evaluate with non-sensitive test files first.
+> Preview `0.5.5` has not undergone an independent third-party security audit. Evaluate with non-sensitive test files first.
 
 ## Build Desktop From Source
 

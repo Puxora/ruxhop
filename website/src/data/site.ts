@@ -11,7 +11,7 @@ export const SITE = {
   latestReleaseUrl: `${repoUrl}/releases/latest`,
   issuesUrl: `${repoUrl}/issues`,
   linuxInstallerUrl: `${webAppUrl}/install.sh`,
-  version: '0.5.4',
+  version: '0.5.5',
 } as const
 
 export interface NavItem {

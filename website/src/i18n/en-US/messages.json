@@ -26,7 +26,7 @@
   "common": {
     "copy": "Copy",
     "copied": "Copied",
-    "previewBadge": "0.5.4 Preview",
+    "previewBadge": "0.5.5 Preview",
     "releaseNotes": "Release Notes",
     "allPlatforms": "All Platforms",
     "openWeb": "Open Web App",
@@ -34,7 +34,7 @@
     "backHome": "Back Home"
   },
   "hero": {
-    "announcement": "v0.5.4 Preview · Bundled Desktop CLI & AI Agent Skill",
+    "announcement": "v0.5.5 Preview · Nine-Digit Connection Codes",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "Sign your laptops, phones, and Linux servers into one private device center and send files in a click. Powered by Rust and Iroh QUIC.",
@@ -51,7 +51,7 @@
     "sending": "Sending",
     "delivered": "Delivered",
     "verified": "SHA-256 Verified",
-    "sampleFile": "release-0.5.4.zip",
+    "sampleFile": "release-0.5.5.zip",
     "sampleSize": "482 MB",
     "routes": {
       "lan": "LAN Direct",
@@ -189,15 +189,15 @@
         "status": "Recommended",
         "summary": "System tray residency, drag-and-drop batches, bundled local CLI, and one-click Agent Skill setup.",
         "requirement": "Windows 10/11 with WebView2 Runtime",
-        "action": "Download ruxhop.exe"
+        "action": "Windows Installer and Portable EXE"
       },
       "macos": {
         "name": "macOS Desktop",
         "arch": "Apple Silicon / Intel",
         "status": "Preview",
         "summary": "Shared Tauri 2 desktop app with Keychain storage and bundled ~/.local/bin/ruxhop CLI.",
-        "requirement": "Preview bundle or build from source on macOS",
-        "action": "macOS Releases & Build"
+        "requirement": "Choose the ZIP for your Mac’s processor",
+        "action": "Apple Silicon and Intel Downloads"
       },
       "linux": {
         "name": "Linux CLI",
@@ -278,11 +278,21 @@
     },
     "viewRelease": "View release on GitHub",
     "entries": {
+      "v055": {
+        "date": "2026-12-22",
+        "title": "Nine-Digit Connection Codes and Desktop Packages",
+        "summary": "Aligns connection codes across platforms and adds versioned desktop packages.",
+        "items": [
+          "Linux shows a nine-digit code, a scannable QR code, and a copyable invitation.",
+          "The macOS application bundle includes camera permission for scanning.",
+          "GitHub Releases offers Windows x64 installer and portable executables and separate Apple Silicon and Intel Mac bundles."
+        ]
+      },
       "v054": {
         "date": "2026-12-22",
         "title": "RuxHop Website and Linux CLI Installer",
         "summary": "Adds the download site and documentation. A single command downloads, verifies, and installs the Linux CLI.",
-        "bullets": [
+        "items": [
           "Find the source, releases, and issue tracker under the Puxora GitHub account.",
           "Install the Linux CLI with curl on x86_64 or ARM64.",
           "Improves framing and flow control for direct browser transfers on local networks."

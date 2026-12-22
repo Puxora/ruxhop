@@ -109,27 +109,45 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 }
 
 fn pick_asset_url(assets: &[Value]) -> Option<String> {
-    let preferred: &[&str] = if cfg!(windows) {
-        &[".exe", ".msi", ".zip"]
-    } else if cfg!(target_os = "macos") {
-        &[".dmg", ".app.tar.gz", ".zip"]
-    } else {
-        &[".AppImage", ".deb", ".rpm", ".tar.gz"]
+    pick_asset_url_for(assets, std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn pick_asset_url_for(assets: &[Value], platform: &str, arch: &str) -> Option<String> {
+    let preferred: &[&str] = match platform {
+        "windows" => &[
+            "-windows-x64-portable.exe",
+            "-windows-x64-setup.exe",
+            ".exe",
+            ".msi",
+            ".zip",
+        ],
+        "macos" => &[".dmg", ".app.tar.gz", ".zip"],
+        _ => &[".appimage", ".deb", ".rpm", ".tar.gz"],
+    };
+    let macos_arch = match (platform, arch) {
+        ("macos", "aarch64") => Some("-macos-arm64."),
+        ("macos", "x86_64") => Some("-macos-x64."),
+        _ => None,
     };
 
     for ext in preferred {
         for asset in assets {
-            let name = asset["name"].as_str().unwrap_or_default();
-            let lower = name.to_ascii_lowercase();
-            if lower.starts_with("ruxhop-cli") || lower.contains("skill") {
+            let name = asset["name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if name.starts_with("ruxhop-cli") || name.contains("skill") || !name.ends_with(ext) {
+                continue;
+            }
+            if name.contains("-macos-") && !macos_arch.is_some_and(|marker| name.contains(marker)) {
+                continue;
+            }
+            // The unversioned macOS ZIP in v0.5.4 was built for Apple Silicon.
+            if name == "ruxhop-macos.zip" && (platform != "macos" || arch != "aarch64") {
                 continue;
             }
             let url = asset["browser_download_url"].as_str().unwrap_or_default();
-            if name
-                .to_ascii_lowercase()
-                .ends_with(&ext.to_ascii_lowercase())
-                && is_allowed_url(url)
-            {
+            if is_allowed_url(url) {
                 return Some(url.to_owned());
             }
         }
@@ -229,6 +247,34 @@ mod tests {
         ]);
         assert!(super::pick_asset_url(list.as_array().unwrap()).is_none());
     }
+
+    #[test]
+    fn selects_the_macos_package_for_the_running_architecture() {
+        let arm = "RuxHop-0.5.5-macOS-arm64.zip";
+        let intel = "RuxHop-0.5.5-macOS-x64.zip";
+        let assets = [arm, intel].map(|name| {
+            json!({"name": name, "browser_download_url": format!("{REPO_URL}/releases/download/v0.5.5/{name}")})
+        });
+        let chosen = |arch| pick_asset_url_for(&assets, "macos", arch).unwrap();
+        assert!(chosen("aarch64").ends_with(arm));
+        assert!(chosen("x86_64").ends_with(intel));
+        assert_eq!(pick_asset_url_for(&assets[..1], "macos", "x86_64"), None);
+    }
+
+    #[test]
+    fn keeps_the_portable_download_as_the_windows_update_target() {
+        let setup = "RuxHop-0.5.5-Windows-x64-setup.exe";
+        let portable = "RuxHop-0.5.5-Windows-x64-portable.exe";
+        let assets = [setup, portable].map(|name| {
+            json!({"name": name, "browser_download_url": format!("{REPO_URL}/releases/download/v0.5.5/{name}")})
+        });
+        assert!(
+            pick_asset_url_for(&assets, "windows", "x86_64")
+                .unwrap()
+                .ends_with(portable)
+        );
+    }
+
     #[test]
     fn distinguish_rate_limits_from_missing_releases() {
         assert!(release_exists(200, Some("0")).unwrap());

@@ -4,9 +4,11 @@
 
 **Files in a hop.**
 
-0.5.4 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
+0.5.5 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
 
 ## Windows、macOS 与 Agent
+
+[GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) 提供 Windows x64 安装版（`setup.exe`）和绿色版（`portable.exe`），以及 macOS Apple 芯片（`arm64`）和 Intel 芯片（`x64`）的 ZIP 包。
 
 安装桌面版后启动一次，RuxHop 会在后台配置当前用户的 `ruxhop` 命令。打开新终端或重启 Agent 宿主，运行 `ruxhop --version` 即可检查。需要操作设备时，在 **设置 → AI 与命令行** 开启 **允许本机命令行控制**。桌面端可最小化到托盘，退出应用会中断传输。
 

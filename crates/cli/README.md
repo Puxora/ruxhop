@@ -13,9 +13,9 @@ curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-i
 手动安装时，运行 `uname -m` 查看架构，在 [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) 下载对应的压缩包和 `.sha256` 文件。以下以 x86_64 为例，在下载目录执行。
 
 ```sh
-sha256sum -c ruxhop-cli-0.5.4-linux-x86_64.tar.gz.sha256
-tar -xzf ruxhop-cli-0.5.4-linux-x86_64.tar.gz
-cd ruxhop-cli-0.5.4-linux-x86_64
+sha256sum -c ruxhop-cli-0.5.5-linux-x86_64.tar.gz.sha256
+tar -xzf ruxhop-cli-0.5.5-linux-x86_64.tar.gz
+cd ruxhop-cli-0.5.5-linux-x86_64
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ruxhop -v

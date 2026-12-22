@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-version=0.5.4
+version=0.5.5
 release_url="https://github.com/Puxora/ruxhop/releases/download/v$version"
 
 if [ "$#" -gt 1 ]; then

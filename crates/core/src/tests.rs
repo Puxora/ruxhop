@@ -150,7 +150,7 @@ async fn encrypted_roundtrip_decline_resume_collision_and_restart() {
     let part = b.inbox.join(format!(".ruxhop-{key}.part"));
     fs::write(&part, &data[..400_007]).unwrap();
     a.send(&b.id(), &src, "photo.jpg").await.unwrap();
-    let state = a.view();
+    let state = wait(&a, |state| state["devices"][0]["route"].is_string()).await;
     let direct = &state["devices"][0];
     assert_eq!(direct["route"], "lan");
     assert_eq!(direct["link"]["label"], "lan");

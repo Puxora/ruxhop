@@ -26,7 +26,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.4 预览版",
+    "previewBadge": "0.5.5 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -34,7 +34,7 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.4 预览版 · 内置桌面 CLI 与 AI Agent Skill",
+    "announcement": "v0.5.5 预览版 · 统一 9 位连接码",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "把常用电脑、手机和 Linux 服务器连到同一个私人设备中心，选中接收方就能直传文件。由 Rust 与 Iroh QUIC 驱动。",
@@ -51,7 +51,7 @@
     "sending": "传输中",
     "delivered": "已送达",
     "verified": "SHA-256 已校验",
-    "sampleFile": "release-0.5.4.zip",
+    "sampleFile": "release-0.5.5.zip",
     "sampleSize": "482 MB",
     "routes": {
       "lan": "局域网直连",
@@ -189,15 +189,15 @@
         "status": "推荐",
         "summary": "包含托盘驻留、拖放批量收发、内嵌本机 CLI 与一键安装 Agent Skill。",
         "requirement": "需 Windows 10/11 及 WebView2 运行时",
-        "action": "下载 ruxhop.exe"
+        "action": "下载 Windows 安装版或绿色版"
       },
       "macos": {
         "name": "macOS 桌面版",
         "arch": "Apple Silicon / Intel",
         "status": "预览",
         "summary": "复用 Tauri 2 工程，密钥存入系统钥匙串，内置 ~/.local/bin/ruxhop CLI。",
-        "requirement": "预览包或源码编译构建，未完成全机型实机签名",
-        "action": "查看 macOS 构建与发布"
+        "requirement": "按 Mac 的芯片类型选择 ZIP 包",
+        "action": "下载 Apple 芯片版或 Intel 版"
       },
       "linux": {
         "name": "Linux 命令行 CLI",
@@ -278,11 +278,21 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v055": {
+        "date": "2026-12-22",
+        "title": "统一 9 位连接码和桌面下载包",
+        "summary": "各平台使用统一连接码，桌面发布包标明版本与架构。",
+        "items": [
+          "Linux 显示 9 位连接码、二维码和可复制的完整邀请。",
+          "macOS 应用包加入扫码需要的摄像头权限。",
+          "GitHub Releases 提供 Windows x64 安装版和绿色版，以及 Apple 芯片和 Intel 芯片的 macOS 包。"
+        ]
+      },
       "v054": {
         "date": "2026-12-22",
         "title": "RuxHop 官网与 Linux CLI 快速安装",
         "summary": "新增官网下载页和使用文档。Linux 终端可以用一条命令下载、校验并安装 CLI。",
-        "bullets": [
+        "items": [
           "在 Puxora 账号下提供源码、版本发布和问题反馈入口。",
           "Linux CLI 提供 x86_64 与 ARM64 安装包，支持 curl 快速安装。",
           "改进浏览器局域网直传的分帧和流量控制。"

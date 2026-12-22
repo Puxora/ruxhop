@@ -9,7 +9,7 @@ export interface ChangelogBullet {
 }
 
 export interface ChangelogRelease {
-  id: 'v054' | 'v053' | 'v052' | 'v050'
+  id: 'v055' | 'v054' | 'v053' | 'v052' | 'v050'
   version: string
   tags: ChangelogTag[]
   releaseUrl: string
@@ -26,6 +26,17 @@ export const CHANGELOG_FILTERS: Array<'all' | ChangelogTag> = [
 ]
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    id: 'v055',
+    version: 'v0.5.5',
+    tags: ['desktop', 'cli', 'ios', 'web'],
+    releaseUrl: `${SITE.releasesUrl}/tag/v0.5.5`,
+    bullets: [
+      { kind: 'feat', index: 0 },
+      { kind: 'fix', index: 1 },
+      { kind: 'feat', index: 2 },
+    ],
+  },
   {
     id: 'v054',
     version: 'v0.5.4',
