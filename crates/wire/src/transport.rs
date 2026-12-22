@@ -138,6 +138,7 @@ mod tests {
                 progress: false,
                 listing: false,
                 direct_answer: None,
+                direct_receive_window: None,
             }
         ));
         let offer = serde_json::json!({

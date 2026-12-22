@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 // The product name and the hosted repository slug are independent.
-pub const REPO_URL: &str = "https://github.com/pulab-dev/relayleaf";
+pub const REPO_URL: &str = "https://github.com/Puxora/ruxhop";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const API_LATEST_RELEASE: &str = "https://api.github.com/repos/pulab-dev/relayleaf/releases/latest";
+const API_LATEST_RELEASE: &str = "https://api.github.com/repos/Puxora/ruxhop/releases/latest";
 
 pub fn is_allowed_url(raw: &str) -> bool {
     let trimmed = raw.trim();
@@ -260,6 +260,16 @@ mod tests {
     fn desktop_and_browser_link_to_the_same_release_repository() {
         let package: Value = serde_json::from_str(include_str!("../../../package.json")).unwrap();
         assert_eq!(package["repository"], REPO_URL);
+        let asset_name = if cfg!(windows) {
+            "RuxHop.exe"
+        } else if cfg!(target_os = "macos") {
+            "RuxHop.dmg"
+        } else {
+            "RuxHop.AppImage"
+        };
+        let asset_url = format!("{REPO_URL}/releases/download/v{CURRENT_VERSION}/{asset_name}");
+        let assets = json!([{ "name": asset_name, "browser_download_url": &asset_url }]);
+        assert_eq!(pick_asset_url(assets.as_array().unwrap()), Some(asset_url));
         let repo = REPO_URL.strip_prefix("https://github.com/").unwrap();
         assert_eq!(
             API_LATEST_RELEASE,

@@ -576,7 +576,7 @@ function handle(raw: string, bytes?: Uint8Array) {
   switch (e.type) {
     case 'directFile':
       return directory.value && peers.value.some((peer) => peer.id === e.peer && peer.kind === 'web')
-        ? createDirectFileChannel(e.offer, e.receiveWindow)
+        ? createDirectFileChannel(e.offer, e.receiveWindow, e.frameSize)
         : null
     case 'filePath': {
       const path = filePaths.value[e.peer] ??= {}

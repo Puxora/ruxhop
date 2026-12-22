@@ -1,0 +1,135 @@
+/* =========================================================================
+   RuxHop Official Website — Design Tokens (Porcelain Light & Obsidian Dark)
+   ========================================================================= */
+
+:root {
+  --font-display: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei UI', -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'PingFang SC', 'Segoe UI Variable Text', 'Microsoft YaHei UI', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
+
+  /* Light Mode — Warm Porcelain Paper */
+  --bg: #f5f5f2;
+  --bg-subtle: #ecece7;
+  --surface: #fcfcfa;
+  --surface-elevated: #ffffff;
+  --surface-muted: #f0efe9;
+  --surface-hover: rgba(18, 19, 24, 0.04);
+  --surface-active: rgba(18, 19, 24, 0.075);
+
+  --ink: #121318;
+  --ink-secondary: #484d59;
+  --ink-muted: #6c7280;
+
+  --line: rgba(18, 19, 24, 0.085);
+  --line-strong: rgba(18, 19, 24, 0.16);
+
+  /* Signature Vermilion (aligned with RuxHop squirrel icon & desktop tokens) */
+  --brand-rgb: 214, 58, 14;
+  --brand: #cd390d;
+  --brand-hover: #b22e08;
+  --brand-text: #ae2c07;
+  --brand-soft: rgba(var(--brand-rgb), 0.085);
+  --brand-soft-strong: rgba(var(--brand-rgb), 0.15);
+  --brand-line: rgba(var(--brand-rgb), 0.24);
+  --on-brand: #fffaf7;
+
+  /* High-contrast monochrome CTA (matching RuxHop Windows shell) */
+  --cta-bg: #14151a;
+  --cta-bg-hover: #272933;
+  --cta-fg: #fbfbf9;
+
+  /* Status tokens */
+  --success: #158f48;
+  --success-soft: rgba(21, 143, 72, 0.1);
+  --info: #225fc4;
+  --info-soft: rgba(34, 95, 196, 0.1);
+  --warning: #b05a0c;
+  --warning-soft: rgba(176, 90, 12, 0.1);
+
+  /* Terminal / Code panel (always crafted dark editorial terminal for CLI contrast) */
+  --terminal-bg: #14161c;
+  --terminal-surface: #1b1e26;
+  --terminal-line: rgba(255, 255, 255, 0.09);
+  --terminal-ink: #eef0f5;
+  --terminal-muted: #8b93a6;
+  --terminal-prompt: #ff7c4d;
+  --terminal-string: #90d89e;
+  --terminal-flag: #8cbcff;
+  --terminal-key: #f7c57c;
+
+  /* Inline & doc code */
+  --code-bg: #ebeae4;
+  --code-ink: #22252e;
+  --code-block-bg: #14161c;
+  --code-block-ink: #ebedf3;
+
+  /* Header glass */
+  --header-bg: rgba(245, 245, 242, 0.84);
+  --overlay: rgba(12, 13, 18, 0.42);
+
+  /* Precision hairline shadows */
+  --shadow-xs: 0 1px 2px rgba(18, 19, 24, 0.04);
+  --shadow-card: 0 1px 2px rgba(18, 19, 24, 0.03), 0 0 0 1px rgba(18, 19, 24, 0.065);
+  --shadow-window: 0 28px 64px -22px rgba(18, 19, 24, 0.2), 0 4px 14px -4px rgba(18, 19, 24, 0.07), 0 0 0 1px rgba(18, 19, 24, 0.08);
+  --shadow-brand: 0 10px 26px -10px rgba(var(--brand-rgb), 0.42);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark {
+  --bg: #0c0d11;
+  --bg-subtle: #111319;
+  --surface: #14161d;
+  --surface-elevated: #1a1d26;
+  --surface-muted: #1e212b;
+  --surface-hover: rgba(255, 255, 255, 0.055);
+  --surface-active: rgba(255, 255, 255, 0.095);
+
+  --ink: #f1f2f5;
+  --ink-secondary: #a5acba;
+  --ink-muted: #767e90;
+
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.16);
+
+  --brand-rgb: 255, 117, 68;
+  --brand: #ff7544;
+  --brand-hover: #ff8c63;
+  --brand-text: #ff946e;
+  --brand-soft: rgba(var(--brand-rgb), 0.14);
+  --brand-soft-strong: rgba(var(--brand-rgb), 0.22);
+  --brand-line: rgba(var(--brand-rgb), 0.32);
+  --on-brand: #1c0c06;
+
+  --cta-bg: #f1f2f5;
+  --cta-bg-hover: #ffffff;
+  --cta-fg: #0c0d11;
+
+  --success: #31cf7c;
+  --success-soft: rgba(49, 207, 124, 0.14);
+  --info: #6aa7ff;
+  --info-soft: rgba(106, 167, 255, 0.14);
+  --warning: #f5b642;
+  --warning-soft: rgba(245, 182, 66, 0.14);
+
+  --terminal-bg: #0f1117;
+  --terminal-surface: #161922;
+  --terminal-line: rgba(255, 255, 255, 0.09);
+
+  --code-bg: #20242f;
+  --code-ink: #e8ebf2;
+  --code-block-bg: #0f1117;
+  --code-block-ink: #e8ebf2;
+
+  --header-bg: rgba(12, 13, 17, 0.82);
+  --overlay: rgba(0, 0, 0, 0.65);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.075);
+  --shadow-window: 0 32px 72px -20px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --shadow-brand: 0 12px 28px -10px rgba(var(--brand-rgb), 0.38);
+}

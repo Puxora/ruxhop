@@ -320,6 +320,8 @@ pub enum Reply {
         listing: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         direct_answer: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direct_receive_window: Option<u32>,
     },
     Progress {
         done: u64,

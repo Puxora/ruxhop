@@ -15,8 +15,12 @@ use serde_json::json;
 use std::{ops::Range, pin::pin};
 use wasm_bindgen::{JsCast, JsValue};
 
-pub(crate) const CHUNK_BYTES: usize = 32 * 1024;
-const WINDOW_BYTES: u64 = 512 * 1024;
+const FRAME_BYTES: u32 = 32 * 1024;
+const LEGACY_WINDOW_BYTES: u32 = 512 * 1024;
+// A receiver must acknowledge a write before a legacy sender runs out of credit.
+const IO_BATCH_BYTES: u32 = LEGACY_WINDOW_BYTES / 2;
+const SEND_BATCH_BYTES: u32 = 64 * 1024;
+pub(crate) const RECEIVE_WINDOW_BYTES: u32 = 4 * 1024 * 1024;
 const MAX_SDP: usize = 16 * 1024;
 
 fn valid_sdp(sdp: &str) -> bool {
@@ -44,7 +48,8 @@ impl Channel {
                 "type": "directFile",
                 "peer": peer.to_string(),
                 "offer": offer,
-                "receiveWindow": WINDOW_BYTES,
+                "receiveWindow": RECEIVE_WINDOW_BYTES,
+                "frameSize": FRAME_BYTES,
             }),
             JsValue::NULL,
         );
@@ -76,42 +81,102 @@ impl Channel {
         reader: &Function,
         range: Range<u64>,
         control: &SendStream,
+        receive_window: Option<u32>,
         authorized: impl Fn() -> bool,
         mut report: impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
+        // Old receivers omit the window and still require 32 KiB frames.
+        let window = receive_window
+            .unwrap_or(LEGACY_WINDOW_BYTES)
+            .clamp(LEGACY_WINDOW_BYTES, RECEIVE_WINDOW_BYTES);
+        let window = u64::from(window / FRAME_BYTES * FRAME_BYTES);
         let mut sent = range.start;
         let mut saved = range.start;
-        while sent < range.end {
-            let limit = (sent + WINDOW_BYTES).min(range.end);
-            while sent < limit {
-                ensure!(authorized(), "denied");
-                let len = (limit - sent).min(CHUNK_BYTES as u64);
-                let bytes = read_slice(reader, sent, len).await?;
-                ensure!(bytes.len() as u64 == len, "file");
-                ensure!(authorized(), "denied");
-                let bytes = Uint8Array::from(bytes.as_slice());
-                call_method(&self.0, "send", &[bytes.into()])
-                    .map_err(|_| anyhow::anyhow!("offline"))?;
-                sent += len;
-            }
-            // Bound queued data by bytes written by the receiver, even with slow storage.
-            while saved < sent {
-                let done = self.read_frame(control).await?.as_f64().context("file")?;
+        let mut batch = Uint8Array::new_with_length(0);
+        let mut consumed = 0;
+        while saved < range.end {
+            ensure!(authorized(), "denied");
+            let credit = window - (sent - saved);
+            if sent == range.end || credit == 0 {
+                let done = self
+                    .wait_on_channel(control, "read")
+                    .await?
+                    .as_f64()
+                    .context("file")?;
                 ensure!(
                     done == done.trunc() && done > saved as f64 && done <= sent as f64,
                     "file"
                 );
                 saved = done as u64;
+                ensure!(
+                    saved == range.end || (saved - range.start) % u64::from(FRAME_BYTES) == 0,
+                    "file"
+                );
                 report(saved)?;
+                continue;
             }
+            if consumed == batch.length() {
+                let len = (range.end - sent).min(u64::from(IO_BATCH_BYTES));
+                batch = read_slice(reader, sent, len).await?;
+                ensure!(u64::from(batch.length()) == len, "file");
+                consumed = 0;
+            }
+            let len =
+                u64::from((batch.length() - consumed).min(SEND_BATCH_BYTES)).min(credit) as u32;
+            let bytes = batch.subarray(consumed, consumed + len);
+            self.wait_on_channel(control, "waitForSend").await?;
+            ensure!(authorized(), "denied");
+            call_method(&self.0, "send", &[bytes.into()])
+                .map_err(|_| anyhow::anyhow!("offline"))?;
+            sent += u64::from(len);
+            consumed += len;
         }
         ensure!(authorized(), "denied");
         call_method(&self.0, "finish", &[]).map_err(|_| anyhow::anyhow!("offline"))?;
         Ok(())
     }
 
-    async fn read_frame(&self, control: &SendStream) -> Result<JsValue> {
-        let pending = call_sink(&self.0, "read", &[]);
+    pub(crate) async fn receive_file(
+        &self,
+        sink: &JsValue,
+        range: Range<u64>,
+        control: &SendStream,
+        authorized: impl Fn() -> bool,
+        mut report: impl FnMut(u64),
+    ) -> Result<()> {
+        let mut done = range.start;
+        while done < range.end {
+            let len = (range.end - done).min(u64::from(IO_BATCH_BYTES)) as u32;
+            let batch = Uint8Array::new_with_length(len);
+            let mut filled = 0;
+            while filled < len {
+                ensure!(authorized(), "denied");
+                let chunk: Uint8Array = self
+                    .wait_on_channel(control, "read")
+                    .await?
+                    .dyn_into()
+                    .map_err(|_| anyhow::anyhow!("file"))?;
+                let need = (len - filled).min(FRAME_BYTES);
+                ensure!(chunk.length() == need, "file");
+                batch.set(&chunk, filled);
+                filled += need;
+            }
+            ensure!(authorized(), "denied");
+            call_sink(sink, "write", &[batch.into()]).await?;
+            done += u64::from(len);
+            call_method(&self.0, "acknowledge", &[JsValue::from_f64(done as f64)])
+                .map_err(|_| anyhow::anyhow!("offline"))?;
+            report(done);
+        }
+        ensure!(
+            self.wait_on_channel(control, "read").await?.is_null(),
+            "file"
+        );
+        Ok(())
+    }
+
+    async fn wait_on_channel(&self, control: &SendStream, method: &str) -> Result<JsValue> {
+        let pending = call_sink(&self.0, method, &[]);
         match select(pin!(control.stopped()), pin!(pending)).await {
             Either::Left((Ok(Some(code)), _)) if is_cancel(code.into_inner()) => bail!("cancelled"),
             Either::Left(_) => bail!("offline"),
@@ -136,23 +201,6 @@ impl Channel {
             }
         }
         Err(error)
-    }
-
-    pub(crate) async fn read(&self, control: &SendStream) -> Result<Option<Uint8Array>> {
-        let value = self.read_frame(control).await?;
-        if value.is_null() {
-            return Ok(None);
-        }
-        value
-            .dyn_into()
-            .map(Some)
-            .map_err(|_| anyhow::anyhow!("file"))
-    }
-
-    pub(crate) fn acknowledge(&self, done: u64) -> Result<()> {
-        call_method(&self.0, "acknowledge", &[JsValue::from_f64(done as f64)])
-            .map_err(|_| anyhow::anyhow!("offline"))?;
-        Ok(())
     }
 }
 

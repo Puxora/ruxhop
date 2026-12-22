@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebRTC</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f3f5f7;
+      --surface: #fff;
+      --text: #15212c;
+      --muted: #526372;
+      --border: #cbd5df;
+      --accent: #075a63;
+      --on-accent: #fff;
+      --error: #992c2c;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #121920;
+        --surface: #1e2832;
+        --text: #ecf1f5;
+        --muted: #adbdc9;
+        --border: #434f5b;
+        --accent: #8bdce0;
+        --on-accent: #122025;
+        --error: #f5a1a1;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font: 1rem/1.5 Inter, system-ui, sans-serif;
+    }
+    main { width: min(42rem, calc(100% - 2rem)); margin: 3rem auto; }
+    h1 { margin: 0; font-size: clamp(1.65rem, 5vw, 2.3rem); letter-spacing: -.03em; }
+    p { margin: 0; }
+    .status { margin-top: .5rem; color: var(--muted); }
+    .status[data-error="true"] { color: var(--error); }
+    .panel {
+      margin-top: 1rem;
+      padding: 1.1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: .85rem;
+    }
+    .row { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+    .split { justify-content: space-between; align-items: center; }
+    .field { display: grid; gap: .25rem; }
+    .field span { color: var(--muted); font-size: .875rem; }
+    button, input, select {
+      min-height: 2.6rem;
+      border: 1px solid var(--border);
+      border-radius: .5rem;
+      padding: .42rem .7rem;
+      color: var(--text);
+      background: var(--surface);
+      font: inherit;
+    }
+    button { cursor: pointer; }
+    button.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+    button:disabled, input:disabled, select:disabled { opacity: .55; cursor: default; }
+    input { width: 9rem; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .pairing { display: grid; justify-items: start; gap: .8rem; }
+    .session-code { color: var(--muted); }
+    .session-code strong { color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+    #controls { margin-top: 1rem; }
+    #candidate-path { margin-top: .45rem; color: var(--muted); }
+    progress { margin-top: .4rem; width: 100%; accent-color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; text-align: left; }
+    caption { text-align: left; padding-bottom: .5rem; font-weight: 650; }
+    th, td { border-top: 1px solid var(--border); padding: .52rem .35rem; }
+    th { color: var(--muted); font-size: .875rem; }
+    td:nth-child(n+3) { white-space: nowrap; }
+    @media (max-width: 36rem) { main { margin: 1.4rem auto; } .row { align-items: end; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 data-text="title"></h1>
+    <p id="status" class="status" role="status"></p>
+
+    <section id="pairing" class="panel pairing">
+      <button id="create" class="primary" type="button" data-text="create"></button>
+      <form id="join-form" class="row">
+        <label class="field">
+          <span data-text="roomCode"></span>
+          <input id="join-code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[1-9][0-9]{5}" required>
+        </label>
+        <button id="join" data-text="join"></button>
+      </form>
+    </section>
+
+    <section id="connection" class="panel" hidden>
+      <div class="row split">
+        <p class="session-code"><span data-text="roomCode"></span> <strong id="room-code"></strong></p>
+        <button id="disconnect" type="button" data-text="disconnect"></button>
+      </div>
+      <p id="candidate-path" hidden></p>
+      <div id="controls" class="row" hidden>
+        <label class="field">
+          <span data-text="mode"></span>
+          <select id="mode"></select>
+        </label>
+        <label class="field">
+          <span data-text="direction"></span>
+          <select id="direction"></select>
+        </label>
+        <button id="start" class="primary" type="button" data-text="start"></button>
+      </div>
+    </section>
+
+    <section id="transfer" class="panel" hidden>
+      <label for="progress" id="progress-label"></label>
+      <progress id="progress"></progress>
+    </section>
+
+    <section id="history" class="panel" hidden>
+      <table>
+        <caption data-text="results"></caption>
+        <thead>
+          <tr>
+            <th scope="col" data-text="mode"></th>
+            <th scope="col" data-text="direction"></th>
+            <th scope="col" data-text="average"></th>
+            <th scope="col" data-text="time"></th>
+          </tr>
+        </thead>
+        <tbody id="result-rows"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script type="module">
+    const strings = {
+      'zh-CN': {
+        title: '局域网 WebRTC 测速', idle: '创建一个房间，在另一台设备上加入。',
+        create: '创建房间', join: '加入', roomCode: '房间码', disconnect: '断开',
+        waiting: '等另一台设备输入房间码。', connecting: '正在建立 WebRTC 连接…',
+        readyHost: '已直连。每轮发送 256 MiB 内存数据。', readyGuest: '已直连。等待房主开始测速。',
+        mode: '发送模式', direction: '方向', start: '开始测速',
+        continuous: '连续发送', stop: '512 KiB 停等', sliding: '4 MiB 滑动',
+        toPeer: '本机 → 对端', fromPeer: '对端 → 本机',
+        sending: '已提交发送 {done} / {total} MiB', receiving: '已接收 {done} / {total} MiB',
+        confirming: '正在确认接收结果…', results: '测速结果', average: '平均速度', time: '耗时',
+        seconds: '{value} 秒', rtt: '往返延迟 {value} ms',
+        leaving: '正在断开…', peerDisconnected: '对端已断开连接，可以重新配对。',
+        disconnected: '连接已断开，可以重新创建或加入房间。',
+        roomMissing: '房间不存在或已经过期。', roomFull: '房间已有两台设备。',
+        roomInvalid: '房间凭据已失效，请重新加入。', serverBusy: '测速服务的房间已满，请稍后再试。',
+        networkError: '未能连接本地测速服务。', serverError: '测速服务发生错误。',
+        requestInvalid: '测速请求无效。', unsupported: '此浏览器无法在当前页面打开 WebRTC。',
+        noCandidates: '浏览器没有收集到直连候选地址。',
+        timeout: 'WebRTC 连接超时，请检查两台设备是否位于同一局域网。',
+        peerError: 'WebRTC 连接中断或测速数据异常。', transferTimeout: '传输长时间没有进展，测速已结束。',
+      },
+      'en-US': {
+        title: 'LAN WebRTC benchmark', idle: 'Create a room and join it from another device.',
+        create: 'Create room', join: 'Join', roomCode: 'Room code', disconnect: 'Disconnect',
+        waiting: 'Enter the room code on the other device.', connecting: 'Connecting over WebRTC…',
+        readyHost: 'Connected directly. Each run sends 256 MiB of generated data.',
+        readyGuest: 'Connected directly. Waiting for the host to start a test.',
+        mode: 'Send mode', direction: 'Direction', start: 'Start test',
+        continuous: 'Continuous', stop: '512 KiB stop-and-wait', sliding: '4 MiB sliding window',
+        toPeer: 'This device → Peer', fromPeer: 'Peer → This device',
+        sending: 'Queued {done} / {total} MiB', receiving: 'Received {done} / {total} MiB',
+        confirming: 'Confirming delivery…', results: 'Test results', average: 'Average rate', time: 'Time',
+        seconds: '{value} s', rtt: 'Round-trip time {value} ms',
+        leaving: 'Disconnecting…', peerDisconnected: 'The peer disconnected. Create or join a new room.',
+        disconnected: 'Disconnected. Create or join a room to reconnect.',
+        roomMissing: 'The room does not exist or has expired.', roomFull: 'The room already has two devices.',
+        roomInvalid: 'The room credentials expired. Join again.', serverBusy: 'The test server has no free rooms.',
+        networkError: 'Could not reach the local test server.', serverError: 'The test server returned an error.',
+        requestInvalid: 'The test request was invalid.', unsupported: 'This page cannot open WebRTC in this browser.',
+        noCandidates: 'The browser found no candidates for a direct connection.',
+        timeout: 'WebRTC timed out. Check that both devices are on the same LAN.',
+        peerError: 'The WebRTC connection failed or returned unexpected data.',
+        transferTimeout: 'The transfer stopped making progress.',
+      },
+    }
+    const locale = navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+    const t = (key, values = {}) =>
+      (strings[locale][key] ?? strings[locale].peerError).replace(/\{(\w+)\}/g, (_, name) => values[name])
+    const format = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    document.documentElement.lang = locale
+    document.title = t('title')
+    for (const element of document.querySelectorAll('[data-text]')) element.textContent = t(element.dataset.text)
+
+    const ui = Object.fromEntries([
+      'status', 'pairing', 'create', 'join-form', 'join-code', 'join', 'connection', 'room-code',
+      'candidate-path', 'disconnect', 'controls', 'mode', 'direction', 'start', 'transfer',
+      'progress-label', 'progress', 'history', 'result-rows',
+    ].map(id => [id, document.getElementById(id)]))
+
+    const KIB = 1024
+    const MIB = KIB * KIB
+    const FRAME_BYTES = 32 * KIB
+    const TEST_BYTES = 256 * MIB
+    const CONNECT_TIMEOUT = 25000
+    const TRANSFER_IDLE_TIMEOUT = 30000
+    const modes = {
+      continuous: { maxBuffered: MIB, lowWater: 256 * KIB, ackBytes: 0 },
+      stop: { window: 512 * KIB, maxBuffered: Infinity, lowWater: 128 * KIB, ackBytes: FRAME_BYTES },
+      sliding: { window: 4 * MIB, maxBuffered: 128 * KIB, lowWater: 128 * KIB, ackBytes: 256 * KIB },
+    }
+    const frame = new Uint8Array(FRAME_BYTES)
+    for (let index = 0; index < frame.length; index++) frame[index] = index % 251
+    for (const key of Object.keys(modes)) ui.mode.add(new Option(t(key), key))
+    ui.mode.value = 'stop'
+    ui.direction.add(new Option(t('toPeer'), 'host'))
+    ui.direction.add(new Option(t('fromPeer'), 'guest'))
+    ui.progress.max = TEST_BYTES
+
+    let session
+    let joining = false
+    const results = new Map()
+
+    function status(key, error = false) {
+      ui.status.textContent = t(key)
+      ui.status.dataset.error = String(error)
+    }
+
+    function renderConnection() {
+      ui.pairing.hidden = !!session
+      ui.create.disabled = joining
+      ui.join.disabled = joining
+      ui['join-code'].disabled = joining
+      ui.connection.hidden = !session
+      ui['room-code'].textContent = session?.code ?? ''
+      ui.disconnect.disabled = !!session?.leaving
+      ui.controls.hidden = session?.role !== 'host'
+      const busy = !session?.ready || !!session.run || !!session.leaving
+      ui.start.disabled = busy
+      ui.mode.disabled = busy
+      ui.direction.disabled = busy
+    }
+
+    function renderTransfer(run) {
+      ui.transfer.hidden = !run
+      if (!run) return
+      const bytes = run.sending ? run.sent : run.received
+      ui.progress.value = bytes
+      ui['progress-label'].textContent = bytes === TEST_BYTES ? t('confirming') : t(
+        run.sending ? 'sending' : 'receiving',
+        { done: format.format(bytes / MIB), total: TEST_BYTES / MIB },
+      )
+    }
+
+    function renderResults() {
+      ui.history.hidden = results.size === 0
+      const rows = [...results.values()].map(result => {
+        const row = document.createElement('tr')
+        const direction = result.sender === result.localRole ? 'toPeer' : 'fromPeer'
+        const seconds = result.elapsedMs / 1000
+        const cells = [
+          t(result.mode), t(direction), format.format(TEST_BYTES / MIB / seconds) + ' MiB/s',
+          t('seconds', { value: format.format(seconds) }),
+        ]
+        for (const value of cells) row.insertCell().textContent = value
+        return row
+      })
+      ui['result-rows'].replaceChildren(...rows)
+    }
+
+    async function signal(message, options = {}) {
+      let response
+      try {
+        response = await fetch('/signal', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(message), ...options,
+        })
+      } catch {
+        throw new Error('networkError')
+      }
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error ?? 'serverError')
+      return body
+    }
+
+    function roomSignal(current, action, fields = {}) {
+      return signal(
+        { action, code: current.code, token: current.token, ...fields },
+        { signal: current.abort.signal },
+      )
+    }
+
+    function closeSession(current, reason = 'disconnected', error = false) {
+      if (session !== current) return
+      session = undefined
+      clearTimeout(current.connectTimer)
+      clearTimeout(current.leaveTimer)
+      clearTimeout(current.lossTimer)
+      clearInterval(current.run?.timer)
+      current.abort.abort()
+      current.channel?.close()
+      current.peer?.close()
+      void signal({ action: 'leave', code: current.code, token: current.token }, { keepalive: true }).catch(() => {})
+      ui['candidate-path'].hidden = true
+      renderConnection()
+      renderTransfer()
+      status(reason, error)
+    }
+
+    function disconnect(current) {
+      if (current.leaving) return
+      if (current.channel?.readyState !== 'open') {
+        closeSession(current)
+        return
+      }
+      current.leaving = true
+      clearInterval(current.run?.timer)
+      renderConnection()
+      status('leaving')
+      try {
+        tell(current, { type: 'leave' })
+        current.leaveTimer = setTimeout(() => closeSession(current), 2000)
+      } catch {
+        closeSession(current)
+      }
+    }
+
+    async function waitForState(current, ready) {
+      while (session === current) {
+        const state = await roomSignal(current, 'state')
+        if (ready(state)) return state
+        await new Promise(resolve => setTimeout(resolve, 300))
+      }
+      throw new Error('disconnected')
+    }
+
+    function gatherCandidates(peer) {
+      if (peer.iceGatheringState === 'complete') return Promise.resolve()
+      return new Promise(resolve => {
+        const finish = () => {
+          clearTimeout(timer)
+          peer.removeEventListener('icegatheringstatechange', onState)
+          resolve()
+        }
+        const onState = () => {
+          if (peer.iceGatheringState === 'complete') finish()
+        }
+        const timer = setTimeout(finish, 4000)
+        peer.addEventListener('icegatheringstatechange', onState)
+      })
+    }
+
+    async function advertise(current, description) {
+      const peer = current.peer
+      await peer.setLocalDescription(description)
+      await gatherCandidates(peer)
+      const sdp = peer.localDescription?.sdp
+      if (!sdp?.includes('a=candidate:')) throw new Error('noCandidates')
+      await roomSignal(current, description.type, { sdp })
+    }
+
+    async function showCandidatePath(current) {
+      try {
+        const stats = await current.peer.getStats()
+        if (session !== current) return
+        const reports = [...stats.values()]
+        const transport = reports.find(item => item.type === 'transport' && item.selectedCandidatePairId)
+        const pair = transport ? stats.get(transport.selectedCandidatePairId)
+          : reports.find(item => item.type === 'candidate-pair' && item.nominated && item.state === 'succeeded')
+        if (!pair) return
+        const local = stats.get(pair.localCandidateId)
+        const remote = stats.get(pair.remoteCandidateId)
+        if (!local || !remote) return
+        const path = [local.protocol?.toUpperCase(), local.candidateType + ' ↔ ' + remote.candidateType]
+        if (Number.isFinite(pair.currentRoundTripTime)) {
+          path.push(t('rtt', { value: format.format(pair.currentRoundTripTime * 1000) }))
+        }
+        ui['candidate-path'].textContent = path.filter(Boolean).join(' · ')
+        ui['candidate-path'].hidden = false
+      } catch {
+        // A browser may omit ICE statistics for a channel that is closing.
+      }
+    }
+
+    function attach(current, channel) {
+      if (session !== current || current.channel || channel.label !== 'lan-throughput') {
+        channel.close()
+        return
+      }
+      current.channel = channel
+      channel.binaryType = 'arraybuffer'
+      channel.onbufferedamountlow = () => {
+        try { pump(current) } catch { closeSession(current, 'peerError', true) }
+      }
+      const opened = () => {
+        if (session !== current || current.ready) return
+        clearTimeout(current.connectTimer)
+        current.ready = true
+        status(current.role === 'host' ? 'readyHost' : 'readyGuest')
+        renderConnection()
+        void showCandidatePath(current)
+      }
+      channel.onopen = opened
+      channel.onclose = () => closeSession(current)
+      channel.onerror = () => closeSession(current, current.leaving ? 'disconnected' : 'peerError', !current.leaving)
+      channel.onmessage = ({ data }) => {
+        try {
+          if (session !== current) return
+          if (typeof data === 'string') handleControl(current, JSON.parse(data))
+          else if (!current.leaving) handleFrame(current, data)
+        } catch {
+          closeSession(current, 'peerError', true)
+        }
+      }
+      if (channel.readyState === 'open') opened()
+    }
+
+    async function connect(current) {
+      if (current.role === 'host') await waitForState(current, state => state.paired)
+      status('connecting')
+      current.connectTimer = setTimeout(() => closeSession(current, 'timeout', true), CONNECT_TIMEOUT)
+      const peer = new RTCPeerConnection({ iceServers: [] })
+      current.peer = peer
+      peer.onconnectionstatechange = () => {
+        if (session !== current || current.leaving) return
+        clearTimeout(current.lossTimer)
+        if (peer.connectionState === 'failed') {
+          closeSession(current, 'peerError', true)
+        } else if (peer.connectionState === 'disconnected') {
+          current.lossTimer = setTimeout(() => closeSession(current, 'peerError', true), 6000)
+        }
+      }
+      if (current.role === 'host') {
+        attach(current, peer.createDataChannel('lan-throughput'))
+        await advertise(current, await peer.createOffer())
+        const { answer } = await waitForState(current, state => state.answer)
+        await peer.setRemoteDescription({ type: 'answer', sdp: answer })
+      } else {
+        peer.ondatachannel = ({ channel }) => attach(current, channel)
+        const { offer } = await waitForState(current, state => state.offer)
+        await peer.setRemoteDescription({ type: 'offer', sdp: offer })
+        await advertise(current, await peer.createAnswer())
+      }
+    }
+
+    function tell(current, message) {
+      current.channel.send(JSON.stringify(message))
+    }
+
+    function startRun(current, { id, mode, sender }) {
+      const tuning = modes[mode]
+      const now = performance.now()
+      const run = {
+        id, mode, sender, sending: sender === current.role,
+        started: now, lastProgress: now, sent: 0, confirmed: 0, received: 0,
+        batchEnd: tuning.window,
+      }
+      current.run = run
+      current.channel.bufferedAmountLowThreshold = tuning.lowWater
+      run.timer = setInterval(() => {
+        if (performance.now() - run.lastProgress >= TRANSFER_IDLE_TIMEOUT) {
+          closeSession(current, 'transferTimeout', true)
+        } else renderTransfer(run)
+      }, 180)
+      renderConnection()
+      renderTransfer(run)
+    }
+
+    function pump(current) {
+      const run = current.run
+      const channel = current.channel
+      if (!run?.sending || current.leaving || channel.readyState !== 'open') return
+      const tuning = modes[run.mode]
+      while (run.sent < TEST_BYTES && channel.bufferedAmount <= tuning.maxBuffered) {
+        let available = TEST_BYTES - run.sent
+        if (run.mode === 'stop') {
+          if (run.sent === run.batchEnd) {
+            if (run.confirmed !== run.sent) return
+            run.batchEnd = Math.min(TEST_BYTES, run.sent + tuning.window)
+          }
+          available = run.batchEnd - run.sent
+        } else if (run.mode === 'sliding') {
+          available = Math.min(available, tuning.window - (run.sent - run.confirmed))
+        }
+        if (available < FRAME_BYTES) return
+        const batch = Math.min(available, run.mode === 'stop' ? FRAME_BYTES : 2 * FRAME_BYTES)
+        for (let offset = 0; offset < batch; offset += FRAME_BYTES) {
+          channel.send(frame)
+          run.sent += FRAME_BYTES
+        }
+        run.lastProgress = performance.now()
+      }
+    }
+
+    function handleFrame(current, data) {
+      const run = current.run
+      if (!run || run.sending || !(data instanceof ArrayBuffer) ||
+          data.byteLength !== FRAME_BYTES || run.received + data.byteLength > TEST_BYTES) {
+        throw new Error('peerError')
+      }
+      run.received += data.byteLength
+      run.lastProgress = performance.now()
+      if (run.received === TEST_BYTES) {
+        tell(current, { type: 'done', id: run.id, bytes: run.received })
+      } else {
+        const ackBytes = modes[run.mode].ackBytes
+        if (ackBytes && run.received % ackBytes === 0) {
+          tell(current, { type: 'ack', id: run.id, bytes: run.received })
+        }
+      }
+    }
+
+    function finishRun(current, elapsedMs) {
+      const { mode, sender, timer } = current.run
+      clearInterval(timer)
+      current.run = undefined
+      results.set(mode + ':' + sender, { mode, sender, elapsedMs, localRole: current.role })
+      renderResults()
+      renderTransfer()
+      renderConnection()
+      void showCandidatePath(current)
+    }
+
+    function handleControl(current, message) {
+      if (message.type === 'leave') {
+        closeSession(current, 'peerDisconnected')
+        return
+      }
+      if (current.leaving) return
+      if (message.type === 'start') {
+        if (current.role !== 'guest' || current.run || !Number.isSafeInteger(message.id) || message.id <= 0 ||
+            !Object.hasOwn(modes, message.mode) || !['host', 'guest'].includes(message.sender)) {
+          throw new Error('peerError')
+        }
+        startRun(current, message)
+        pump(current)
+        return
+      }
+      const run = current.run
+      if (!run || message.id !== run.id) throw new Error('peerError')
+      if (message.type === 'ack' && run.sending) {
+        const bytes = message.bytes
+        if (!Number.isSafeInteger(bytes) || bytes <= run.confirmed || bytes > run.sent || bytes % FRAME_BYTES !== 0) {
+          throw new Error('peerError')
+        }
+        run.confirmed = bytes
+        run.lastProgress = performance.now()
+        pump(current)
+        return
+      }
+      if (message.type === 'done' && run.sending && run.sent === TEST_BYTES && message.bytes === TEST_BYTES) {
+        const elapsedMs = Math.max(1, performance.now() - run.started)
+        tell(current, { type: 'result', id: run.id, elapsedMs })
+        finishRun(current, elapsedMs)
+        return
+      }
+      if (message.type === 'result' && !run.sending && run.received === TEST_BYTES &&
+          Number.isFinite(message.elapsedMs) && message.elapsedMs >= 1) {
+        finishRun(current, message.elapsedMs)
+        return
+      }
+      throw new Error('peerError')
+    }
+
+    async function enter(action, code) {
+      if (session || joining) return
+      if (typeof RTCPeerConnection !== 'function') {
+        status('unsupported', true)
+        return
+      }
+      let current
+      joining = true
+      renderConnection()
+      try {
+        const room = await signal({ action, code })
+        current = { ...room, abort: new AbortController(), nextId: 0 }
+        session = current
+        results.clear()
+        renderResults()
+        renderConnection()
+        status(current.role === 'host' ? 'waiting' : 'connecting')
+        await connect(current)
+      } catch (error) {
+        if (current) closeSession(current, error.message, true)
+        else status(error.message, true)
+      } finally {
+        joining = false
+        renderConnection()
+      }
+    }
+
+    ui.create.addEventListener('click', () => void enter('create'))
+    ui['join-form'].addEventListener('submit', event => {
+      event.preventDefault()
+      void enter('join', ui['join-code'].value.trim())
+    })
+    ui.disconnect.addEventListener('click', () => {
+      if (session) disconnect(session)
+    })
+    ui.start.addEventListener('click', () => {
+      const current = session
+      if (!current?.ready || current.role !== 'host' || current.run || current.leaving) return
+      const id = ++current.nextId
+      const mode = ui.mode.value
+      const sender = ui.direction.value
+      try {
+        startRun(current, { id, mode, sender })
+        tell(current, { type: 'start', id, mode, sender })
+        pump(current)
+      } catch {
+        closeSession(current, 'peerError', true)
+      }
+    })
+    window.addEventListener('pagehide', () => {
+      if (session) closeSession(session)
+    })
+    status('idle')
+    renderConnection()
+  </script>
+</body>
+</html>

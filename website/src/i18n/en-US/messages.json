@@ -1,0 +1,354 @@
+{
+  "brand": {
+    "name": "RuxHop",
+    "tagline": "Private Device Transfer",
+    "slogan": "Files in a hop."
+  },
+  "nav": {
+    "home": "Home",
+    "download": "Download",
+    "docs": "Docs",
+    "changelog": "Changelog",
+    "webApp": "Web App",
+    "github": "GitHub",
+    "menu": "Menu",
+    "close": "Close"
+  },
+  "theme": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+    "toggle": "Toggle theme"
+  },
+  "locale": {
+    "switchLabel": "中文"
+  },
+  "common": {
+    "copy": "Copy",
+    "copied": "Copied",
+    "previewBadge": "0.5.4 Preview",
+    "releaseNotes": "Release Notes",
+    "allPlatforms": "All Platforms",
+    "openWeb": "Open Web App",
+    "learnMore": "Read Docs",
+    "backHome": "Back Home"
+  },
+  "hero": {
+    "announcement": "v0.5.4 Preview · Bundled Desktop CLI & AI Agent Skill",
+    "titleLead": "Files in a ",
+    "titleAccent": "hop.",
+    "subtitle": "Sign your laptops, phones, and Linux servers into one private device center and send files in a click. Powered by Rust and Iroh QUIC.",
+    "downloadFor": "Download for {platform}",
+    "downloadGeneric": "Download RuxHop",
+    "platformsStrip": "Windows · macOS · iPhone · Linux CLI · Web PWA"
+  },
+  "preview": {
+    "windowTitle": "RuxHop",
+    "centerOnline": "Center Online",
+    "internetOn": "Internet Transfer",
+    "tapHint": "Click any device to simulate a hop",
+    "sendAction": "Send",
+    "sending": "Sending",
+    "delivered": "Delivered",
+    "verified": "SHA-256 Verified",
+    "sampleFile": "release-0.5.4.zip",
+    "sampleSize": "482 MB",
+    "routes": {
+      "lan": "LAN Direct",
+      "p2p": "P2P Direct",
+      "relay": "Self-Hosted Relay"
+    },
+    "devices": {
+      "studio": "Studio-PC",
+      "macbook": "MacBook Pro",
+      "server": "pulab-srv",
+      "iphone": "iPhone 16 Pro"
+    },
+    "deviceMeta": {
+      "studio": "Windows 11",
+      "macbook": "macOS · LAN",
+      "server": "Linux ARM64 CLI",
+      "iphone": "iOS Share Extension"
+    }
+  },
+  "features": {
+    "eyebrow": "Architecture",
+    "title": "Built for every device you own — far beyond one Wi-Fi.",
+    "route": {
+      "title": "Transparent route selection",
+      "body": "Direct on LAN, hole-punched P2P across networks, or your self-hosted encrypted relay when behind strict NAT — with live path & RTT visibility.",
+      "statLan": "1.2 ms",
+      "statP2p": "14 ms",
+      "statRelay": "28 ms"
+    },
+    "platforms": {
+      "title": "Native across five endpoints",
+      "body": "Desktop built with Tauri 2 + Vue 3, iPhone with SwiftUI & Share Extension, static Linux CLI with zero GUI dependencies, and WebAssembly PWA."
+    },
+    "integrity": {
+      "title": "Resumable & SHA-256 verified",
+      "body": "Up to 128 GiB per file on native clients, automatic folder ZIP packaging, 500 items per batch, automatic resume and post-write SHA-256 verification."
+    },
+    "encryption": {
+      "title": "End-to-end encrypted, zero cloud storage",
+      "body": "Every device generates local identity keys verified over Iroh QUIC. Your device center syncs rosters only and never touches file payloads."
+    }
+  },
+  "cliAgent": {
+    "eyebrow": "CLI & Automation",
+    "title": "Fast in your terminal. Native to AI Agents.",
+    "body": "Desktop apps expose a local same-user CLI channel with no extra open port or MCP server. Install the global Agent Skill once and let AI send files across your machines.",
+    "tabs": {
+      "cli": "Linux & Desktop CLI",
+      "agent": "AI Agent Skill"
+    },
+    "agentPromptLabel": "Prompt",
+    "agentPrompt": "\"Use RuxHop to send report.zip from Downloads to pulab and confirm it arrived.\"",
+    "agentReplyLabel": "Receipt",
+    "agentReply": "Delivered to pulab (task_9f2a · LAN Direct · SHA-256 verified)",
+    "installSkillCmd": "ruxhop skill",
+    "readCliDocs": "Read CLI & Skill Guide"
+  },
+  "modes": {
+    "eyebrow": "Three Modes",
+    "title": "Start local in seconds, scale to a private center anytime.",
+    "local": {
+      "label": "Local Group",
+      "title": "Zero server, pure LAN trust",
+      "body": "Pair devices with a 6-digit code or QR invite and verify the matching SAS digits. Stays strictly on LAN by default with no public discovery.",
+      "points": [
+        "Automatic IPv4 multicast discovery without typing IP addresses",
+        "Signed versioned member roster controlled by the admin device",
+        "Optional cross-network toggle whenever you need remote hops"
+      ]
+    },
+    "center": {
+      "label": "Private Center",
+      "title": "Self-hosted via Docker, synced everywhere",
+      "body": "Sign Windows, macOS, iPhone, Linux, and Web into one self-hosted center. Add or revoke devices anytime without keeping the first computer online.",
+      "points": [
+        "Ships with an integrated private Iroh relay or relay-free mode",
+        "Supports one-time QR grants plus Linux DO and GitHub OAuth",
+        "Continues transferring within cached grant TTL (24h default) if center is unreachable"
+      ]
+    },
+    "guest": {
+      "label": "Web Guest",
+      "title": "Zero install, scan and transfer",
+      "body": "Invite a temporary browser via QR code or link. Runs Iroh over WebAssembly and expires automatically as soon as the guest leaves.",
+      "points": [
+        "Strictly isolated to the approving device without exposing your roster",
+        "Revocable anytime and automatically expires within 1 hour",
+        "Batch photos and files right from any modern browser"
+      ]
+    }
+  },
+  "security": {
+    "eyebrow": "Data & Trust Boundaries",
+    "title": "Clear boundaries upfront — not buried in fine print.",
+    "readMore": "Read full security boundary",
+    "items": {
+      "keys": {
+        "title": "OS-protected identity keys",
+        "body": "Windows DPAPI and Apple Keychain protect each device key locally. Hostnames and IP addresses never act as credentials."
+      },
+      "quic": {
+        "title": "Verified QUIC encryption",
+        "body": "Pairing digits derive from TLS exporters. Relays only see ciphertext, and device centers never store file payloads."
+      },
+      "localOnly": {
+        "title": "Local-first & opt-in control",
+        "body": "Internet transfers, local CLI control, and per-device auto-receive are all explicitly opt-in and off by default."
+      },
+      "openSource": {
+        "title": "Open source & self-hostable",
+        "body": "Clients, CLI, device center, and relay node are all open source and deployable on infrastructure you control."
+      }
+    }
+  },
+  "ctaBand": {
+    "title": "Move files between your devices in a hop.",
+    "body": "Free, open source, and ready for your own server. Pair your daily machines in minutes.",
+    "primary": "Go to Downloads",
+    "secondary": "Browse Source on GitHub"
+  },
+  "download": {
+    "eyebrow": "Downloads",
+    "title": "Get RuxHop",
+    "subtitle": "Current release v{version} (Preview). Installers and static binaries are published via GitHub Releases.",
+    "recommended": "Recommended",
+    "detectedOs": "Detected platform: {platform}",
+    "fallbackTitle": "Choose your platform",
+    "downloadNow": "Download Package",
+    "viewAllReleases": "All GitHub Releases",
+    "checksumNote": "Checksums and archived builds are published alongside every release.",
+    "platforms": {
+      "windows": {
+        "name": "Windows Desktop",
+        "arch": "Windows x64",
+        "status": "Recommended",
+        "summary": "System tray residency, drag-and-drop batches, bundled local CLI, and one-click Agent Skill setup.",
+        "requirement": "Windows 10/11 with WebView2 Runtime",
+        "action": "Download ruxhop.exe"
+      },
+      "macos": {
+        "name": "macOS Desktop",
+        "arch": "Apple Silicon / Intel",
+        "status": "Preview",
+        "summary": "Shared Tauri 2 desktop app with Keychain storage and bundled ~/.local/bin/ruxhop CLI.",
+        "requirement": "Preview bundle or build from source on macOS",
+        "action": "macOS Releases & Build"
+      },
+      "linux": {
+        "name": "Linux CLI",
+        "arch": "x86_64 · ARM64 static binary",
+        "status": "Server Ready",
+        "summary": "Zero GUI dependencies with interactive history TUI, systemd user service, JSON output, and Agent Skill.",
+        "requirement": "Extract and run ./install.sh into ~/.local/bin",
+        "action": "Get Linux Archive"
+      },
+      "ios": {
+        "name": "iPhone Native App",
+        "arch": "iOS 16+",
+        "status": "Self-Sign",
+        "summary": "SwiftUI app with iOS Share Extension to send directly from Photos and Files.",
+        "requirement": "Generate Xcode project via XcodeGen on macOS",
+        "action": "Read iPhone Guide"
+      },
+      "web": {
+        "name": "Web / PWA",
+        "arch": "Modern Browser · WebAssembly",
+        "status": "No Install",
+        "summary": "Sign into a private center, scan QR grants, or run guest transfers up to 96 MiB per file.",
+        "requirement": "Bundled with Device Center or static HTTPS host",
+        "action": "Open Web App"
+      },
+      "center": {
+        "name": "Private Device Center & Relay",
+        "arch": "Docker Compose · FastAPI + Iroh",
+        "status": "Self-Host",
+        "summary": "Host account sync, device revocation, and your own encrypted Iroh relay on any server.",
+        "requirement": "Docker Compose 2.24+ behind HTTPS",
+        "action": "Deployment Guide"
+      }
+    },
+    "linuxQuickTitle": "Linux CLI Quick Install",
+    "verifyTitle": "Verify Integrity",
+    "verifyBody": "Each Linux archive ships with a matching .sha256 checksum file:"
+  },
+  "docs": {
+    "title": "Documentation",
+    "searchPlaceholder": "Search docs...",
+    "noResults": "No matching documentation found",
+    "onThisPage": "On this page",
+    "editOnGithub": "View source repository on GitHub",
+    "prevPage": "Previous",
+    "nextPage": "Next",
+    "menuButton": "Docs Menu",
+    "groups": {
+      "guide": "Getting Started",
+      "platforms": "Clients & Tools",
+      "selfhost": "Deployment & Trust"
+    },
+    "items": {
+      "getting-started": "Quick Start & Concepts",
+      "clients": "Desktop, Web & Route Details",
+      "cli-and-agent": "Linux CLI & AI Agent Skill",
+      "iphone": "iPhone Build & Share Extension",
+      "device-center": "Private Device Center & Pool",
+      "security": "Security & Build From Source"
+    }
+  },
+  "changelog": {
+    "eyebrow": "Changelog",
+    "title": "Every release, documented clearly.",
+    "subtitle": "Follow updates across Desktop, Linux CLI, iPhone, Web/PWA, and the Private Device Center.",
+    "filters": {
+      "all": "All",
+      "desktop": "Desktop",
+      "cli": "CLI & Skill",
+      "ios": "iPhone",
+      "web": "Web / PWA",
+      "center": "Center"
+    },
+    "types": {
+      "feat": "New",
+      "improve": "Improved",
+      "fix": "Fixed"
+    },
+    "viewRelease": "View release on GitHub",
+    "entries": {
+      "v054": {
+        "date": "2026-12-22",
+        "title": "RuxHop Website and Linux CLI Installer",
+        "summary": "Adds the download site and documentation. A single command downloads, verifies, and installs the Linux CLI.",
+        "bullets": [
+          "Find the source, releases, and issue tracker under the Puxora GitHub account.",
+          "Install the Linux CLI with curl on x86_64 or ARM64.",
+          "Improves framing and flow control for direct browser transfers on local networks."
+        ]
+      },
+      "v053": {
+        "date": "2026-12-16",
+        "title": "Bundled Desktop CLI, Global Agent Skill & Unified Cross-Platform UI",
+        "summary": "Aligned macOS, Web/PWA, and iOS with the new porcelain & obsidian desktop design, while shipping local same-user CLI control and one-click Agent Skill installation.",
+        "items": [
+          "Desktop automatically configures the user-level ruxhop command over a same-user Named Pipe / Unix Socket with no extra listening port.",
+          "Added one-click global Agent Skill export for Codex, Claude Code, and compatible AI agents.",
+          "Unified macOS, Web/PWA, and iPhone interfaces with unified connection codes, larger drop zones, and faster status sync.",
+          "Distinguished official vs self-hosted relay labels and resolved PWA safe-area spacing and polling watch livelocks.",
+          "Stabilized device ordering, desktop sessions, and sign-out latency."
+        ]
+      },
+      "v052": {
+        "date": "2026-11-28",
+        "title": "Public Center Pool, OAuth Login & Live Route Diagnostics",
+        "summary": "Introduced multi-tenant shared relay pools with Linux DO and GitHub login, alongside transparent live connection path and RTT diagnostics.",
+        "items": [
+          "Added public center deployment (PostgreSQL + Redis) with Linux DO and GitHub OAuth sign-in.",
+          "Added opt-in community relay pool setting while keeping direct P2P traffic unthrottled.",
+          "Added live Connection Details showing LAN Direct, Virtual LAN, P2P Direct, and Self-Hosted/Public Relay routes.",
+          "Added interactive Linux CLI history viewer (ruxhop h), policy wizard (ruxhop c), and JSON automation output."
+        ]
+      },
+      "v050": {
+        "date": "2026-10-15",
+        "title": "Rust + Iroh QUIC Protocol & Five-Endpoint Preview",
+        "summary": "Launched RuxHop's independent public-key identity model, signed device rosters, and QUIC encrypted transport across desktop, mobile, CLI, and browser.",
+        "items": [
+          "Built core transfer engine on Rust + Iroh with 128 GiB native file ceiling, folder ZIP streaming, resume, and SHA-256 verification.",
+          "Released Docker Compose deployment bundles for private device centers with optional bundled Iroh relay.",
+          "Released SwiftUI iPhone app and iOS Share Extension for sending directly from Photos and Files.",
+          "Released WebAssembly guest transfers for zero-install browser handoffs."
+        ]
+      }
+    }
+  },
+  "footer": {
+    "blurb": "Files in a hop. Open-source private file transfer connecting your computers, phones, and servers.",
+    "columns": {
+      "product": "Product",
+      "docs": "Documentation",
+      "community": "Open Source"
+    },
+    "links": {
+      "download": "Downloads",
+      "changelog": "Changelog",
+      "webApp": "Web App",
+      "gettingStarted": "Quick Start",
+      "cliAgent": "CLI & AI Agent",
+      "deviceCenter": "Self-Hosted Center",
+      "security": "Data & Trust",
+      "githubRepo": "GitHub Repository",
+      "releases": "Releases",
+      "issues": "Issue Tracker"
+    },
+    "copyright": "© {year} RuxHop · ruxhop.com"
+  },
+  "notFound": {
+    "code": "404",
+    "title": "This hop missed its target",
+    "body": "The page you are looking for does not exist or may have moved.",
+    "action": "Return Home"
+  }
+}

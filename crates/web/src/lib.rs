@@ -81,7 +81,7 @@ fn event(cb: &Function, msg: Value, bytes: JsValue) -> JsValue {
         .unwrap_or(JsValue::FALSE)
 }
 
-async fn read_slice(reader: &Function, offset: u64, len: u64) -> Result<Vec<u8>> {
+async fn read_slice(reader: &Function, offset: u64, len: u64) -> Result<Uint8Array> {
     let ret = reader
         .call2(
             &JsValue::NULL,
@@ -92,8 +92,7 @@ async fn read_slice(reader: &Function, offset: u64, len: u64) -> Result<Vec<u8>>
     let val = JsFuture::from(Promise::resolve(&ret))
         .await
         .map_err(|_| anyhow::anyhow!("file"))?;
-    let arr: Uint8Array = val.dyn_into().map_err(|_| anyhow::anyhow!("file"))?;
-    Ok(arr.to_vec())
+    val.dyn_into().map_err(|_| anyhow::anyhow!("file"))
 }
 
 fn call_method(sink: &JsValue, method: &str, args: &[JsValue]) -> Result<JsValue> {
@@ -542,8 +541,8 @@ impl Guest {
             while hashed < total {
                 let take = (total - hashed).min(HASH_CHUNK);
                 let chunk = read_slice(&reader, hashed, take).await?;
-                ensure!(chunk.len() as u64 == take, "file");
-                hasher.update(&chunk);
+                ensure!(u64::from(chunk.length()) == take, "file");
+                hasher.update(chunk.to_vec());
                 hashed += take;
                 event(
                     &self.events,
@@ -594,6 +593,7 @@ impl Guest {
             offset,
             progress,
             direct_answer,
+            direct_receive_window,
             ..
         } = read(rx).await?
         else {
@@ -625,6 +625,7 @@ impl Guest {
                     &reader,
                     offset..total,
                     tx,
+                    direct_receive_window,
                     || allowed(&self.peers, peer),
                     report,
                 )
@@ -645,8 +646,8 @@ impl Guest {
                     ensure!(allowed(&self.peers, peer), "denied");
                     let take = (total - done).min(STREAM_CHUNK as u64);
                     let chunk = read_slice(&reader, done, take).await?;
-                    ensure!(chunk.len() as u64 == take, "file");
-                    tx.write_all(&chunk).await?;
+                    ensure!(u64::from(chunk.length()) == take, "file");
+                    tx.write_all(&chunk.to_vec()).await?;
                     done += take;
                     if !progress {
                         report(done)?;
@@ -817,51 +818,42 @@ async fn stream_into_sink(
     cb: &Function,
     channel: Option<&direct::Channel>,
 ) -> Result<()> {
-    let mut done = offset;
-    let mut buf = vec![
-        0u8;
-        if channel.is_some() {
-            direct::CHUNK_BYTES
-        } else if progress {
-            RECEIPT_CHUNK
-        } else {
-            STREAM_CHUNK
-        }
-    ];
-    event(
-        cb,
-        json!({"type":"recvProgress","phase":"receiving","done":done,"size":file.size,"name":file.name,"batch":file.batch}),
-        JsValue::NULL,
-    );
-    while done < file.size {
-        ensure!(allowed(peers, peer), "denied");
-        let need = (file.size - done).min(buf.len() as u64) as usize;
-        let chunk = if let Some(channel) = channel {
-            let chunk = channel.read(tx).await?.context("file")?;
-            ensure!(chunk.length() as usize == need, "file");
-            chunk
-        } else {
-            rx.read_exact(&mut buf[..need]).await?;
-            Uint8Array::from(&buf[..need])
-        };
-        call_sink(sink, "write", &[chunk.into()]).await?;
-        done += need as u64;
-        if let Some(channel) = channel {
-            channel.acknowledge(done)?;
-        } else if progress {
-            write(tx, &Reply::Progress { done }).await?;
-        }
+    let report = |done| {
         event(
             cb,
             json!({"type":"recvProgress","phase":"receiving","done":done,"size":file.size,"name":file.name,"batch":file.batch}),
             JsValue::NULL,
         );
-    }
+    };
+    report(offset);
     if let Some(channel) = channel {
-        ensure!(channel.read(tx).await?.is_none(), "file");
+        channel
+            .receive_file(sink, offset..file.size, tx, || allowed(peers, peer), report)
+            .await?;
+    } else {
+        let mut done = offset;
+        let mut buf = vec![
+            0u8;
+            if progress {
+                RECEIPT_CHUNK
+            } else {
+                STREAM_CHUNK
+            }
+        ];
+        while done < file.size {
+            ensure!(allowed(peers, peer), "denied");
+            let need = (file.size - done).min(buf.len() as u64) as usize;
+            rx.read_exact(&mut buf[..need]).await?;
+            let chunk = Uint8Array::from(&buf[..need]);
+            call_sink(sink, "write", &[chunk.into()]).await?;
+            done += need as u64;
+            if progress {
+                write(tx, &Reply::Progress { done }).await?;
+            }
+            report(done);
+        }
     }
-    let extra = rx.read(&mut buf[..1]).await?;
-    ensure!(extra.is_none(), "file");
+    ensure!(rx.read(&mut [0u8; 1]).await?.is_none(), "file");
 
     call_sink(sink, "closeWriter", &[]).await?;
     event(
@@ -1043,6 +1035,7 @@ async fn handle_bi_stream(
         let (channel, direct_answer) = prepared
             .map(|(channel, sdp)| (Some(channel), Some(sdp)))
             .unwrap_or_default();
+        let direct_receive_window = channel.as_ref().map(|_| direct::RECEIVE_WINDOW_BYTES);
         ensure!(allowed(peers, peer), "denied");
         write(
             tx,
@@ -1051,6 +1044,7 @@ async fn handle_bi_stream(
                 progress,
                 listing: false,
                 direct_answer,
+                direct_receive_window,
             },
         )
         .await?;

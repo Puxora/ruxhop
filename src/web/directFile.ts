@@ -4,6 +4,7 @@ const ACK_PREFIX = 'ack:'
 const GATHER_TIMEOUT = 1200
 const CONNECT_TIMEOUT = 2000
 const CONTROL_STOP_TIMEOUT = 2500
+const SEND_BUFFER_LOW_WATER = 128 * 1024
 
 type FileFrame = Uint8Array | number
 
@@ -27,7 +28,11 @@ function gatherCandidates(peer: RTCPeerConnection) {
   })
 }
 
-export function createDirectFileChannel(offer: string | null, receiveWindow: number) {
+export function createDirectFileChannel(
+  offer: string | null,
+  receiveWindow: number,
+  frameBytes: number,
+) {
   let peer: RTCPeerConnection
   try {
     // Host candidates can establish a direct route. Iroh remains the relay fallback.
@@ -40,11 +45,13 @@ export function createDirectFileChannel(offer: string | null, receiveWindow: num
   let closed = false
   let ended = false
   const queue: FileFrame[] = []
+  const queueLimit = Math.max(64, Math.ceil(receiveWindow / frameBytes))
   let queuedBytes = 0
   let reader: {
     resolve: (data: FileFrame | null) => void
     reject: (error: string) => void
   } | undefined
+  let writer: { resolve: () => void; reject: (error: string) => void } | undefined
   let notifyOpened: (opened: boolean) => void = () => {}
   const opened = new Promise<boolean>((resolve) => {
     notifyOpened = resolve
@@ -56,6 +63,8 @@ export function createDirectFileChannel(offer: string | null, receiveWindow: num
     notifyOpened(false)
     reader?.reject('offline')
     reader = undefined
+    writer?.reject('offline')
+    writer = undefined
     queue.length = 0
     queuedBytes = 0
     peer.close()
@@ -68,6 +77,11 @@ export function createDirectFileChannel(offer: string | null, receiveWindow: num
     }
     channel = dataChannel
     channel.binaryType = 'arraybuffer'
+    channel.bufferedAmountLowThreshold = SEND_BUFFER_LOW_WATER
+    channel.onbufferedamountlow = () => {
+      writer?.resolve()
+      writer = undefined
+    }
     channel.onopen = () => notifyOpened(true)
     channel.onclose = close
     channel.onerror = close
@@ -92,7 +106,7 @@ export function createDirectFileChannel(offer: string | null, receiveWindow: num
       if (
         (typeof frame === 'number' ? !Number.isSafeInteger(frame) || frame <= 0 : !frame.length) ||
         queuedBytes + frameSize(frame) > receiveWindow ||
-        queue.length >= 64
+        queue.length >= queueLimit
       ) {
         close()
         return
@@ -165,11 +179,24 @@ export function createDirectFileChannel(offer: string | null, receiveWindow: num
     return channel
   }
 
+  function waitForSend() {
+    if (openChannel().bufferedAmount <= SEND_BUFFER_LOW_WATER) return
+    return new Promise<void>((resolve, reject) => {
+      writer = { resolve, reject }
+    })
+  }
+
   return {
     prepare,
     connect,
     read,
-    send: (bytes: Uint8Array<ArrayBuffer>) => openChannel().send(bytes),
+    waitForSend,
+    send: (bytes: Uint8Array<ArrayBuffer>) => {
+      const active = openChannel()
+      for (let offset = 0; offset < bytes.length; offset += frameBytes) {
+        active.send(bytes.subarray(offset, offset + frameBytes))
+      }
+    },
     acknowledge: (done: number) => openChannel().send(ACK_PREFIX + done),
     finish: () => openChannel().send(END_OF_FILE),
     waitForControl: () => new Promise<void>((resolve) => window.setTimeout(resolve, CONTROL_STOP_TIMEOUT)),

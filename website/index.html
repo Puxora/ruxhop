@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="RuxHop — Files in a hop. 私人设备互传：覆盖 Windows、macOS、iPhone、Linux CLI 与 Web，基于 Rust 与 Iroh QUIC 端到端加密，支持局域网直连、私有设备中心与 AI Agent Skill。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RuxHop" />
+    <meta property="og:title" content="RuxHop · Files in a hop." />
+    <meta property="og:description" content="把常用电脑、手机和 Linux 服务器连到一起，选中接收方就能传文件。" />
+    <meta property="og:url" content="https://ruxhop.com/" />
+    <meta property="og:image" content="https://ruxhop.com/app-192.png" />
+    <meta name="theme-color" content="#f5f5f3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0d0e12" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" href="/ruxhop.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <title>RuxHop — Files in a hop.</title>
+    <script>
+      ;(function () {
+        try {
+          var saved = localStorage.getItem('ruxhop-site-theme') || 'system'
+          var dark =
+            saved === 'dark' ||
+            (saved === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          var root = document.documentElement
+          root.classList.toggle('dark', dark)
+          root.dataset.theme = dark ? 'dark' : 'light'
+          root.style.colorScheme = dark ? 'dark' : 'light'
+        } catch (e) {}
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

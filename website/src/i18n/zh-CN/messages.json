@@ -1,0 +1,354 @@
+{
+  "brand": {
+    "name": "RuxHop",
+    "tagline": "私人设备互传",
+    "slogan": "Files in a hop."
+  },
+  "nav": {
+    "home": "首页",
+    "download": "下载",
+    "docs": "文档",
+    "changelog": "更新日志",
+    "webApp": "网页版",
+    "github": "GitHub",
+    "menu": "菜单",
+    "close": "关闭"
+  },
+  "theme": {
+    "system": "跟随系统",
+    "light": "亮色模式",
+    "dark": "暗色模式",
+    "toggle": "切换主题"
+  },
+  "locale": {
+    "switchLabel": "EN"
+  },
+  "common": {
+    "copy": "复制",
+    "copied": "已复制",
+    "previewBadge": "0.5.4 预览版",
+    "releaseNotes": "查看更新日志",
+    "allPlatforms": "全部平台",
+    "openWeb": "打开网页版",
+    "learnMore": "阅读文档",
+    "backHome": "返回首页"
+  },
+  "hero": {
+    "announcement": "v0.5.4 预览版 · 内置桌面 CLI 与 AI Agent Skill",
+    "titleLead": "Files in a ",
+    "titleAccent": "hop.",
+    "subtitle": "把常用电脑、手机和 Linux 服务器连到同一个私人设备中心，选中接收方就能直传文件。由 Rust 与 Iroh QUIC 驱动。",
+    "downloadFor": "下载 {platform} 版",
+    "downloadGeneric": "下载 RuxHop",
+    "platformsStrip": "Windows · macOS · iPhone · Linux CLI · Web PWA"
+  },
+  "preview": {
+    "windowTitle": "RuxHop",
+    "centerOnline": "设备中心已连接",
+    "internetOn": "互联网互传",
+    "tapHint": "点选任意设备模拟传输",
+    "sendAction": "发送",
+    "sending": "传输中",
+    "delivered": "已送达",
+    "verified": "SHA-256 已校验",
+    "sampleFile": "release-0.5.4.zip",
+    "sampleSize": "482 MB",
+    "routes": {
+      "lan": "局域网直连",
+      "p2p": "P2P 直连",
+      "relay": "自建加密中继"
+    },
+    "devices": {
+      "studio": "Studio-PC",
+      "macbook": "MacBook Pro",
+      "server": "pulab-srv",
+      "iphone": "iPhone 16 Pro"
+    },
+    "deviceMeta": {
+      "studio": "Windows 11",
+      "macbook": "macOS · 局域网",
+      "server": "Linux ARM64 CLI",
+      "iphone": "iOS 分享扩展"
+    }
+  },
+  "features": {
+    "eyebrow": "核心设计",
+    "title": "为你的全部常用设备而造，不止于同一 Wi-Fi。",
+    "route": {
+      "title": "智能选路，线路透明可见",
+      "body": "局域网自动直连，跨网优先 P2P 打洞，受限网络无缝切换自建加密中继，实时展示当前路径与往返延迟。",
+      "statLan": "1.2 ms",
+      "statP2p": "14 ms",
+      "statRelay": "28 ms"
+    },
+    "platforms": {
+      "title": "五端原生覆盖",
+      "body": "桌面端采用 Tauri 2 + Vue 3，iPhone 采用 SwiftUI 与系统分享扩展，Linux 静态单文件 CLI 无需图形界面，浏览器支持 WASM 即开即用。"
+    },
+    "integrity": {
+      "title": "大文件断点续传",
+      "body": "原生单文件上限 128 GiB，文件夹自动打包，每批最多 500 项，中断续传并在写入完成后执行 SHA-256 校验。"
+    },
+    "encryption": {
+      "title": "端到端加密，中心不碰文件",
+      "body": "每台设备本机生成身份密钥，Iroh QUIC 通道校验公钥并全程加密，私有设备中心仅同步名单与授权。"
+    }
+  },
+  "cliAgent": {
+    "eyebrow": "命令行与自动化",
+    "title": "终端一行直发，也听得懂 AI Agent。",
+    "body": "桌面端内置与系统同用户的本机 CLI 通道，无需开放额外端口或配置 MCP；一键安装全局 Agent Skill 后，直接用自然语言跨设备收发文件。",
+    "tabs": {
+      "cli": "Linux & 桌面 CLI",
+      "agent": "AI Agent Skill"
+    },
+    "agentPromptLabel": "对话指令",
+    "agentPrompt": "“用 RuxHop 把下载目录里的 report.zip 发给 pulab，确认是否收到了。”",
+    "agentReplyLabel": "执行回执",
+    "agentReply": "已排队并送达 pulab (task_9f2a · 局域网直连 · SHA-256 校验通过)",
+    "installSkillCmd": "ruxhop skill",
+    "readCliDocs": "查看 CLI 与 Skill 文档"
+  },
+  "modes": {
+    "eyebrow": "三种协同模式",
+    "title": "从纯局域网到跨网团队，按需切换。",
+    "local": {
+      "label": "本地设备组",
+      "title": "零服务器，纯局域网互信",
+      "body": "首台电脑作为管理设备生成六位配对码或二维码，核对两端数字即完成配对。默认仅在局域网工作，不启用公共查址。",
+      "points": [
+        "IPv4 组播自动发现，无需手动输入 IP",
+        "管理设备对成员名单签名，随时批准或撤销",
+        "开启互联网互传后同样支持跨网直连"
+      ]
+    },
+    "center": {
+      "label": "私有设备中心",
+      "title": "Docker 一键自建，多端名单自动同步",
+      "body": "部署到常在线服务器后，Windows、macOS、iPhone、Linux 和网页登录同一账号，所有常用设备自动同步名单，无需首台电脑在线。",
+      "points": [
+        "内置独立的自建 Iroh 加密中继，也可精简部署",
+        "支持单次授权二维码、Linux DO 与 GitHub OAuth 登录",
+        "中心离线时在缓存授权期内（默认 24 小时）仍可互传"
+      ]
+    },
+    "guest": {
+      "label": "网页临时访客",
+      "title": "不装软件，浏览器扫码即传",
+      "body": "向没有安装客户端的手机或电脑发送临时邀请，对方通过浏览器 WebAssembly 运行 Iroh 直接互传，离开页面即自动失效。",
+      "points": [
+        "访客仅能与批准它的单台设备收发，隔离设备组名单",
+        "批准端可随时撤销，最迟 1 小时自动移除临时授权",
+        "支持多照片、多文件批量传输与手动保存"
+      ]
+    }
+  },
+  "security": {
+    "eyebrow": "数据与信任边界",
+    "title": "把规则摊在明面上，而不是藏在隐私条款里。",
+    "readMore": "阅读完整安全说明",
+    "items": {
+      "keys": {
+        "title": "本机硬件级密钥保管",
+        "body": "Windows 使用当前用户 DPAPI，Apple 平台使用系统钥匙串，设备名与 IP 永不作为身份凭证。"
+      },
+      "quic": {
+        "title": "QUIC 端到端加密验证",
+        "body": "配对核对码直接由 TLS 导出材料生成，中继节点仅转发密文，中心不托管任何云端文件。"
+      },
+      "localOnly": {
+        "title": "默认仅局域网，外发显式授权",
+        "body": "跨网传输由独立的「互联网互传」开关控制，命令行控制与自动收件均默认关闭。"
+      },
+      "openSource": {
+        "title": "开源可审、可完全自托管",
+        "body": "客户端、CLI、设备中心与中继全链路开源，可部署在完全受你掌控的服务器上。"
+      }
+    }
+  },
+  "ctaBand": {
+    "title": "现在就让文件在设备间轻快一跳。",
+    "body": "开源免费，支持自建私有设备中心，几分钟即可完成全部常用设备配对。",
+    "primary": "前往下载中心",
+    "secondary": "浏览 GitHub 源码"
+  },
+  "download": {
+    "eyebrow": "下载中心",
+    "title": "获取 RuxHop",
+    "subtitle": "当前版本 v{version}（预览版）。所有安装包与静态二进制均可从 GitHub Releases 核验获取。",
+    "recommended": "为你推荐",
+    "detectedOs": "检测到当前系统：{platform}",
+    "fallbackTitle": "选择你的操作系统",
+    "downloadNow": "获取安装包",
+    "viewAllReleases": "前往 GitHub Releases",
+    "checksumNote": "校验文件与历史构建均随 Release 一并发布。",
+    "platforms": {
+      "windows": {
+        "name": "Windows 桌面版",
+        "arch": "Windows x64",
+        "status": "推荐",
+        "summary": "包含托盘驻留、拖放批量收发、内嵌本机 CLI 与一键安装 Agent Skill。",
+        "requirement": "需 Windows 10/11 及 WebView2 运行时",
+        "action": "下载 ruxhop.exe"
+      },
+      "macos": {
+        "name": "macOS 桌面版",
+        "arch": "Apple Silicon / Intel",
+        "status": "预览",
+        "summary": "复用 Tauri 2 工程，密钥存入系统钥匙串，内置 ~/.local/bin/ruxhop CLI。",
+        "requirement": "预览包或源码编译构建，未完成全机型实机签名",
+        "action": "查看 macOS 构建与发布"
+      },
+      "linux": {
+        "name": "Linux 命令行 CLI",
+        "arch": "x86_64 · ARM64 静态二进制",
+        "status": "服务器推荐",
+        "summary": "无图形界面依赖，支持交互终端视图、systemd 用户服务、JSON 输出与 Agent Skill。",
+        "requirement": "解压后执行 ./install.sh 默认安装至 ~/.local/bin",
+        "action": "获取 Linux 压缩包"
+      },
+      "ios": {
+        "name": "iPhone 原生应用",
+        "arch": "iOS 16+",
+        "status": "自签构建",
+        "summary": "SwiftUI 主应用配合系统分享扩展，直接从「照片」和「文件」发送给电脑或服务器。",
+        "requirement": "需在 Mac 上使用 XcodeGen 构建并签名",
+        "action": "阅读 iPhone 构建指南"
+      },
+      "web": {
+        "name": "Web / PWA 网页端",
+        "arch": "现代浏览器 · WebAssembly",
+        "status": "免安装",
+        "summary": "支持登录私有设备中心、扫码授权与匿名临时访客互传，单文件上限 96 MiB。",
+        "requirement": "随设备中心一并部署或独立静态托管",
+        "action": "打开网页版"
+      },
+      "center": {
+        "name": "私有设备中心 & 中继",
+        "arch": "Docker Compose · FastAPI + Iroh",
+        "status": "自托管",
+        "summary": "在自己的服务器上部署账号管理、设备名单同步与专属加密中继节点。",
+        "requirement": "需 Docker Compose 2.24+ 及 HTTPS 入口",
+        "action": "查看部署文档"
+      }
+    },
+    "linuxQuickTitle": "Linux CLI 快速安装命令",
+    "verifyTitle": "完整性校验",
+    "verifyBody": "Linux 发布包附带同名 .sha256 文件，解压前可直接运行校验："
+  },
+  "docs": {
+    "title": "文档中心",
+    "searchPlaceholder": "搜索文档标题或关键词...",
+    "noResults": "没有找到匹配的文档内容",
+    "onThisPage": "本页目录",
+    "editOnGithub": "在 GitHub 上查看源码仓库",
+    "prevPage": "上一篇",
+    "nextPage": "下一篇",
+    "menuButton": "文档目录",
+    "groups": {
+      "guide": "快速上手",
+      "platforms": "客户端与工具",
+      "selfhost": "部署与架构"
+    },
+    "items": {
+      "getting-started": "快速开始与核心概念",
+      "clients": "桌面端、网页端与线路",
+      "cli-and-agent": "Linux CLI 与 AI Agent",
+      "iphone": "iPhone 自签与分享扩展",
+      "device-center": "私有设备中心与共享池",
+      "security": "数据安全与本地构建"
+    }
+  },
+  "changelog": {
+    "eyebrow": "更新日志",
+    "title": "每一次迭代，清晰可查。",
+    "subtitle": "跟踪桌面端、Linux CLI、iPhone、Web/PWA 与设备中心的全部版本演进。",
+    "filters": {
+      "all": "全部",
+      "desktop": "Desktop",
+      "cli": "CLI & Skill",
+      "ios": "iPhone",
+      "web": "Web / PWA",
+      "center": "Center"
+    },
+    "types": {
+      "feat": "新特性",
+      "improve": "优化",
+      "fix": "修复"
+    },
+    "viewRelease": "在 GitHub 查看此版本",
+    "entries": {
+      "v054": {
+        "date": "2026-12-22",
+        "title": "RuxHop 官网与 Linux CLI 快速安装",
+        "summary": "新增官网下载页和使用文档。Linux 终端可以用一条命令下载、校验并安装 CLI。",
+        "bullets": [
+          "在 Puxora 账号下提供源码、版本发布和问题反馈入口。",
+          "Linux CLI 提供 x86_64 与 ARM64 安装包，支持 curl 快速安装。",
+          "改进浏览器局域网直传的分帧和流量控制。"
+        ]
+      },
+      "v053": {
+        "date": "2026-12-16",
+        "title": "桌面端本机 CLI、全局 Agent Skill 与全端视觉统一",
+        "summary": "将 Windows 2026 极简瓷白/曜石暗色设计语言完整对齐至 macOS、Web/PWA 与 iOS，并正式内置桌面端 CLI 控制与 AI Agent Skill 一键安装。",
+        "items": [
+          "桌面端启动自动配置用户级 ruxhop 命令，支持通过同用户命名管道 / Unix 套接字安全控制发送队列。",
+          "新增「安装 Agent Skill」全局与工具专属导出，支持 Codex、Claude Code 等 Agent 直接调用跨设备传文件。",
+          "macOS、Web/PWA 与 iPhone 全面对齐新版桌面界面与统一连接码体验，放大拖放接收区并加速状态同步。",
+          "清晰区分官方中继与自建加密中继标签，修复 Web/PWA 移动端底部安全区留白与轮询 watch 活锁问题。",
+          "优化设备列表排序稳定性、桌面会话保持与退出登录响应速度。"
+        ]
+      },
+      "v052": {
+        "date": "2026-11-28",
+        "title": "公共设备中心共享池、OAuth 登录与线路诊断",
+        "summary": "引入多账号共享池架构，支持 Linux DO / GitHub 登录与社区中继带宽贡献，同时开放客户端实时线路与往返延迟详情。",
+        "items": [
+          "设备中心支持公共运营模式（PostgreSQL + Redis），新增 Linux DO 与 GitHub OAuth 授权回跳。",
+          "支持可选开启「允许社区中继」，直连流量不受中继带宽限速。",
+          "设备行新增「连接详情」面板，区分局域网直连、虚拟网络直连、P2P 直连与自建/公共加密中继。",
+          "Linux CLI 新增交互式历史面板 ruxhop h、设备配置向导 ruxhop c 与 JSON 自动化输出。"
+        ]
+      },
+      "v050": {
+        "date": "2026-10-15",
+        "title": "Rust + Iroh QUIC 独立协议架构与全端预览发布",
+        "summary": "确立独立的设备公钥身份、签名成员名单与 QUIC 端到端加密传输框架，覆盖桌面、iOS 分享扩展、Linux CLI 与浏览器 WebAssembly。",
+        "items": [
+          "基于 Rust 与 Iroh 重构核心传输协议，支持 128 GiB 单文件上限、文件夹 ZIP 打包、断点续传与 SHA-256 校验。",
+          "推出私有设备中心 Docker Compose 一键部署方案，支持带自建 Iroh 中继与精简无中继双模式。",
+          "推出 SwiftUI iPhone 主应用与系统分享扩展，原生支持从相册和文件应用直接发送。",
+          "支持无需安装客户端的网页临时访客邀请，浏览器通过 WebAssembly 运行 Iroh 完成隔离收发。"
+        ]
+      }
+    }
+  },
+  "footer": {
+    "blurb": "Files in a hop. 开源的私人设备互传工具，让常用电脑、手机与服务器连成一体。",
+    "columns": {
+      "product": "产品",
+      "docs": "文档",
+      "community": "开源与社区"
+    },
+    "links": {
+      "download": "下载中心",
+      "changelog": "更新日志",
+      "webApp": "网页版入口",
+      "gettingStarted": "快速开始",
+      "cliAgent": "CLI 与 AI Agent",
+      "deviceCenter": "自建设备中心",
+      "security": "数据与信任边界",
+      "githubRepo": "GitHub 仓库",
+      "releases": "版本发布",
+      "issues": "问题反馈"
+    },
+    "copyright": "© {year} RuxHop · ruxhop.com"
+  },
+  "notFound": {
+    "code": "404",
+    "title": "这个页面跳转丢了",
+    "body": "你访问的路径不存在，可能已被移动或拼写有误。",
+    "action": "回到首页"
+  }
+}

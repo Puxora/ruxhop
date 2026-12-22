@@ -844,8 +844,10 @@ async fn legacy_member_group_migrates_to_peer_owned_on_open() {
     legacy.sign(&key_a).unwrap();
     let dir_b = root.path().join("b");
     let data_b = dir_b.join("data");
-    let mut disk = Disk::default();
-    disk.group = Some(legacy);
+    let disk = Disk {
+        group: Some(legacy),
+        ..Default::default()
+    };
     std::fs::create_dir_all(&data_b).unwrap();
     disk.save(&data_b).unwrap();
 

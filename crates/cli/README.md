@@ -4,12 +4,18 @@
 
 ## 第一次使用
 
-运行 `uname -m` 查看架构。下载对应的 `ruxhop-cli-版本-linux-架构.tar.gz` 和同名的 `.sha256` 校验文件。以下以 x86_64 为例，在下载目录执行。
+快速安装命令会识别当前架构并校验从 GitHub 下载的压缩包。
 
 ```sh
-sha256sum -c ruxhop-cli-0.5.2-linux-x86_64.tar.gz.sha256
-tar -xzf ruxhop-cli-0.5.2-linux-x86_64.tar.gz
-cd ruxhop-cli-0.5.2-linux-x86_64
+curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-install.sh
+```
+
+手动安装时，运行 `uname -m` 查看架构，在 [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) 下载对应的压缩包和 `.sha256` 文件。以下以 x86_64 为例，在下载目录执行。
+
+```sh
+sha256sum -c ruxhop-cli-0.5.4-linux-x86_64.tar.gz.sha256
+tar -xzf ruxhop-cli-0.5.4-linux-x86_64.tar.gz
+cd ruxhop-cli-0.5.4-linux-x86_64
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ruxhop -v

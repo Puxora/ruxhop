@@ -471,6 +471,7 @@ impl Engine {
                 progress,
                 listing,
                 direct_answer: None,
+                direct_receive_window: None,
             },
         )
         .await?;

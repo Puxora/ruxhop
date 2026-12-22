@@ -1,5 +1,8 @@
-import { readdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { copyFileSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+
+copyFileSync('scripts/install.sh', 'dist/install.sh')
+
 const assets = [
   'index.html',
   'apple-touch-icon.png',

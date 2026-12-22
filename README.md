@@ -4,7 +4,7 @@
 
 **Files in a hop.**
 
-0.5.3 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
+0.5.4 预览版。把常用电脑、手机和 Linux 服务器登录到同一个设备中心，选中接收方就能发文件。桌面客户端用 Tauri 2、Vue 3、TypeScript 和 Tailwind，iPhone 用 SwiftUI 和分享扩展，Linux 命令行客户端用 Rust。传输协议由 Rust 与 Iroh 提供。
 
 ## Windows、macOS 与 Agent
 
@@ -29,7 +29,13 @@ ruxhop history --json
 
 ## Linux CLI
 
-解压与机器架构匹配的压缩包，进入解压目录运行 `./install.sh`。默认安装到 `~/.local/bin`。支持 x86_64 和 ARM64，无需桌面环境。
+Linux 支持 x86_64 和 ARM64。以下命令会从 [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) 下载对应的安装包，校验后安装到 `~/.local/bin`。
+
+```sh
+curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-install.sh
+```
+
+也可以手动下载压缩包，解压后运行包内的 `./install.sh`。
 
 ```sh
 ruxhop login

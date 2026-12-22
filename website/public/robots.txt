@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ruxhop.com/sitemap.xml
