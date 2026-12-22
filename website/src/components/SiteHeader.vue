@@ -61,9 +61,9 @@ function isActive(prefix?: string): boolean {
       </nav>
 
       <div class="header-actions">
-        <a :href="SITE.webAppUrl" target="_blank" rel="noopener noreferrer" class="web-link">
+        <a :href="SITE.webAppUrl" target="_blank" rel="noopener noreferrer" class="web-link desktop-web-link">
           <span>{{ t('nav.webApp') }}</span>
-          <ArrowUpRight class="h-3.5 w-3.5" />
+          <ArrowUpRight class="h-3.5 w-3.5" aria-hidden="true" />
         </a>
 
         <button type="button" class="icon-btn" :aria-label="t('locale.switchLabel')" @click="toggleSiteLocale">
@@ -108,9 +108,9 @@ function isActive(prefix?: string): boolean {
         >
           {{ t(item.key) }}
         </RouterLink>
-        <a :href="SITE.webAppUrl" target="_blank" rel="noopener noreferrer" class="drawer-link">
+        <a :href="SITE.webAppUrl" target="_blank" rel="noopener noreferrer" class="web-link drawer-web-link">
           <span>{{ t('nav.webApp') }}</span>
-          <ArrowUpRight class="h-4 w-4" />
+          <ArrowUpRight class="h-4 w-4" aria-hidden="true" />
         </a>
       </div>
     </div>
@@ -228,25 +228,32 @@ function isActive(prefix?: string): boolean {
 }
 
 .web-link {
-  display: none;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 11px;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 12px;
   border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-text);
   font-size: 13px;
-  font-weight: 500;
-  color: var(--ink-secondary);
+  font-weight: 600;
+  white-space: nowrap;
   text-decoration: none;
-  transition: color 150ms ease, background-color 150ms ease;
+  transition: background-color 150ms ease;
 }
 
 .web-link:hover {
-  color: var(--ink);
-  background: var(--surface-hover);
+  background: var(--brand-soft-strong);
 }
 
-@media (min-width: 960px) {
-  .web-link {
+.desktop-web-link {
+  display: none;
+  margin-inline-end: 5px;
+}
+
+@media (min-width: 768px) {
+  .desktop-web-link {
     display: inline-flex;
   }
 }
@@ -320,5 +327,12 @@ function isActive(prefix?: string): boolean {
 .drawer-link:hover {
   color: var(--ink);
   background: var(--surface-hover);
+}
+
+.drawer-web-link {
+  justify-content: space-between;
+  margin-block-start: 4px;
+  padding: 10px 12px;
+  font-size: 15px;
 }
 </style>
