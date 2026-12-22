@@ -1,12 +1,24 @@
-# RuxHop
+<div align="center">
+  <img src="public/app-192.png" width="80" height="80" alt="">
+  <h1>RuxHop</h1>
+  <p><strong>在电脑、手机和 Linux 服务器之间互传文件。</strong></p>
+  <p>
+    <a href="https://ruxhop.com">官网</a> ·
+    <a href="https://github.com/Puxora/ruxhop/releases/latest">下载安装</a> ·
+    <a href="https://app.ruxhop.com">网页版</a> ·
+    <a href="website/src/content/docs/zh-CN/getting-started.md">快速入门</a> ·
+    <a href="README.md">English</a>
+  </p>
+  <p><a href="#预览条款">免费公开预览</a></p>
+</div>
 
-[English](README.md) · [下载安装](https://github.com/Puxora/ruxhop/releases/latest) · [打开网页版](https://app.ruxhop.com)
+<p align="center">
+  <img src="docs/media/ruxhop-desktop-zh.png" width="820" alt="RuxHop 桌面端显示已配对的设备和正在进行的文件传输">
+  <br>
+  <sub>RuxHop 桌面端演示，使用示例设备和文件。</sub>
+</p>
 
-<img align="right" src="public/app-192.png" width="84" alt="RuxHop 图标">
-
-**Files in a hop.** 在自己的电脑、手机和 Linux 服务器之间传文件和文件夹，支持剪贴板的客户端也可以互传剪贴板内容。设备优先直连，跨网传输可用中继。
-
-RuxHop 目前是免费公开预览版，源码可查。[预览使用条款](LICENSE.zh-CN.md)涵盖个人使用、内部评估与私有自建。商业中继托管、收费会员服务和付费分发改版需另行授权。
+支持发送文件、文件夹，以及在支持的客户端间共享剪贴板。设备优先直连，跨网络时可以通过中继传输。
 
 ## 下载
 
@@ -50,4 +62,8 @@ curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-i
 | 自建部署 | [私有设备中心](center/README.md) · [共享中继池](center/POOL.md) |
 | 构建与验证 | [信任边界与本地构建](website/src/content/docs/zh-CN/security.md) · [Android](android/README.md) · [iPhone](ios/README.md) |
 
-欢迎通过 [GitHub Issues](https://github.com/Puxora/ruxhop/issues) 报告问题或反馈建议。免费试用范围与商业使用条件见 [RuxHop 公开预览条款](LICENSE.zh-CN.md)。
+欢迎通过 [GitHub Issues](https://github.com/Puxora/ruxhop/issues) 报告问题或反馈建议。
+
+## 预览条款
+
+RuxHop 目前是免费公开预览版，源码可查。[预览使用条款](LICENSE.zh-CN.md)涵盖个人使用、内部评估与私有自建。商业中继托管、收费会员服务和付费分发改版需另行授权。

@@ -1,12 +1,24 @@
-# RuxHop
+<div align="center">
+  <img src="public/app-192.png" width="80" height="80" alt="">
+  <h1>RuxHop</h1>
+  <p><strong>Send files between your computers, phones, and Linux servers.</strong></p>
+  <p>
+    <a href="https://ruxhop.com">Website</a> ·
+    <a href="https://github.com/Puxora/ruxhop/releases/latest">Downloads</a> ·
+    <a href="https://app.ruxhop.com">Web app</a> ·
+    <a href="website/src/content/docs/en-US/getting-started.md">Quick start</a> ·
+    <a href="README.zh-CN.md">简体中文</a>
+  </p>
+  <p><a href="#preview-terms">Free public preview</a></p>
+</div>
 
-[简体中文](README.zh-CN.md) · [Downloads](https://github.com/Puxora/ruxhop/releases/latest) · [Open web app](https://app.ruxhop.com)
+<p align="center">
+  <img src="docs/media/ruxhop-desktop-en.png" width="820" alt="RuxHop desktop showing paired devices and a file transfer in progress">
+  <br>
+  <sub>RuxHop desktop with sample devices and a transfer in progress.</sub>
+</p>
 
-<img align="right" src="public/app-192.png" width="84" alt="RuxHop logo">
-
-**Files in a hop.** Send files and folders between your own computers, phones, and Linux servers. Supported clients also share clipboard content. RuxHop connects devices directly when possible and supports relays for transfers across networks.
-
-RuxHop is a free public preview. The source is available for review, and the [preview terms](LICENSE) cover personal use, internal evaluation, and private self-hosting. Commercial relay hosting, paid membership services, and paid distribution of modified builds require separate authorization.
+Send files and folders and share clipboard content on supported clients. Devices connect directly when possible and can use a relay to transfer across networks.
 
 ## Download
 
@@ -50,4 +62,8 @@ For devices you use across networks, sign in to the same device center and enabl
 | Self-hosting | [Private device center](center/README.en-US.md) · [Shared relay pool](center/POOL.en-US.md) |
 | Building and testing | [Trust boundaries and build instructions](website/src/content/docs/en-US/security.md) · [Android](android/README.en-US.md) · [iPhone](ios/README.en-US.md) |
 
-Report bugs and share feedback through [GitHub Issues](https://github.com/Puxora/ruxhop/issues). See the [RuxHop public preview terms](LICENSE) for the scope of the free preview and commercial authorization.
+Report bugs and share feedback through [GitHub Issues](https://github.com/Puxora/ruxhop/issues).
+
+## Preview terms
+
+RuxHop is a free public preview. The source is available for review, and the [preview terms](LICENSE) cover personal use, internal evaluation, and private self-hosting. Commercial relay hosting, paid membership services, and paid distribution of modified builds require separate authorization.
