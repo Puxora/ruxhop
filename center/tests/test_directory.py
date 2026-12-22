@@ -95,7 +95,7 @@ def test_short_connection_requires_issuer_approval_and_keeps_a_device_bound_rece
     observer.login("Phone")
     invitation = issuer.call("/v1/connection/create")
     assert len(invitation.code) == 9 and invitation.code.isascii() and invitation.code.isdigit()
-    params = dict(code=invitation.code, name="New phone", kind="phone")
+    params = {"code": invitation.code, "name": "New phone", "kind": "phone"}
     request = newcomer.call("/v1/connection/request", **params)
     assert newcomer.call("/v1/connection/request", **params).request == request.request
     assert newcomer.call("/v1/connection/get", request=request.request).pending
