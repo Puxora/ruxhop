@@ -70,17 +70,6 @@ jobs:
         run: |
           npm exec -- tauri build --bundles dmg
           version=$(node -p 'require("./package.json").version')
-          app=target/release/bundle/macos/RuxHop.app
-          plist="$app/Contents/Info.plist"
-          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version"
-          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$plist")"
-          native_arch=$PACKAGE_ARCH
-          if [ "$native_arch" = x64 ]; then native_arch=x86_64; fi
-          test "$(lipo -archs "$app/Contents/MacOS/$executable")" = "$native_arch"
-          codesign --verify --strict "$app"
-          codesign -d --entitlements - --xml "$app" | plutil -convert xml1 -o "$RUNNER_TEMP/ruxhop-entitlements.plist" -
-          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.camera' "$RUNNER_TEMP/ruxhop-entitlements.plist")" = true
           shopt -s nullglob
           images=(target/release/bundle/dmg/*.dmg)
           if [ "${#images[@]}" -ne 1 ]; then
@@ -91,15 +80,26 @@ jobs:
           mounted=$(mktemp -d "$RUNNER_TEMP/ruxhop-dmg.XXXXXX")
           hdiutil attach "${images[0]}" -readonly -nobrowse -noautoopen -mountpoint "$mounted"
           trap 'hdiutil detach "$mounted"; rmdir "$mounted"' EXIT
-          test -d "$mounted/RuxHop.app"
           test "$(readlink "$mounted/Applications")" = /Applications
-          hdiutil detach "$mounted"
-          trap - EXIT
-          rmdir "$mounted"
+          app="$mounted/RuxHop.app"
+          test -d "$app"
+          plist="$app/Contents/Info.plist"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$plist")"
+          native_arch=$PACKAGE_ARCH
+          if [ "$native_arch" = x64 ]; then native_arch=x86_64; fi
+          test "$(lipo -archs "$app/Contents/MacOS/$executable")" = "$native_arch"
+          codesign --verify --strict "$app"
+          codesign -d --entitlements - --xml "$app" | plutil -convert xml1 -o "$RUNNER_TEMP/ruxhop-entitlements.plist" -
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.camera' "$RUNNER_TEMP/ruxhop-entitlements.plist")" = true
           mkdir -p target/release-assets
           cp "${images[0]}" "target/release-assets/RuxHop-$version-macOS-$PACKAGE_ARCH.dmg"
           # Older website builds resolve macOS downloads by ZIP filename.
           ditto -c -k --keepParent "$app" "target/release-assets/RuxHop-$version-macOS-$PACKAGE_ARCH.zip"
+          hdiutil detach "$mounted"
+          trap - EXIT
+          rmdir "$mounted"
       - run: cargo test --workspace --locked
         env:
           RUXHOP_TEST_BUNDLED_CLI: '1'
