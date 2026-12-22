@@ -1,8 +1,9 @@
 use crate::{
     args::{ConfigAction, Group, Login},
     host::{Call, Client},
-    service,
+    invite_qr, service,
     settings::{Language, Paths, boolean},
+    terminal::Screen,
     ui::{self, safe, text},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -257,6 +258,23 @@ pub async fn group(
                 &code[3..6],
                 &code[6..]
             );
+            if let Some(payload) = invite_qr::payload(&data, v["center"]["url"].as_str(), code) {
+                let screen = Screen::err();
+                if let Some(qr) = invite_qr::render(&payload, screen.width) {
+                    for row in qr.lines() {
+                        if screen.color {
+                            eprintln!("{}", console::style(row).black().on_white().for_stderr());
+                        } else {
+                            eprintln!("{row}");
+                        }
+                    }
+                }
+                eprintln!(
+                    "{}  {}",
+                    lang.t("完整邀请", "Full invitation"),
+                    safe(&payload)
+                );
+            }
             let result = pair(client, true, device_count(v), !v["center"].is_null(), lang).await;
             let _ = client.call(Call::CancelInvite).await;
             result?

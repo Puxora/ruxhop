@@ -18,6 +18,8 @@ mod commands;
 mod dashboard;
 #[cfg(target_os = "linux")]
 mod host;
+#[cfg(any(target_os = "linux", test))]
+mod invite_qr;
 #[cfg(target_os = "linux")]
 mod preferences;
 mod progress;

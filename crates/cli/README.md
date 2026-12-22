@@ -134,8 +134,8 @@ ruxhop config set max-size 10GiB
 ## 本地设备组
 
 1. 管理设备运行 `ruxhop group create --name Home`。已有设备组可跳过此步。
-2. 管理设备运行 `ruxhop group invite`，保持终端打开。
-3. 新设备运行 `ruxhop group join --name Server`，输入或粘贴 9 位连接码。连接自建中心时可用 `--server` 指定中心地址。
+2. 在发起设备运行 `ruxhop group invite`，保持终端打开。终端会显示 9 位连接码、二维码和可复制的完整邀请。二维码需要足够的终端宽度。
+3. 在新设备的连接页扫码，或运行 `ruxhop group join --name Server` 后粘贴 9 位连接码或完整邀请。手动输入连接码时，可以用 `--server` 指定自建设备中心。
 4. 对照双方显示的核对数字，完全一致时才批准。配对码只用于发现设备。用 `ruxhop group revoke 设备ID` 移除成员。
 5. 需要长期在线收件的设备运行 `ruxhop start`，再按需设置自动接收名单。
 
