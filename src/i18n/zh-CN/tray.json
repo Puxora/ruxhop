@@ -1,1 +1,9 @@
-{"show":"打开 RuxHop","settings":"设置","quit":"退出 RuxHop"}
+{
+  "show": "打开 RuxHop",
+  "settings": "设置",
+  "quit": "退出 RuxHop",
+  "notifyIncomingRequest": "{sender} 请求发送 {file}",
+  "notifyJoinRequest": "{sender} 请求连接",
+  "notifyFileReceived": "已接收文件：{name}（{size}）",
+  "notifyFilesReceived": "已接收 {count} 个文件（共 {size}）"
+}

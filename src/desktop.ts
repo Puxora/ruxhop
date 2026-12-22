@@ -292,6 +292,10 @@ export function useDesktop(receive: (job: Job) => void) {
       settings: t('tray.settings'),
       quit: t('tray.quit'),
       contextMenuLabel: t('contextMenuLabel'),
+      notifyIncomingRequest: t('tray.notifyIncomingRequest'),
+      notifyJoinRequest: t('tray.notifyJoinRequest'),
+      notifyFileReceived: t('tray.notifyFileReceived'),
+      notifyFilesReceived: t('tray.notifyFilesReceived'),
     })
   watch(locale, labels)
 
