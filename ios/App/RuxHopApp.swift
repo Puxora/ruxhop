@@ -139,7 +139,9 @@ final class DeviceModel: ObservableObject {
         if guest, let url, var link = URLComponents(string: url) {
             link.path = "/"
             link.fragment = "connect=\(code)"
-            if let value = link.url { UIApplication.shared.open(value) }
+            if let value = link.url {
+                _ = await UIApplication.shared.open(value)
+            }
         }
     }
 
