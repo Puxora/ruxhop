@@ -63,6 +63,7 @@ jobs:
           Copy-Item target/release/ruxhop.exe "target/release-assets/RuxHop-$version-Windows-x64-portable.exe"
       - if: runner.os == 'macOS'
         name: Package and verify the macOS app
+        shell: bash
         env:
           APPLE_SIGNING_IDENTITY: '-'
           PACKAGE_ARCH: ${{ matrix.arch }}
@@ -78,7 +79,7 @@ jobs:
           if [ "$native_arch" = x64 ]; then native_arch=x86_64; fi
           test "$(lipo -archs "$app/Contents/MacOS/$executable")" = "$native_arch"
           codesign --verify --strict "$app"
-          codesign -d --entitlements - "$app" > "$RUNNER_TEMP/ruxhop-entitlements.plist"
+          codesign -d --entitlements - --xml "$app" | plutil -convert xml1 -o "$RUNNER_TEMP/ruxhop-entitlements.plist" -
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.camera' "$RUNNER_TEMP/ruxhop-entitlements.plist")" = true
           mkdir -p target/release-assets
           ditto -c -k --keepParent "$app" "target/release-assets/RuxHop-$version-macOS-$PACKAGE_ARCH.zip"
