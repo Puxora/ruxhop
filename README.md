@@ -4,6 +4,7 @@
   <p><strong>Send files between your computers, phones, and Linux servers.</strong></p>
   <p>
     <a href="https://ruxhop.com">Website</a> ·
+    <a href="#features">Features</a> ·
     <a href="https://github.com/Puxora/ruxhop/releases/latest">Downloads</a> ·
     <a href="https://app.ruxhop.com">Web app</a> ·
     <a href="website/src/content/docs/en-US/getting-started.md">Quick start</a> ·
@@ -18,7 +19,16 @@
   <sub>RuxHop desktop with sample devices and a transfer in progress.</sub>
 </p>
 
-Send files and folders and share clipboard content on supported clients. Devices connect directly when possible and can use a relay to transfer across networks.
+## Features
+
+- **File and folder transfers.** Drop files and folders into the desktop app to send them in a batch and follow their progress. When you resend the same file to the same device, native clients can attempt to resume the transfer and check the completed file's integrity.
+- **Clipboard sharing.** Send copied text and images between supported clients, for example to move a link from your phone to your computer.
+- **Local device groups.** Pair devices on the same local network with a 9-digit connection code, a full invitation, or a QR code on a client with a scanner.
+- **Transfers across networks.** Sign in to the same device center to sync your device list. RuxHop prefers a direct connection and can use a relay when needed. The desktop app shows the selected route and its latency.
+- **Browser guest transfers.** Open an invitation that supports web guests to send and receive files with the device that invited you.
+- **Receive controls.** The desktop app asks for your approval before receiving a file by default. You can enable auto-receive for individual devices you control.
+- **CLI and Agent Skill.** Send files from a Linux terminal and receive them in the background on a server. The Windows and macOS desktop apps also include a local CLI. The Agent Skill lets supported agents use these commands. [CLI and Agent guide](website/src/content/docs/en-US/cli-and-agent.md)
+- **Private self-hosting.** Run your own device center and relay for personal use or internal evaluation. [Deployment guide](center/README.en-US.md)
 
 ## Download
 
