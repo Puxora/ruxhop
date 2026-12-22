@@ -67,3 +67,7 @@ curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-i
 ## 预览条款
 
 RuxHop 目前是免费公开预览版，源码可查。[预览使用条款](LICENSE.zh-CN.md)涵盖个人使用、内部评估与私有自建。商业中继托管、收费会员服务和付费分发改版需另行授权。
+
+## 致谢
+
+RuxHop 使用 Iroh 建立设备间的点对点连接，并支持通过中继传输。感谢 N0 团队与 Iroh 贡献者。Iroh 的 MIT 和 Apache 2.0 许可可任选其一。[Iroh 项目与许可](https://github.com/n0-computer/iroh#license)

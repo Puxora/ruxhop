@@ -67,3 +67,7 @@ Report bugs and share feedback through [GitHub Issues](https://github.com/Puxora
 ## Preview terms
 
 RuxHop is a free public preview. The source is available for review, and the [preview terms](LICENSE) cover personal use, internal evaluation, and private self-hosting. Commercial relay hosting, paid membership services, and paid distribution of modified builds require separate authorization.
+
+## Acknowledgments
+
+RuxHop uses Iroh for peer-to-peer connections and relay transport. Thanks to N0 and the Iroh contributors. Iroh is available under either the MIT or Apache 2.0 license. [Iroh project and licenses](https://github.com/n0-computer/iroh#license)
