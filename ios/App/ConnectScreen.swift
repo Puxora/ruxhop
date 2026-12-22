@@ -24,55 +24,68 @@ struct ConnectScreen: View {
     private var activeInvite: Invite? { isLoggedIn ? grantInvite : state.invite }
 
     private var displayCode: String {
-        if isLoggedIn {
-            if let token = grantInvite?.code, !token.isEmpty {
-                return ServiceConfig.formatGrantPreview(token)
-            }
-            return ""
-        }
-        if let code = state.invite?.code, !code.isEmpty {
-            return ServiceConfig.formatLanCode(code)
-        }
-        return ""
+        ServiceConfig.formatConnectionCode(activeInvite?.code ?? "")
     }
 
     private var copyPayload: String {
-        if isLoggedIn { return grantInvite?.ticket ?? "" }
-        return state.invite?.code ?? state.invite?.ticket ?? ""
+        activeInvite?.code ?? ""
     }
 
     private var canSubmitCode: Bool {
         !partnerCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !connecting
     }
 
-    private var cardBorderColor: Color {
+    private var subtleBorderColor: Color {
         Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06)
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    headerRow
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        headerRow
 
-                    codeHeroCard
+                        Spacer(minLength: 24)
 
-                    unifiedCodeInput
+                        codeHeroSection
 
-                    if state.center == nil {
-                        signInCardRow
+                        Spacer(minLength: 28)
+
+                        VStack(spacing: 12) {
+                            connectActionRow
+
+                            if state.center == nil {
+                                signInCardRow
+                            }
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 14)
+                    .padding(.bottom, 22)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 28)
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
+            .background {
+                ZStack {
+                    Color(.systemGroupedBackground)
+                    RadialGradient(
+                        colors: [
+                            Color.accentColor.opacity(colorScheme == .dark ? 0.09 : 0.045),
+                            .clear
+                        ],
+                        center: UnitPoint(x: 0.5, y: 0.36),
+                        startRadius: 16,
+                        endRadius: 250
+                    )
+                }
+                .ignoresSafeArea()
+            }
             .toolbar(.hidden, for: .navigationBar)
-            .task(id: "\(state.center?.url ?? "")|\(state.center?.account ?? "")|\(state.invite?.ticket ?? "")") {
-                updateCachedQR(for: activeInvite?.ticket)
+            .task(id: "\(state.center?.url ?? "")|\(state.center?.account ?? "")|\(state.invite?.qrPayload ?? "")") {
+                updateCachedQR(for: activeInvite?.qrPayload)
                 await ensureCodeReady()
             }
             .task(id: "\(isLoggedIn)|\(grantInvite?.until ?? 0)|\(scenePhase == .active)") {
@@ -121,23 +134,21 @@ struct ConnectScreen: View {
                             .controlSize(.small)
                     } else {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 17, weight: .medium))
                     }
                 }
-                .foregroundStyle(.primary)
-                .frame(width: 36, height: 36)
-                .background(Color(.secondarySystemGroupedBackground), in: Circle())
-                .overlay(Circle().strokeBorder(cardBorderColor, lineWidth: 0.75))
+                .foregroundStyle(.secondary)
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(loadingCode)
             .accessibilityLabel(t("refreshCode"))
         }
-        .padding(.bottom, 2)
     }
 
-    private var codeHeroCard: some View {
-        VStack(spacing: 22) {
+    private var codeHeroSection: some View {
+        VStack(spacing: 24) {
             if let codeError, displayCode.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: "exclamationmark.triangle")
@@ -157,25 +168,39 @@ struct ConnectScreen: View {
                 .frame(minHeight: 236)
             } else if !displayCode.isEmpty {
                 if let qr = cachedQRImage {
-                    Image(uiImage: qr)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 176, height: 176)
-                        .padding(14)
-                        .background(
-                            Color.white,
-                            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        )
-                        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+                    ZStack {
+                        Image(uiImage: qr)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 184, height: 184)
+
+                        Image("BrandMark")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 34, height: 34)
+                            .padding(3)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .padding(14)
+                    .background(
+                        Color.white,
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    )
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.08), radius: 18, y: 6)
                 }
 
-                HStack(spacing: 12) {
+                // Dead-center the pairing code along the QR vertical axis while keeping
+                // the borderless copy icon comfortably anchored on the right.
+                HStack(spacing: 6) {
+                    Color.clear
+                        .frame(width: 36, height: 36)
+
                     Button {
                         copyCurrentCode()
                     } label: {
                         Text(displayCode)
-                            .font(.system(size: 32, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 30, weight: .semibold, design: .monospaced))
                             .tracking(2.5)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -187,13 +212,10 @@ struct ConnectScreen: View {
                         copyCurrentCode()
                     } label: {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(copied ? Color.green : Color.primary)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(copied ? Color.green : Color.secondary)
                             .frame(width: 36, height: 36)
-                            .background(
-                                copied ? Color.green.opacity(0.14) : Color(.tertiarySystemFill),
-                                in: Circle()
-                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(t("copy"))
@@ -205,87 +227,87 @@ struct ConnectScreen: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 22)
-        .padding(.vertical, 26)
-        .background(
-            Color(.secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(cardBorderColor, lineWidth: 0.75)
-        )
     }
 
-    private var unifiedCodeInput: some View {
+    private var connectActionRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "link")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Image(systemName: "link")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
 
-            TextField(t("connectPlaceholder"), text: $partnerCode)
-                .font(.body)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.go)
-                .disabled(connecting)
-                .onSubmit {
-                    if canSubmitCode {
-                        let value = partnerCode
-                        partnerCode = ""
-                        Task { await submitCode(value) }
+                TextField(t("connectPlaceholder"), text: $partnerCode)
+                    .keyboardType(.numberPad)
+                    .font(.body)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .disabled(connecting)
+                    .onSubmit {
+                        if canSubmitCode {
+                            let value = partnerCode
+                            partnerCode = ""
+                            Task { await submitCode(value) }
+                        }
                     }
+
+                Button {
+                    let value = partnerCode
+                    partnerCode = ""
+                    Task { await submitCode(value) }
+                } label: {
+                    Group {
+                        if connecting {
+                            ProgressView()
+                                .tint(.white)
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 14, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(canSubmitCode ? Color.white : Color(.tertiaryLabel))
+                    .frame(width: 36, height: 36)
+                    .background(
+                        canSubmitCode ? Color.accentColor : Color(.tertiarySystemFill),
+                        in: Circle()
+                    )
                 }
+                .buttonStyle(.plain)
+                .disabled(!canSubmitCode)
+                .accessibilityLabel(t("connectAction"))
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .frame(height: 52)
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(subtleBorderColor, lineWidth: 0.75)
+            )
 
             Button {
                 scanning = true
             } label: {
                 Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
-                    .background(Color(.tertiarySystemFill), in: Circle())
+                    .frame(width: 52, height: 52)
+                    .background(
+                        Color(.secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(subtleBorderColor, lineWidth: 0.75)
+                    )
             }
             .buttonStyle(.plain)
             .accessibilityLabel(t("scan"))
-
-            Button {
-                let value = partnerCode
-                partnerCode = ""
-                Task { await submitCode(value) }
-            } label: {
-                Group {
-                    if connecting {
-                        ProgressView()
-                            .tint(.white)
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                }
-                .foregroundStyle(canSubmitCode ? Color.white : Color(.tertiaryLabel))
-                .frame(width: 36, height: 36)
-                .background(
-                    canSubmitCode ? Color.accentColor : Color(.tertiarySystemFill),
-                    in: Circle()
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSubmitCode)
-            .accessibilityLabel(t("connectAction"))
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
-        .padding(.vertical, 9)
-        .background(
-            Color(.secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(cardBorderColor, lineWidth: 0.75)
-        )
     }
 
     private var signInCardRow: some View {
@@ -320,7 +342,7 @@ struct ConnectScreen: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(cardBorderColor, lineWidth: 0.75)
+                    .strokeBorder(subtleBorderColor, lineWidth: 0.75)
             )
         }
         .buttonStyle(.plain)
@@ -336,7 +358,7 @@ struct ConnectScreen: View {
         }
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(value.utf8)
-        filter.correctionLevel = "M"
+        filter.correctionLevel = "H"
         if let output = filter.outputImage,
            let cg = Self.qrContext.createCGImage(output, from: output.extent) {
             cachedQRImage = UIImage(cgImage: cg)
@@ -444,9 +466,16 @@ struct ConnectScreen: View {
             return
         }
 
-        if state.center != nil {
-            model.message = t("alreadyBound")
-            return
+        if let center = model.state?.center {
+            switch parsed {
+            case .grant, .short:
+                if center.blocked { break }
+                model.message = t("alreadyBound")
+                return
+            default:
+                model.message = t("alreadyBound")
+                return
+            }
         }
 
         connecting = true
@@ -458,18 +487,13 @@ struct ConnectScreen: View {
         }()
 
         switch parsed {
+        case .short(let code, let origin):
+            do { try await model.joinConnection(code: code, origin: origin) }
+            catch { model.show(error) }
+
         case .grant(let url, let token):
             do {
-                let next = try await model.client.account([
-                    "op": "redeem",
-                    "url": url,
-                    "token": token,
-                    "name": deviceName,
-                    "remember": true,
-                ])
-                ServiceConfig.shared.syncFromActiveCenter(url)
-                model.applyExternal(next)
-                model.activeTab = .devices
+                try await model.redeemGrant(url: url, token: token)
             } catch {
                 model.show(error)
             }

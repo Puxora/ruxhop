@@ -2,10 +2,12 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight, Cloud, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
-import type { Center, Credentials, Grant, LinkProof, Provider } from '../../account'
+import type { Center, ConnectionInvite, Credentials, Grant, LinkProof, Provider } from '../../account'
+import { accountLabelFor, accountProviderFor } from '../../pool/providers'
 import { finishLogin, takeIntent } from '../../pool/oauth'
-import { parseConnectionCode } from '../../utils/connectionCode'
+import { connectionLink, parseConnectionCode } from '../../utils/connectionCode'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
+import { isWebCopyableImage } from '../../utils/image'
 import type { LinkInfo } from '../../utils/links'
 import type { Member } from '../../web/directory'
 import type { SessionRecord } from '../../web/records'
@@ -13,6 +15,8 @@ import AppTooltip from '../AppTooltip.vue'
 import Artwork from '../../Artwork.vue'
 import ClipboardPanel, { type ClipboardDisplayItem } from '../ClipboardPanel.vue'
 import DesktopSettings from '../DesktopSettings.vue'
+import BatchActivity from '../BatchActivity.vue'
+import type { Batch } from '../../account'
 import TransferCard from '../TransferCard.vue'
 import type { StageMode } from '../TransferStage.vue'
 import type { WinNavKey } from '../win/WinShell.vue'
@@ -22,8 +26,6 @@ import WebLoginView from './WebLoginView.vue'
 import WebShell from './WebShell.vue'
 import '../../styles/win-shell.css'
 import '../../styles/web-shell.css'
-
-const GENERATED_ACCOUNT_RE = /^user-[0-9a-f]{20}$/i
 
 const props = defineProps<{
   restoring: boolean
@@ -35,6 +37,7 @@ const props = defineProps<{
   localDevice?: { id: string; name: string }
   deviceName: string
   peers: Member[]
+  batches: Batch[]
   links: Record<string, LinkInfo>
   guestOwner?: string
   guestRemaining?: number
@@ -91,8 +94,10 @@ const props = defineProps<{
   dragActive?: boolean
   miniTransfer?: { label: string; percent: number }
   formatTime: (secs: number) => string
-  issueGrant: () => Promise<Grant>
+  issueGrant: () => Promise<ConnectionInvite>
+  connectWithCode: (code: string) => Promise<boolean>
   signIn: (data: Credentials) => Promise<void>
+  retryRegistration?: () => Promise<void>
   linkIdentity: (proof: LinkProof) => Promise<void>
   updatePool: (community: boolean) => Promise<void>
   rename: (v: string) => Promise<void>
@@ -108,9 +113,13 @@ const emit = defineEmits<{
   cancelJoin: []
   sync: []
   openPeer: [id: string, name: string, kind: string]
+  reorderPeer: [fromId: string, toId: string]
   leaveStage: []
   pickFiles: []
   cancelTransfer: []
+  stopBatch: [id: string]
+  cancelItem: [id: string, index: number]
+  retryBatch: [peer: string]
   retryTransfer: []
   saveReceived: [url?: string, all?: boolean]
   resetTransfer: []
@@ -128,6 +137,7 @@ const emit = defineEmits<{
   refreshClipboard: []
   clipboardError: [code: string]
   cancelReceive: []
+  copyRecordImage: [id: string]
   removeRecord: [id: string]
   requestClearHistory: []
   toggleAutoReceive: []
@@ -139,6 +149,10 @@ const emit = defineEmits<{
 
 const { t, locale, te } = useI18n()
 
+const transferGroups = computed(() => (props.batches).filter(b =>
+  b.running || b.items.some(item => item.status === 'cancelled' || item.status === 'failed')))
+const transferCount = computed(() => (props.receiving ? 1 : 0) + transferGroups.value.reduce(
+  (n, b) => n + b.items.filter(i => i.status === 'queued' || i.status === 'sending').length, 0))
 const activeNav = ref<WinNavKey>('home')
 const initializedLanding = ref(false)
 const connecting = ref(false)
@@ -150,25 +164,8 @@ const dateGroupLabels: Record<DateGroupKey, string> = {
   earlier: 'dateEarlier',
 }
 
-const accountProvider = computed<Provider | undefined>(() => {
-  const c = props.directory
-  if (!c) return undefined
-  if (c.identities?.linuxdo || c.providers?.linuxdo) return 'linuxdo'
-  if (c.identities?.github || c.providers?.github) return 'github'
-  return undefined
-})
-
-const accountLabel = computed(() => {
-  const c = props.directory
-  if (!c) return ''
-  const primary = c.identities?.linuxdo?.trim() || c.identities?.github?.trim()
-  if (primary) return primary
-  if (GENERATED_ACCOUNT_RE.test(c.account)) {
-    if (c.providers?.linuxdo) return t('auth.linuxdo')
-    if (c.providers?.github) return t('auth.github')
-  }
-  return c.account
-})
+const accountProvider = computed(() => accountProviderFor(props.directory))
+const accountLabel = computed(() => accountLabelFor(props.directory, id => t('auth.' + id)))
 
 watch(
   activeNav,
@@ -186,7 +183,8 @@ watch(
   ([restoring, hasDir, hasGuest]) => {
     if (restoring || initializedLanding.value) return
     initializedLanding.value = true
-    activeNav.value = hasDir || hasGuest ? 'devices' : 'home'
+    const linking = hasDir && new URLSearchParams(location.search).get('login') === 'link'
+    activeNav.value = linking ? 'settings' : hasDir || hasGuest ? 'devices' : 'home'
   },
   { immediate: true },
 )
@@ -195,7 +193,7 @@ watch(
   () => Boolean(props.directory),
   (loggedIn, wasLoggedIn) => {
     if (loggedIn && !wasLoggedIn && (activeNav.value === 'login' || activeNav.value === 'home')) {
-      activeNav.value = 'devices'
+      activeNav.value = new URLSearchParams(location.search).get('login') === 'link' ? 'settings' : 'devices'
     }
   },
 )
@@ -235,6 +233,10 @@ onMounted(async () => {
     activeNav.value = 'devices'
   } catch (e) {
     history.replaceState(null, '', '/')
+    if (e === 'registrationPending') {
+      initializedLanding.value = true
+      activeNav.value = 'login'
+    }
     const key = typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'pool.loginFailed'
     emit('notify', t(key))
   }
@@ -258,24 +260,32 @@ async function handleConnectCode(raw: string) {
     return
   }
 
-  if (parsed.kind === 'grant') {
+  if (parsed.kind === 'grant' || parsed.kind === 'short') {
     if (props.directory) {
       emit('notify', t('error.bound'))
       return
     }
-    if (parsed.url !== location.origin) {
+    if (parsed.url && parsed.url !== location.origin) {
+      if (parsed.kind === 'short') {
+        location.assign(connectionLink(parsed.url, parsed.code))
+        return
+      }
       emit('notify', t('error.wrongServer'))
       return
     }
     connecting.value = true
     try {
-      await props.signIn({
-        op: 'redeem',
-        url: parsed.url,
-        token: parsed.token,
-        name: props.deviceName.trim() || t('defaultName'),
-        remember: true,
-      })
+      if (parsed.kind === 'short') {
+        if (!await props.connectWithCode(parsed.code)) return
+      } else {
+        await props.signIn({
+          op: 'redeem',
+          url: parsed.url,
+          token: parsed.token,
+          name: props.deviceName.trim() || t('defaultName'),
+          remember: true,
+        })
+      }
       activeNav.value = 'devices'
     } catch (e) {
       const key = typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'error.failed'
@@ -293,6 +303,16 @@ async function handleConnectCode(raw: string) {
   await props.joinGuestWithCode(parsed.ticket)
 }
 
+watch(() => props.restoring, (restoring) => {
+  if (restoring) return
+  const params = new URLSearchParams(location.hash.slice(1))
+  const code = params.get('connect')
+  if (code) {
+    history.replaceState(history.state, '', location.pathname + location.search)
+    void handleConnectCode(code)
+  }
+}, { immediate: true })
+
 async function handleSignIn(data: Credentials) {
   await props.signIn(data)
   activeNav.value = 'devices'
@@ -303,11 +323,11 @@ async function handleSignIn(data: Credentials) {
   <WebShell
     :active="activeNav"
     :clipboard-badge="clipboardUnread"
-    :history-badge="receiving ? 1 : 0"
+    :history-badge="transferCount"
     :account-label="accountLabel"
     :account-provider="accountProvider"
     :toast="message"
-    :mini-transfer="miniTransfer"
+    :mini-transfer="activeNav === 'history' || activeNav === 'devices' ? undefined : miniTransfer"
     @select="selectNav"
     @open-mini-transfer="emit('openMiniTransfer')"
     @dismiss-toast="emit('dismissToast')"
@@ -374,8 +394,11 @@ async function handleSignIn(data: Credentials) {
       @add-device="selectNav('home')"
       @sync="emit('sync')"
       @open-peer="(id, name, kind) => emit('openPeer', id, name, kind)"
+      @reorder-peer="(fromId, toId) => emit('reorderPeer', fromId, toId)"
       @leave-stage="emit('leaveStage')"
       @pick-files="emit('pickFiles')"
+      :batches="batches"
+      @cancel-item="(id, index) => emit('cancelItem', id, index)"
       @cancel-transfer="emit('cancelTransfer')"
       @retry-transfer="emit('retryTransfer')"
       @save-received="(url, all) => emit('saveReceived', url, all)"
@@ -457,6 +480,13 @@ async function handleSignIn(data: Credentials) {
         </button>
       </div>
 
+      <BatchActivity
+        v-for="group in transferGroups" :key="group.id" :batch="group" compact :collapsible="transferGroups.length > 1"
+        :peer-name="peers.find(p => p.id === group.peer)?.name || guestOwner"
+        @cancel-item="(id, index) => emit('cancelItem', id, index)"
+        @stop="emit('stopBatch', $event)"
+        @retry="emit('retryBatch', $event)"
+      />
       <div v-if="receiving" class="win-history-group">
         <div class="section-bar">
           <span class="section-label">{{ t('activeTransfers') }}</span>
@@ -491,15 +521,17 @@ async function handleSignIn(data: Credentials) {
               :status="rec.status"
               :incoming="rec.incoming"
               :download-url="rec.url"
+              :can-copy-image="Boolean(rec.incoming && rec.status === 'done' && rec.blob && isWebCopyableImage(rec.name))"
               can-delete
               @save="emit('saveReceived', rec.url, false)"
+              @copy-image="emit('copyRecordImage', rec.id)"
               @remove="emit('removeRecord', rec.id)"
             />
           </div>
         </div>
       </template>
 
-      <div v-else-if="!receiving" class="win-empty-history">
+      <div v-else-if="!transferGroups.length && !receiving" class="win-empty-history">
         <span class="win-muted-copy">{{ t('webHistoryEmpty') }}</span>
       </div>
     </section>
@@ -547,6 +579,7 @@ async function handleSignIn(data: Credentials) {
       v-else-if="activeNav === 'login'"
       :device-name="deviceName"
       :submit="handleSignIn"
+      :retry-registration="retryRegistration"
     />
   </WebShell>
 </template>

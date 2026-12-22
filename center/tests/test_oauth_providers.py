@@ -103,7 +103,13 @@ def test_desktop_proof_required_and_single_use(center):
     grant = center.post(path, json=args).json()["data"]
     assert grant["provider"] == "github"
     assert center.post(path, json=args).status_code == 401
-    Client(center).call(REDEEM, token=grant["token"], name="A", kind="desktop")
+    desktop = Client(center)
+    registered = desktop.call(REDEEM, token=grant["token"], name="A", kind="desktop")
+    recovered = desktop.call("/v1/auth/registration/get", token=grant["token"])
+    assert recovered.registration == registered.registration
+    assert recovered.login_provider == "github"
+    desktop.call("/v1/device/remove", target=desktop.id)
+    desktop.call("/v1/auth/registration/get", 401, token=grant["token"])
 
 
 def test_link_needs_device_and_confirmation_then_reuses_group(center):

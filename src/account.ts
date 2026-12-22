@@ -4,7 +4,7 @@ export interface PoolInfo {
   region: string
   account_mbps: number
 }
-export type Provider = 'linuxdo' | 'github'
+export type Provider = 'linuxdo' | 'github' | 'google'
 export type ProviderStatus = Partial<Record<Provider, boolean>>
 export type ProviderIdentities = Partial<Record<Provider, string>>
 export interface LinkProof {
@@ -21,22 +21,28 @@ export interface Center {
   relay?: string | null
   url: string
   account: string
+  watchEnabled?: boolean
   disconnected?: boolean
   expires: number
   blocked?: boolean
   temporary?: boolean
 }
 export interface Credentials {
-  op: 'login' | 'redeem'
+  op: 'login' | 'redeem' | 'connect'
   username?: string
   password?: string
   name: string
   url: string
   remember: boolean
   token?: string
+  code?: string
 }
 export interface Grant {
   token: string
+  expires: number
+}
+export interface ConnectionInvite {
+  code: string
   expires: number
 }
 export const GRANT_PREFIX = 'ruxhop:login:1:'
@@ -68,6 +74,8 @@ export interface BatchItem {
   size?: number
   status: 'queued' | 'sending' | 'done' | 'failed' | 'cancelled' | 'denied'
   error?: string
+  phase?: string
+  progress?: number
 }
 export interface Batch {
   id?: string

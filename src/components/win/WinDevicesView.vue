@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ArrowRight,
@@ -10,10 +10,18 @@ import {
   Laptop,
   Monitor,
   Plus,
+  Search,
   Smartphone,
   X,
 } from 'lucide-vue-next'
 import type { Device, Job } from '../../desktop'
+import type { Batch } from '../../account'
+import { useCardReorder } from '../../composables/useCardReorder'
+import { highlightDeviceName, useDeviceFilter } from '../../composables/useDeviceFilter'
+import AppTooltip from '../AppTooltip.vue'
+import DeviceSearchBar from '../DeviceSearchBar.vue'
+import TransferBadge from '../TransferBadge.vue'
+import BatchActivity from '../BatchActivity.vue'
 import TransferStage, { type StageMode } from '../TransferStage.vue'
 
 const props = defineProps<{
@@ -26,6 +34,8 @@ const props = defineProps<{
   droppedPreview: string
   dragging: boolean
   stageDevice?: Device
+  batches: Batch[]
+  jobs: Job[]
   stageMode: StageMode
   stageDirection: 'send' | 'receive'
   stageActiveJob?: Job
@@ -54,10 +64,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   openCode: []
   openDevice: [device: Device]
+  reorderDevice: [fromId: string, toId: string]
   back: []
   pickFiles: []
   pickFolder: []
   cancelTransfer: []
+  cancelItem: [id: string, index: number]
   retryTransfer: []
   revealTransfer: []
   resetTransfer: []
@@ -68,10 +80,45 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const currentBatch = computed(() => props.batches.find(b => b.peer === props.stageDevice?.id))
 const menuOpen = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
+const searchBarRef = ref<{ focus: () => void } | null>(null)
 
 const hasPeers = computed(() => props.devices.length > 0)
+const {
+  searchOpen,
+  query: searchQuery,
+  filterMode,
+  hasActiveFilter,
+  filteredDevices,
+  resetFilter,
+  closeSearch,
+  toggleSearch,
+} = useDeviceFilter({
+  devices: () => props.devices,
+  isOnline: (device) => Boolean(device.online || device.centerOnline),
+  active: () => !props.stageDevice,
+  onFocusRequest: () => {
+    void nextTick(() => searchBarRef.value?.focus())
+  },
+})
+
+const cardReorder = useCardReorder({
+  enabled: () => props.devices.length > 1 && !hasActiveFilter.value,
+  onMove: (fromId, toId) => emit('reorderDevice', fromId, toId),
+})
+
+function onTileClick(device: Device) {
+  if (cardReorder.shouldIgnoreClick()) return
+  emit('openDevice', device)
+}
+
+function submitSearch() {
+  if (filteredDevices.value.length === 1 && filteredDevices.value[0]) {
+    emit('openDevice', filteredDevices.value[0])
+  }
+}
 
 function hardwareIcon(kind?: string) {
   if (kind === 'phone') return Smartphone
@@ -175,7 +222,14 @@ function triggerRemove(device: Device) {
     </div>
 
     <div class="win-detail-stage">
+      <BatchActivity
+        v-if="stageDirection === 'send' && currentBatch?.running && currentBatch.items.length > 1"
+        :batch="currentBatch" :jobs="jobs"
+        @stop="emit('cancelTransfer')"
+        @cancel-item="(id, index) => emit('cancelItem', id, index)"
+      />
       <TransferStage
+        v-else
         :peer-name="stageDevice.name"
         :peer-kind="stageDevice.kind"
         :peer-meta="deviceMeta(stageDevice)"
@@ -184,7 +238,7 @@ function triggerRemove(device: Device) {
         :incoming="stageDirection === 'receive'"
         :phase="stageActiveJob?.status"
         :file-name="stageActiveJob?.name || stageOutcome?.fileName"
-        :done-bytes="stageActiveJob?.done"
+        :done-bytes="stageActiveJob?.status === 'hashing' ? stageActiveJob.prepared : stageActiveJob?.done"
         :total-bytes="stageActiveJob?.size || stageOutcome?.totalBytes"
         :batch-id="stageBatchMeta.id"
         :batch-kind="stageBatchMeta.kind"
@@ -216,11 +270,37 @@ function triggerRemove(device: Device) {
   <section v-else class="win-scroll">
     <div class="win-page-head win-stagger-1">
       <h1 class="win-page-title">{{ t('navDevices') }}</h1>
-      <button v-if="hasPeers" type="button" class="win-soft-btn win-add-btn" @click="emit('openCode')">
-        <Plus />
-        <span>{{ t('invite') }}</span>
-      </button>
+      <div v-if="hasPeers" class="win-head-actions">
+        <AppTooltip :content="t('deviceSearch')">
+          <button
+            type="button"
+            class="win-soft-btn win-search-toggle"
+            :class="{ 'is-active': searchOpen }"
+            :aria-label="t('deviceSearch')"
+            :aria-pressed="searchOpen"
+            @click="toggleSearch"
+          >
+            <Search />
+          </button>
+        </AppTooltip>
+        <button type="button" class="win-soft-btn win-add-btn" @click="emit('openCode')">
+          <Plus />
+          <span>{{ t('invite') }}</span>
+        </button>
+      </div>
     </div>
+
+    <DeviceSearchBar
+      v-if="hasPeers"
+      ref="searchBarRef"
+      :open="searchOpen"
+      :query="searchQuery"
+      :mode="filterMode"
+      @update:query="searchQuery = $event"
+      @update:mode="filterMode = $event"
+      @submit="submitSearch"
+      @close="closeSearch"
+    />
 
     <div v-if="dropped.length" class="win-drop-banner win-stagger-1" :title="droppedPreview">
       <div class="win-drop-lead">
@@ -237,56 +317,83 @@ function triggerRemove(device: Device) {
       </button>
     </div>
 
-    <div v-if="hasPeers" class="win-device-grid win-stagger-2">
-      <!-- Local Device Tile -->
-      <div class="win-tile">
-        <div class="win-tile-top">
-          <div class="win-tile-icon is-self">
-            <Monitor />
-          </div>
-          <span class="win-self-pill">{{ t('thisDevice') }}</span>
-        </div>
-        <div class="win-tile-foot">
-          <div class="win-tile-name">{{ localName }}</div>
-          <div class="win-tile-sub">
-            <span class="win-status-dot is-online" />
-            <span>{{ t('online') }}</span>
-          </div>
-        </div>
+    <template v-if="hasPeers">
+      <div v-if="!filteredDevices.length" class="win-no-match">
+        <span class="win-empty-label">{{ t('deviceNoMatch') }}</span>
+        <button type="button" class="win-soft-btn win-reset-filter-btn" @click="resetFilter">
+          {{ t('deviceClearSearch') }}
+        </button>
       </div>
 
-      <!-- Peer Device Tiles -->
-      <button
-        v-for="device in devices"
-        :key="device.id"
-        type="button"
-        class="win-tile is-interactive"
-        :class="{ 'is-offline': !device.online && !device.centerOnline }"
-        @click="emit('openDevice', device)"
+      <TransitionGroup
+        v-else
+        tag="div"
+        name="win-card-move"
+        :css="Boolean(cardReorder.draggingId.value)"
+        class="win-device-grid"
+        :class="{ 'is-reordering': Boolean(cardReorder.draggingId.value) }"
       >
-        <div class="win-tile-top">
-          <div class="win-tile-icon">
-            <component :is="hardwareIcon(device.kind)" />
+        <!-- Local Device Tile (fixed slot 0, hidden while filtering to focus target devices) -->
+        <div v-if="!hasActiveFilter" key="__local__" class="win-tile">
+          <div class="win-tile-top">
+            <div class="win-tile-icon is-self">
+              <Monitor />
+            </div>
+            <span class="win-self-pill">{{ t('thisDevice') }}</span>
           </div>
-        </div>
-        <div class="win-tile-foot-row">
           <div class="win-tile-foot">
-            <div class="win-tile-name">{{ device.name }}</div>
+            <div class="win-tile-name">{{ localName }}</div>
             <div class="win-tile-sub">
-              <span
-                class="win-status-dot"
-                :class="{
-                  'is-online': device.online && Boolean(device.route),
-                  'is-checking': !device.online && !device.centerOnline && device.probing && !device.last,
-                }"
-              />
-              <span>{{ deviceMeta(device) }}</span>
+              <span class="win-status-dot is-online" />
+              <span>{{ t('online') }}</span>
             </div>
           </div>
-          <ArrowRight class="win-tile-arrow" />
         </div>
-      </button>
-    </div>
+
+        <!-- Peer Device Tiles (draggable to reorder when unfiltered) -->
+        <button
+          v-for="device in filteredDevices"
+          :key="device.id"
+          :data-reorder-id="device.id"
+          type="button"
+          class="win-tile is-interactive"
+          :class="{
+            'is-offline': !device.online && !device.centerOnline,
+            'is-dragging': cardReorder.draggingId.value === device.id,
+          }"
+          @pointerdown="cardReorder.onPointerDown($event, device.id)"
+          @click="onTileClick(device)"
+        >
+          <div class="win-tile-top">
+            <div class="win-tile-icon">
+              <component :is="hardwareIcon(device.kind)" />
+            </div>
+            <TransferBadge :peer="device.id" :batch="batches.find(b => b.peer === device.id)" :jobs="jobs" />
+          </div>
+          <div class="win-tile-foot-row">
+            <div class="win-tile-foot">
+              <div class="win-tile-name">
+                <template v-for="(part, idx) in highlightDeviceName(device.name, searchQuery)" :key="idx">
+                  <mark v-if="part.match" class="win-match-mark">{{ part.text }}</mark>
+                  <template v-else>{{ part.text }}</template>
+                </template>
+              </div>
+              <div class="win-tile-sub">
+                <span
+                  class="win-status-dot"
+                  :class="{
+                    'is-online': device.online && Boolean(device.route),
+                    'is-checking': !device.online && !device.centerOnline && device.probing && !device.last,
+                  }"
+                />
+                <span>{{ deviceMeta(device) }}</span>
+              </div>
+            </div>
+            <ArrowRight class="win-tile-arrow" />
+          </div>
+        </button>
+      </TransitionGroup>
+    </template>
 
     <!-- Calm Single Empty State -->
     <template v-else>
@@ -318,6 +425,29 @@ function triggerRemove(device: Device) {
 </template>
 
 <style scoped>
+.win-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.win-search-toggle {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--win-ink-2);
+}
+
+.win-search-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.win-search-toggle.is-active {
+  background: var(--win-soft-hover);
+  color: var(--win-ink);
+}
+
 .win-add-btn {
   height: 32px;
   padding: 0 13px;
@@ -328,6 +458,27 @@ function triggerRemove(device: Device) {
 .win-add-btn svg {
   width: 14px;
   height: 14px;
+}
+
+.win-no-match {
+  padding: 48px 12px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.win-reset-filter-btn {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+.win-match-mark {
+  background: var(--win-accent-soft);
+  color: var(--win-accent);
+  border-radius: 4px;
+  padding: 0 2px;
 }
 
 .win-drop-banner {

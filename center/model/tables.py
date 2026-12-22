@@ -33,6 +33,14 @@ class Grant(Base):
     until: Mapped[int] = mapped_column(BigInteger)
 
 
+class RegistrationReceipt(Base):
+    __tablename__ = "registration_receipts"
+    grant_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(64))
+    registration: Mapped[str] = mapped_column(String(32))
+    until: Mapped[int] = mapped_column(BigInteger, index=True)
+
+
 class UsedNonce(Base):
     __tablename__ = "used_nonces"
     nonce: Mapped[str] = mapped_column(String(32), primary_key=True)

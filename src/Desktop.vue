@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { UploadCloud } from 'lucide-vue-next'
 import QRCode from 'qrcode'
 import { invoke } from '@tauri-apps/api/core'
-import type { Credentials, Grant, LinkProof } from './account'
+import type { Center, ConnectionInvite, Credentials, LinkProof } from './account'
 import type { ClipboardDisplayItem } from './components/ClipboardPanel.vue'
 import DesktopModals from './components/DesktopModals.vue'
 import type { StageMode } from './components/TransferStage.vue'
@@ -12,11 +12,14 @@ import WinDesktopWorkspace from './components/win/WinDesktopWorkspace.vue'
 import type { WinNavKey } from './components/win/WinShell.vue'
 import { isMacDesktop, useChrome } from './chrome'
 import { useAutoRefresh } from './composables/useAutoRefresh'
+import { useDesktopGrants } from './composables/useDesktopGrants'
 import { useDeviceOrder } from './composables/useDeviceOrder'
 import { useIncomingBatch, incomingReceipts, type IncomingBatchResult } from './composables/useIncomingBatch'
+import { incomingBytes, summarizeBatch } from './utils/transfers'
 import { sendOutcome } from './utils/sendOutcome'
 import { useDesktop, type Device, type Job } from './desktop'
-import { centerLinkContext, normalizeCenterUrl } from './composables/useServiceConfig'
+import { centerLinkContext, normalizeCenterUrl, useServiceConfig } from './composables/useServiceConfig'
+import { connectionLink, parseConnectionCode } from './utils/connectionCode'
 import { linkLabel } from './utils/links'
 import { size } from './i18n'
 import { formatMiddleEllipsis, groupByDate } from './utils/format'
@@ -26,11 +29,13 @@ const emit = defineEmits<{ 'update:settingsOpen': [value: boolean] }>()
 
 const {
   view: v,
+  updateView,
   message,
   clock,
   pending: req,
   host,
   sending,
+  isSending,
   dropped,
   droppedSize,
   droppedApprox,
@@ -55,14 +60,17 @@ const mac = isMacDesktop()
 const activeNav = ref<WinNavKey>('home')
 const clipboardUnread = ref(0)
 const clipboardSending = ref(false)
+let signingIn = false
 const loggingOut = ref(false)
 const logoutError = ref('')
+let unconfirmedLogout: Pick<Center, 'url' | 'account'> | undefined
 const panel = ref('')
 const selected = ref<Device>()
 const alias = ref('')
 const auto = ref(false)
 const joinTicket = ref('')
 const qr = ref('')
+const { activeCenterUrl } = useServiceConfig()
 
 // Immersive transfer stage state
 const stagePeerId = ref('')
@@ -95,8 +103,11 @@ function closeSettings() {
 const activeJobs = computed(() => v.value?.jobs ?? [])
 const recentJobs = computed(() => v.value?.recent ?? [])
 const groupedRecentJobs = computed(() => groupByDate(recentJobs.value))
+const stageBatch = computed(() => v.value?.batches?.find(batch => batch.peer === stagePeerId.value))
 const sendingJob = computed(() => activeJobs.value.find((j) => !j.incoming))
-const incomingJob = computed(() => activeJobs.value.find((j) => j.incoming))
+const incomingJob = computed(() =>
+  activeJobs.value.find(j => j.incoming && j.peer === stagePeerId.value) ||
+  activeJobs.value.find(j => j.incoming))
 
 const clipboardItems = computed<ClipboardDisplayItem[]>(() =>
   (v.value?.clipboard ?? []).map((item) => ({
@@ -165,18 +176,16 @@ const droppedPreview = computed(() => {
 const stageDevice = computed(() => devices.value.find((d) => d.id === stagePeerId.value))
 const stageActiveJob = computed(() => {
   if (!stagePeerId.value) return undefined
-  if (stageDirection.value === 'receive') {
-    return incomingJob.value?.peer === stagePeerId.value ? incomingJob.value : undefined
-  }
-  return sendingJob.value?.peer === stagePeerId.value ? sendingJob.value : undefined
+  const matching = activeJobs.value.filter(job => job.peer === stagePeerId.value &&
+    job.incoming === (stageDirection.value === 'receive'))
+  return matching.find(job => job.status === 'sending' || job.status === 'receiving') ?? matching[0]
 })
 
 const stageMode = computed<StageMode>(() => {
   if (stageActiveJob.value) return 'active'
   if (
     stageDirection.value === 'send' &&
-    v.value?.batch?.running &&
-    v.value.batch.peer === stagePeerId.value
+    stageBatch.value?.running
   ) {
     return 'active'
   }
@@ -195,9 +204,9 @@ const stageBatchMeta = computed(() => {
   if (stageDirection.value === 'receive') {
     const job = stageActiveJob.value
     const info = job?.batch
-    if (info && info.count > 1) {
+    if (job && info && info.count > 1) {
       const totalBytes = Math.max(info.totalBytes, info.offsetBytes + (job?.size || 0))
-      const doneBytes = Math.min(totalBytes, info.offsetBytes + (job?.done || 0))
+      const doneBytes = Math.min(totalBytes, incomingBytes(job, activeJobs.value, recentJobs.value))
       return {
         id: info.id,
         index: info.index,
@@ -221,27 +230,9 @@ const stageBatchMeta = computed(() => {
     return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
   }
 
-  const b = v.value?.batch
-  if (!b || b.peer !== stagePeerId.value) {
-    return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
-  }
-  const count = b.items.length
-  const sendingIdx = b.items.findIndex((i) => i.status === 'sending')
-  const doneCount = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
-  const index = sendingIdx >= 0 ? sendingIdx + 1 : Math.min(doneCount + 1, count)
-  const job = stageActiveJob.value
-  const activeContribution =
-    job && (job.status === 'sending' || job.status === 'verifying') ? job.done : 0
-  const totalBytes = Math.max(b.totalBytes || 0, (b.doneBytes || 0) + (job?.size || 0))
-  const doneBytes = Math.min(totalBytes, (b.doneBytes || 0) + activeContribution)
-  return {
-    id: b.id,
-    index,
-    count,
-    kind: b.kind,
-    doneBytes,
-    totalBytes,
-  }
+  const b = stageBatch.value
+  return b ? summarizeBatch(b, activeJobs.value)
+    : { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
 })
 
 // Background mini-pill when user backed out of an active transfer
@@ -262,17 +253,17 @@ useAutoRefresh(
     activeNav.value === 'devices' &&
     !props.settingsOpen,
   () => {
-    if (v.value?.center) void act('refreshDirectory')
-    void act('refresh')
+    void act('resume')
   },
   activeNav,
+  800,
 )
 
 watch(
   () =>
     activeNav.value === 'devices' &&
     !props.settingsOpen &&
-    Boolean(v.value?.center && !v.value.center.blocked),
+    Boolean(v.value?.center && !v.value.center.blocked && !v.value.center.watchEnabled),
   (visible, _previous, onCleanup) => {
     if (!visible) return
     // Ask the background heartbeat for a roster without blocking sign-in or sign-out.
@@ -339,46 +330,76 @@ async function linkIdentity({ proof, provider }: LinkProof) {
 }
 
 async function signIn(data: Credentials) {
-  const previous = v.value?.center
+  if (signingIn || loggingOut.value) throw 'busy'
+  signingIn = true
   try {
-    await center(data)
-  } catch (error) {
-    // The registration can be stored before a subsequent transport rebind fails.
-    await act('view')
-    const current = v.value?.center
-    if (
-      (previous && !previous.blocked) ||
-      !current ||
-      current.blocked ||
-      current.url !== normalizeCenterUrl(data.url)
-    ) {
-      throw error
-    }
-  }
-  closeSettings()
-  close()
-  void act('refresh')
-  if (!v.value?.internet) panel.value = 'internet'
-}
-
-async function logout() {
-  if (v.value?.center) {
+    const previous = v.value?.center
+    clearGrants()
     try {
-      if (v.value.center.blocked) await center({ op: 'leave' })
-      else await center({ op: 'remove', target: v.value.id })
+      await center(data)
     } catch (error) {
+      // The registration can be stored before a subsequent transport rebind fails.
       await act('view')
-      if (v.value?.center?.blocked && error === 'removed') {
-        await center({ op: 'leave' })
-      } else if (v.value?.center) {
+      const current = v.value?.center
+      if (
+        (previous && !previous.blocked) ||
+        !current ||
+        current.blocked ||
+        current.url !== normalizeCenterUrl(data.url)
+      ) {
         throw error
       }
     }
+    unconfirmedLogout = undefined
+    closeSettings()
+    close()
+    void act('refresh')
+    if (!v.value?.internet) panel.value = 'internet'
+  } finally {
+    signingIn = false
   }
-  stagePeerId.value = ''
-  closeSettings()
-  if (panel.value === 'logout') panel.value = ''
-  else close()
+}
+
+function sameCenterAccount(first: Pick<Center, 'url' | 'account'>, second: Center) {
+  return first.url === second.url && first.account === second.account
+}
+
+async function logout(fromBackground = false) {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  clearGrants()
+  try {
+    const view = v.value
+    if (view?.center) {
+      const session = view.center
+      const request = session.blocked ? { op: 'leave' } : { op: 'remove', target: view.id }
+      try {
+        await updateView('center', { request })
+      } catch (error) {
+        if (!session.blocked && (error === 'centerTimeout' || error === 'centerOffline')) {
+          unconfirmedLogout = { url: session.url, account: session.account }
+        }
+        if (!(await act('view'))) throw error
+        const current = v.value?.center
+        if (current) {
+          if (!session.blocked && current.blocked && sameCenterAccount(session, current)) {
+            await updateView('center', { request: { op: 'leave' } })
+          } else {
+            throw error
+          }
+        }
+      }
+    }
+    unconfirmedLogout = undefined
+    stagePeerId.value = ''
+    closeSettings()
+    if (panel.value === 'logout') {
+      logoutError.value = ''
+      panel.value = ''
+    } else if (!fromBackground) close()
+  } finally {
+    loggingOut.value = false
+  }
 }
 
 function requestLogout() {
@@ -386,26 +407,47 @@ function requestLogout() {
   panel.value = 'logout'
 }
 
+function logoutErrorMessage(error: unknown) {
+  if (unconfirmedLogout && (error === 'centerTimeout' || error === 'centerOffline')) {
+    return t('signOutUnconfirmed')
+  }
+  const key = typeof error === 'string' ? `error.${error}` : ''
+  return t(key && error !== 'failed' && te(key) ? key : 'signOutFailed')
+}
+
 async function confirmLogout() {
   if (loggingOut.value) return
   logoutError.value = ''
-  loggingOut.value = true
   try {
     await logout()
   } catch (error) {
-    const key = typeof error === 'string' ? `error.${error}` : ''
-    logoutError.value = t(key && error !== 'failed' && te(key) ? key : 'signOutFailed')
-  } finally {
-    loggingOut.value = false
+    logoutError.value = logoutErrorMessage(error)
   }
 }
 
 watch(
   () => v.value?.center,
   (current, previous) => {
-    if (previous && !current && panel.value === 'logout') {
-      logoutError.value = ''
-      panel.value = ''
+    if (loggingOut.value) return
+    if (!current) {
+      unconfirmedLogout = undefined
+      if (previous && panel.value === 'logout') {
+        logoutError.value = ''
+        panel.value = ''
+      }
+    } else if (unconfirmedLogout && current.blocked && sameCenterAccount(unconfirmedLogout, current)) {
+      // A background roster check can confirm a removal after the dialog timed out.
+      const pending = unconfirmedLogout
+      unconfirmedLogout = undefined
+      void logout(true).catch((error) => {
+        if (error === 'busy' && v.value?.center?.blocked && sameCenterAccount(pending, v.value.center)) {
+          unconfirmedLogout = pending
+        } else if (panel.value === 'logout') {
+          logoutError.value = logoutErrorMessage(error)
+        } else {
+          notify(logoutErrorMessage(error))
+        }
+      })
     }
   },
 )
@@ -422,8 +464,7 @@ function problem(e: unknown) {
 }
 
 async function refresh() {
-  if (v.value?.center) await center({ op: 'list' }).catch(problem)
-  await act('refresh')
+  await act('resume')
 }
 
 async function rename(nextName: string) {
@@ -433,7 +474,10 @@ async function rename(nextName: string) {
 const updatePool = async (community: boolean) => {
   await center({ op: 'pool', community })
 }
-const issue = () => center<Grant>({ op: 'grant' })
+const { issue, clear: clearGrants } = useDesktopGrants(
+  () => v.value,
+  () => invoke<ConnectionInvite>('device', { args: { op: 'center', request: { op: 'connection' } } }),
+)
 const fmt = (secs: number) =>
   new Date(secs * 1000).toLocaleString(locale.value, {
     month: 'short',
@@ -526,16 +570,33 @@ function canRevealJob(job: Job) {
   return Boolean(job.path) || (job.incoming && job.status === 'done')
 }
 
+function reorderDevices(fromId: string, toId: string) {
+  devices.move(fromId, toId)
+}
+
+async function copyJobImage(id: string) {
+  if (await act('historyCopyImage', { id })) {
+    notify(t('imageCopied'))
+  }
+}
+
+async function copyJobPath(id: string) {
+  if (await act('historyCopyPath', { id })) {
+    notify(t('pathCopied'))
+  }
+}
+
 function openStage(item: Device) {
   closeSettings()
   stagePeerId.value = item.id
   stageOutcome.value = undefined
-  if (incomingJob.value?.peer === item.id) {
+  if (!item.online) void act('refresh')
+  if (!isSending(item.id) && !dropped.value.length && activeJobs.value.some(j => j.incoming && j.peer === item.id)) {
     stageDirection.value = 'receive'
   } else {
     stageDirection.value = 'send'
   }
-  if (dropped.value.length && !sending.value) {
+  if (dropped.value.length && !isSending(item.id)) {
     void send('drop', item.id)
   }
 }
@@ -550,26 +611,21 @@ function openMiniJob() {
 
 function leaveStage() {
   clearIncomingBatch()
-  const shouldClearBatch =
-    v.value?.batch && !v.value.batch.running && v.value.batch.peer === stagePeerId.value
   stagePeerId.value = ''
   stageOutcome.value = undefined
-  if (shouldClearBatch) {
-    void act('batchClear')
-  }
 }
 
 function resetStage() {
   clearIncomingBatch()
   stageOutcome.value = undefined
   stageDirection.value = 'send'
-  if (v.value?.batch && !v.value.batch.running) {
-    void act('batchClear')
+  if (stageBatch.value && !stageBatch.value.running) {
+    void act('batchClear', { id: stagePeerId.value, batchId: stageBatch.value.id })
   }
 }
 
 function stagePick(op: 'pick' | 'folder') {
-  if (!stagePeerId.value || sending.value) return
+  if (!stagePeerId.value || isSending(stagePeerId.value)) return
   clearIncomingBatch()
   stageOutcome.value = undefined
   stageDirection.value = 'send'
@@ -578,12 +634,10 @@ function stagePick(op: 'pick' | 'folder') {
 
 function stageCancel() {
   clearIncomingBatch()
-  if (stageDirection.value === 'receive' && incomingJob.value) {
-    void act('cancel', { id: incomingJob.value.id })
-  } else if (v.value?.batch?.running) {
-    void act('batchStop')
-  } else if (sendingJob.value) {
-    void act('cancel', { id: sendingJob.value.id })
+  if (stageDirection.value === 'send' && stageBatch.value?.running) {
+    void act('batchStop', { id: stageBatch.value.id })
+  } else if (stageActiveJob.value) {
+    void act('cancelBatch', { id: stageActiveJob.value.id })
   }
 }
 
@@ -616,7 +670,31 @@ async function ensureLanCode(fresh = false): Promise<boolean> {
     const localName = preferredLoginName.value || t('defaultName')
     if (!(await act('create', { name: localName, kind: 'desktop' }))) return false
   }
+  if (v.value?.internet && activeCenterUrl.value) {
+    try {
+      await center({ op: 'connectionPeer', url: normalizeCenterUrl(activeCenterUrl.value), fresh })
+      return true
+    } catch {
+      await act('view')
+      if (v.value?.invite && !v.value.invite.guest) return true
+    }
+  }
   return act(fresh ? 'invite' : 'keepInvite')
+}
+
+async function connectShort(code: string, name: string, origin?: string) {
+  const address = origin ?? v.value?.center?.url ?? activeCenterUrl.value
+  let url: string | undefined
+  try {
+    if (address) url = normalizeCenterUrl(address)
+  } catch (error) {
+    if (origin) throw error
+  }
+  const result = await center<{ guest?: boolean }>({
+    op: 'connect', url, code, name, kind: 'desktop', centerOnly: Boolean(origin),
+  })
+  if (result.guest && url) await openExternal(connectionLink(url, code))
+  return true
 }
 
 async function joinWithTicket(ticket: string) {
@@ -633,22 +711,38 @@ function close() {
 }
 
 async function inviteGuest() {
-  if (await act('invite')) panel.value = 'invite'
+  try {
+    const address = v.value?.center?.url ?? activeCenterUrl.value
+    await center({ op: 'connectionPeer', url: normalizeCenterUrl(address), guest: true, fresh: true })
+    panel.value = 'invite'
+  } catch (error) {
+    const key = typeof error === 'string' && te('error.' + error) ? 'error.' + error : 'error.failed'
+    notify(t(key))
+  }
 }
 
 async function submitJoin() {
   const ticket = joinTicket.value.trim()
   if (!ticket) return
   const localName = v.value?.me?.trim() || preferredLoginName.value || t('defaultName')
-  if (await act('join', { name: localName, kind: 'desktop', ticket })) {
-    joinTicket.value = ''
-    panel.value = ''
+  try {
+    const parsed = parseConnectionCode(ticket)
+    const joined = parsed?.kind === 'short'
+      ? await connectShort(parsed.code, localName, parsed.url)
+      : await joinWithTicket(parsed?.kind === 'lan' ? parsed.code : ticket)
+    if (joined) {
+      joinTicket.value = ''
+      panel.value = ''
+    }
+  } catch (error) {
+    const key = typeof error === 'string' && te('error.' + error) ? 'error.' + error : 'error.failed'
+    notify(t(key))
   }
 }
 
 async function copy() {
   try {
-    await navigator.clipboard.writeText(v.value?.invite?.ticket ?? '')
+    await navigator.clipboard.writeText(v.value?.invite?.code ?? '')
     notify(t('copied'))
   } catch {
     notify(t('error.failed'))
@@ -701,6 +795,8 @@ const modalTitle = computed(() => {
 
 // A receipt may arrive before the first progress snapshot for a small photo.
 function showIncoming(job: Job) {
+  if ((stagePeerId.value && (stagePeerId.value !== job.peer || stageDirection.value === 'send')) ||
+      (!stagePeerId.value && sending.value) || activeNav.value !== 'devices' || props.settingsOpen || panel.value) return
   closeSettings()
   close()
   stagePeerId.value = job.peer
@@ -714,7 +810,8 @@ function showBatchResult(result: IncomingBatchResult) {
 
 const receipts = incomingReceipts((job) => {
   const successful = job.status === 'done'
-  const active = incomingJob.value
+  const active = activeJobs.value.find(j => j.incoming && j.peer === job.peer && j.id !== job.id &&
+    !receipts.completed(j.id) && j.batch?.id === job.batch?.id)
   const visible = lastIncomingJobId !== job.id ||
     (stageDirection.value === 'receive' && stagePeerId.value === job.peer)
   const result = finishIncomingBatchItem(
@@ -724,8 +821,9 @@ const receipts = incomingReceipts((job) => {
     },
     successful,
   )
-  if (!visible || (active && active.id !== job.id && !receipts.completed(active.id))) return
+  if (!visible || active) return
   if (lastIncomingJobId !== job.id) showIncoming(job)
+  if (stagePeerId.value !== job.peer || stageDirection.value !== 'receive') return
   if (result) {
     showBatchResult(result)
   } else if (!successful || !job.batch || job.batch.count <= 1) {
@@ -752,9 +850,9 @@ watch(v, (view) => {
 })
 
 watch(
-  [() => v.value?.batch?.id, () => v.value?.batch?.running, () => sending.value],
+  [() => stageBatch.value?.id, () => stageBatch.value?.running, () => isSending(stagePeerId.value)],
   ([id, running], [previous, wasRunning, wasSending]) => {
-    const b = v.value?.batch
+    const b = stageBatch.value
     if (!b || stageDirection.value !== 'send' || b.peer !== stagePeerId.value) return
     if (running) {
       stageOutcome.value = undefined
@@ -765,7 +863,10 @@ watch(
 )
 
 watch(
-  () => v.value?.invite?.ticket,
+  () => {
+    const invite = v.value?.invite
+    return invite?.url ? connectionLink(invite.url, invite.code) : invite?.ticket
+  },
   async (data) => {
     if (!data) {
       qr.value = ''
@@ -789,6 +890,11 @@ watch(
   (blocked) => {
     if (blocked) {
       stagePeerId.value = ''
+      if (panel.value === 'logout' && logoutError.value) {
+        // A later roster can confirm the removal after both requests timed out.
+        void confirmLogout()
+        return
+      }
       close()
     }
   },
@@ -796,7 +902,7 @@ watch(
 
 watch(dropped, (list) => {
   if (!list.length) return
-  if (dropSource.value === 'drop' && stagePeerId.value && !sending.value) {
+  if (dropSource.value === 'drop' && stagePeerId.value && !isSending(stagePeerId.value)) {
     stageOutcome.value = undefined
     stageDirection.value = 'send'
     void send('drop', stagePeerId.value)
@@ -821,6 +927,7 @@ watch(
 <template>
   <WinDesktopWorkspace
     :mac="mac"
+    :logging-out="loggingOut"
     :modal-open="Boolean(req || panel)"
     :view="v"
     :devices="devices"
@@ -862,12 +969,14 @@ watch(
     :rename="rename"
     :logout="logout"
     :join-with-ticket="joinWithTicket"
+    :connect-short="connectShort"
     :copy-clipboard="handleCopyClipboard"
     @update:settings-open="emit('update:settingsOpen', $event)"
     @nav-change="(nav) => (activeNav = nav)"
     @refresh="refresh"
     @clear-clipboard-unread="clipboardUnread = 0"
     @open-device="openStage"
+    @reorder-device="reorderDevices"
     @leave-stage="leaveStage"
     @pick-files="stagePick('pick')"
     @pick-folder="stagePick('folder')"
@@ -885,8 +994,13 @@ watch(
     @remove-clipboard="handleRemoveClipboard"
     @clear-clipboard="handleClearClipboard"
     @clipboard-error="problem"
+    @cancel-item="(id, index) => act('batchCancelItem', { id, index })"
+    @stop-batch="(id) => act('batchStop', { id })"
+    @retry-batch="(peer) => send('batchRetry', peer)"
     @cancel-job="(id) => act('cancel', { id })"
     @reveal-job="(id) => act('reveal', { id })"
+    @copy-job-image="copyJobImage"
+    @copy-job-path="copyJobPath"
     @delete-job="(id) => act('removeHistory', { id })"
     @request-clear-history="panel = 'clear'"
     @toggle-network="network"

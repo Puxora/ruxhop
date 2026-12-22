@@ -71,8 +71,8 @@
 "signOut" = "Sign out";
 "signingOut" = "Signing out…";
 "passwordLogin" = "Password";
-"codeLogin" = "Code";
-"pasteGrant" = "Paste sign-in code";
+"codeLogin" = "Connection code";
+"pasteGrant" = "Enter the 9-digit connection code";
 "scanAccount" = "Scan sign-in code";
 "invalidGrant" = "Use a sign-in code from the device center.";
 "grantTitle" = "Authorize a device";
@@ -81,6 +81,8 @@
 "address" = "Enter a valid HTTP or HTTPS device center URL.";
 "removed" = "Authorization expired. Sign in again.";
 "centerOffline" = "Device center unavailable.";
+"centerTimeout" = "The device center took too long to respond. Try again.";
+"registrationPending" = "Device registration is unconfirmed. Try again.";
 "credentials" = "Invalid account, password or code.";
 "rate" = "Too many attempts. Try again later.";
 "conflict" = "Device registration conflict. Check your account.";
@@ -147,6 +149,7 @@
 "statusDenied" = "Declined";
 "statusCancelled" = "Cancelled";
 "statusDone" = "Complete";
+"sentCount" = "Sent %d/%d";
 "statusSending" = "Sending";
 "statusReceiving" = "Receiving";
 "statusHashing" = "Hashing";
@@ -194,12 +197,14 @@
 "toPeer" = "To %@";
 "fromPeer" = "From %@";
 "linked" = "Linked";
-"providerLinuxdo" = "Linux DO";
+"providerLinuxdo" = "LINUX DO";
 "providerGithub" = "GitHub";
+"providerGoogle" = "Google";
+"loginWithGoogle" = "Sign in with Google";
 "providerAccount" = "%@ account";
 "signOutConfirm" = "Sign out and remove this device?";
 "oauthSection" = "Sign in with";
-"loginWithLinuxdo" = "Sign in with Linux DO";
+"loginWithLinuxdo" = "Sign in with LINUX DO";
 "loginWithGithub" = "Sign in with GitHub";
 "oauthNotEnabled" = "This sign-in provider is not enabled on the center.";
 "oauthHttpsOnly" = "Third-party sign-in requires an HTTPS device center URL.";
@@ -208,7 +213,7 @@
 "orUseThirdParty" = "Or sign in with";
 "useCodeLogin" = "Use sign-in code";
 "usePasswordLogin" = "Use password";
-"codeLoginTitle" = "Sign in with code";
+"codeLoginTitle" = "Join with a connection code";
 "lanOnlyMode" = "Use LAN only";
 "joinDevice" = "Join device";
 "leaveGroup" = "Leave group";
@@ -216,7 +221,7 @@
 
 "tabConnect" = "Home";
 "connectHeading" = "Connect your devices";
-"connectPlaceholder" = "Enter 6-digit or connection code";
+"connectPlaceholder" = "Enter a 9-digit connection code";
 "connectAction" = "Connect";
 "refreshCode" = "Regenerate";
 "serviceSection" = "Service";
@@ -238,3 +243,14 @@
 "clipboardFilterImage" = "Image";
 "clipboardNoMatch" = "No matching clipboard items";
 "clipboardClearSearch" = "Reset filter";
+"deviceSearch" = "Search devices";
+"deviceSearchPlaceholder" = "Search device name or paste ID…";
+"deviceFilterAll" = "All";
+"deviceFilterOnline" = "Online";
+"deviceNoMatch" = "No matching devices";
+"deviceClearSearch" = "Reset filter";
+"copyImage" = "Copy Image";
+"imageCopied" = "Image copied";
+"moreActions" = "More actions";
+"etaSeconds" = "~%ds left";
+"etaMinutes" = "~%dm left";

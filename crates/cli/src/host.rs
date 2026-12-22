@@ -168,12 +168,22 @@ impl Host {
             } => {
                 ensure!(!app.busy() && self.role != Role::Foreground, "busy");
                 ensure!(
-                    matches!(credentials["op"].as_str(), Some("login" | "redeem")),
+                    matches!(
+                        credentials["op"].as_str(),
+                        Some("login" | "redeem" | "connect")
+                    ),
                     "invalid"
                 );
                 cfg.name = name.clone();
                 cfg.validate(&self.paths)?;
                 credentials["name"] = json!(name);
+                if credentials["op"] == "connect" {
+                    if let Some(internet) = internet {
+                        cfg.internet = internet;
+                    }
+                    self.apply(&mut rt, cfg).await?;
+                    return rt.engine.connection_action(credentials).await;
+                }
                 app.directory_action(credentials).await?;
                 self.queue.forget_tasks();
                 if let Some(internet) = internet {
@@ -257,11 +267,44 @@ impl Host {
                 ensure!(app.view()["center"].is_null(), "bound");
                 app.invite()?;
             }
+            Call::InviteConnection(url) => {
+                let view = app.view();
+                if !view["center"].is_null() {
+                    return app.connection_action(json!({"op":"connection"})).await;
+                }
+                if view["internet"] == true
+                    && let Some(url) = url
+                {
+                    match app
+                        .connection_action(json!({"op":"connectionPeer","url":url,"fresh":true}))
+                        .await
+                    {
+                        Ok(result) => return Ok(result),
+                        Err(error) if app.view()["invite"].is_null() => return Err(error),
+                        Err(_) => return Ok(app.view()["invite"].clone()),
+                    }
+                }
+                app.invite()?;
+                return Ok(app.view()["invite"].clone());
+            }
             Call::CancelInvite => {
                 app.action(json!({"op":"cancelInvite"}))?;
             }
             Call::Join(ticket, name) => {
                 app.begin_join(&ticket, &name, "desktop")?;
+            }
+            Call::Connect {
+                code,
+                name,
+                url,
+                center_only,
+            } => {
+                return app
+                    .connection_action(json!({
+                        "op":"connect","code":code,"name":name,"url":url,"centerOnly":center_only,
+                        "kind":"desktop",
+                    }))
+                    .await;
             }
             Call::Revoke(peer) => {
                 app.revoke(&peer)?;

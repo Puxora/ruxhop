@@ -17,10 +17,19 @@ struct RuxHopApp: App {
 @MainActor
 final class DeviceModel: ObservableObject {
     let client = DeviceClient()
+    private let localDiscovery = LocalConnectionDiscovery()
     @Published var state: DeviceState?
     @Published private(set) var startupError: String?
-    @Published var message: String?
-    @Published var sending = false
+    @Published var message: String? {
+        didSet {
+            if message != nil {
+                toastSeq += 1
+            }
+        }
+    }
+    @Published private(set) var toastSeq: Int = 0
+    @Published private(set) var sendingPeers: [String: (saved: Int, count: Int)] = [:]
+    var sending: Bool { !sendingPeers.isEmpty }
     @Published var reconnecting = false
     @Published var activeTab: MainTab = .home
     @Published var clipboardUnread = 0
@@ -80,6 +89,7 @@ final class DeviceModel: ObservableObject {
             initializedJobs = true
         }
         seenIncomingJobIDs = incomingIDs
+        localDiscovery.publish(next.center == nil ? next.invite : nil, id: next.id)
         state = next
     }
 
@@ -94,6 +104,42 @@ final class DeviceModel: ObservableObject {
         Task {
             do { apply(try await client.account(request)) }
             catch { show(error) }
+        }
+    }
+
+    func redeemGrant(url: String, token: String) async throws {
+        let name = state?.me?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let current = try await client.account([
+            "op": "redeem",
+            "url": url,
+            "token": token,
+            "name": name.isEmpty ? t("device") : name,
+            "remember": true,
+        ])
+        apply(current)
+        if !current.internet {
+            apply(try await client.start(share: false, network: true))
+        }
+        activeTab = .devices
+    }
+
+    func joinConnection(code: String, origin: String?) async throws {
+        let name = state?.me?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let url = origin ?? OAuthSession.normalizeOrigin(state?.center?.url ?? ServiceConfig.shared.activeCenterURL)
+        var request: [String: Any] = [
+            "op": "connect", "code": code, "name": name.isEmpty ? t("device") : name,
+            "kind": "phone", "centerOnly": origin != nil, "remember": true,
+        ]
+        if let url { request["url"] = url }
+        if origin == nil, state?.center == nil, let peer = await localDiscovery.find(code) {
+            request["local"] = ["id": peer.id, "hints": peer.hints]
+        }
+        let (next, guest) = try await client.connect(request)
+        apply(next)
+        if guest, let url, var link = URLComponents(string: url) {
+            link.path = "/"
+            link.fragment = "connect=\(code)"
+            if let value = link.url { UIApplication.shared.open(value) }
         }
     }
 
@@ -112,6 +158,16 @@ final class DeviceModel: ObservableObject {
         do {
             if state?.me == nil {
                 apply(try await client.call("create", ["name": t("device"), "kind": "phone"]))
+            }
+            if state?.internet == true,
+               let url = OAuthSession.normalizeOrigin(ServiceConfig.shared.activeCenterURL) {
+                do {
+                    apply(try await client.account(["op": "connectionPeer", "url": url, "fresh": fresh]))
+                    return true
+                } catch {
+                    apply(try await client.call("view"))
+                    if state?.invite != nil { return true }
+                }
             }
             apply(try await client.call(fresh ? "invite" : "keepInvite"))
             return true
@@ -139,7 +195,7 @@ final class DeviceModel: ObservableObject {
             catch { show(error) }
         }
         do {
-            apply(try await client.call("refresh"))
+            apply(try await client.call("resume"))
             try? await Task.sleep(nanoseconds: 900_000_000)
             guard !Task.isCancelled else { return }
             apply(try await client.call("view"))
@@ -152,10 +208,7 @@ final class DeviceModel: ObservableObject {
         let now = Date()
         guard now.timeIntervalSince(lastSilentRefreshAt) >= 3 else { return }
         lastSilentRefreshAt = now
-        if state?.center != nil, let updated = try? await client.account(["op": "list"]) {
-            apply(updated)
-        }
-        if let refreshed = try? await client.call("refresh") {
+        if let refreshed = try? await client.call("resume") {
             apply(refreshed)
         }
     }
@@ -226,7 +279,7 @@ final class DeviceModel: ObservableObject {
             guard !Task.isCancelled else { return }
 
             if coldResume && previousOnline > 0 {
-                _ = try? await client.call("refresh")
+                _ = try? await client.call("resume")
                 var resolved = initial
                 for _ in 0..<4 {
                     if resolved.devices.filter(\.online).count >= previousOnline { break }
@@ -239,11 +292,11 @@ final class DeviceModel: ObservableObject {
             } else {
                 reconnecting = false
                 apply(initial)
-                _ = try? await client.call("refresh")
+                _ = try? await client.call("resume")
             }
 
             while !Task.isCancelled {
-                try await Task.sleep(nanoseconds: 800_000_000)
+                try await Task.sleep(nanoseconds: sending || state?.jobs.isEmpty == false ? 300_000_000 : 550_000_000)
                 let next = try await client.call("view")
                 guard !Task.isCancelled else { return }
                 apply(next)
@@ -259,21 +312,21 @@ final class DeviceModel: ObservableObject {
     }
 
     func send(_ urls: [URL], to peer: String, cleanupFolder: URL? = nil) {
-        guard !sending, !urls.isEmpty else {
+        guard !urls.isEmpty, sendingPeers[peer] == nil else {
             if let cleanupFolder { try? FileManager.default.removeItem(at: cleanupFolder) }
             return
         }
-        sending = true
+        sendingPeers[peer] = (0, urls.count)
         activeTab = .transfers
         Task {
             defer {
-                sending = false
+                sendingPeers[peer] = nil
                 if let cleanupFolder { try? FileManager.default.removeItem(at: cleanupFolder) }
             }
             do {
-                let batch = FileBatch(urls)
-                for (index, file) in urls.enumerated() {
-                    try await client.send(file, to: peer, batch: batch.info(index))
+                let browser = state?.devices.first { $0.id == peer }?.kind == "web"
+                try await client.sendFiles(urls, to: peer, browser: browser) { _ in
+                    sendingPeers[peer]?.saved += 1
                 }
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 message = t("done")
@@ -363,13 +416,26 @@ struct DeviceHome: View {
                 r.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
             ].compactMap { $0 }.joined(separator: "\n"))
         }
-        .alert(
-            t("alert"),
-            isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })
-        ) {
-            Button(t("close"), role: .cancel) { model.message = nil }
-        } message: {
-            Text(model.message ?? "")
+        .overlay(alignment: .top) {
+            if let text = model.message, !text.isEmpty {
+                TopToastBanner(text: text) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        model.message = nil
+                    }
+                }
+                .padding(.top, 8)
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: model.message)
+        .task(id: model.toastSeq) {
+            guard model.message != nil else { return }
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                model.message = nil
+            }
         }
     }
 
@@ -407,5 +473,35 @@ struct DeviceHome: View {
                 }
                 .tag(MainTab.settings)
         }
+    }
+}
+
+private struct TopToastBanner: View {
+    let text: String
+    let dismiss: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+            .multilineTextAlignment(.center)
+            .lineLimit(3)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(
+                (colorScheme == .dark ? Color(white: 0.95) : Color(white: 0.11)),
+                in: Capsule()
+            )
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.18), radius: 14, y: 6)
+            .contentShape(Capsule())
+            .onTapGesture(perform: dismiss)
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onEnded { value in
+                        if value.translation.height < -10 { dismiss() }
+                    }
+            )
+            .accessibilityAddTraits(.isStaticText)
     }
 }

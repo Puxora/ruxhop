@@ -15,7 +15,9 @@ import {
 } from 'lucide-vue-next'
 import QRCode from 'qrcode'
 import AppTooltip from './components/AppTooltip.vue'
-import { encodeGrant, type Center, type Grant } from './account'
+import type { Center, ConnectionInvite } from './account'
+import { encodeConnectionCode, formatConnectionCode } from './utils/connectionCode'
+import { accountLabelFor } from './pool/providers'
 import { isOfficialCenterUrl } from './composables/useServiceConfig'
 import { formatMiddleEllipsis } from './utils/format'
 
@@ -23,7 +25,7 @@ const props = defineProps<{
   center: Center
   me: string
   deviceId?: string
-  issue: () => Promise<Grant>
+  issue: () => Promise<ConnectionInvite>
   rename: (v: string) => Promise<void>
   logout: () => Promise<void>
   busy?: boolean
@@ -52,23 +54,10 @@ const ttl = ref(0)
 let timer = 0
 let idCopyTimer = 0
 
-const GENERATED_ACCOUNT_RE = /^user-[0-9a-f]{20}$/i
-
 const shortDeviceId = computed(() => (props.deviceId ? formatMiddleEllipsis(props.deviceId, 6, 6) : ''))
-const displayAccount = computed(() => {
-  const handles = props.center.identities
-  const primary = handles?.linuxdo?.trim() || handles?.github?.trim()
-  if (primary) return primary
-  if (GENERATED_ACCOUNT_RE.test(props.center.account)) {
-    if (props.center.providers?.linuxdo) {
-      return t('auth.providerAccount', { name: t('auth.linuxdo') })
-    }
-    if (props.center.providers?.github) {
-      return t('auth.providerAccount', { name: t('auth.github') })
-    }
-  }
-  return props.center.account
-})
+const displayAccount = computed(() =>
+  accountLabelFor(props.center, id => t('auth.providerAccount', { name: t('auth.' + id) })),
+)
 const displayHost = computed(() => {
   if (isOfficialCenterUrl(props.center.url)) {
     return t('service.official')
@@ -103,7 +92,7 @@ async function perform(fn: () => Promise<void>) {
 
 async function make() {
   const grant = await props.issue()
-  const data = encodeGrant(props.center.url, grant.token)
+  const data = encodeConnectionCode(props.center.url, grant.code)
   const theme = getComputedStyle(document.documentElement)
   qr.value = await QRCode.toDataURL(data, {
     width: 420,
@@ -113,7 +102,7 @@ async function make() {
       light: theme.getPropertyValue('--qr-light').trim(),
     },
   })
-  code.value = data
+  code.value = grant.code
   const tick = () => {
     ttl.value = Math.max(0, grant.expires - Math.floor(Date.now() / 1000))
     if (!ttl.value) clear()
@@ -164,6 +153,7 @@ if (props.initialGrant) void perform(make)
         <div class="qr-frame">
           <img :alt="t('authorize')" :src="qr" />
         </div>
+        <strong class="verify-code">{{ formatConnectionCode(code) }}</strong>
         <div class="grant-meta">{{ t('grantHint', { n: ttl }) }}</div>
         <button
           v-if="inModal"

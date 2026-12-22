@@ -90,6 +90,52 @@ impl Batches {
 }
 
 impl Engine {
+    pub fn send_parallelism(&self, peer: &str) -> usize {
+        let s = self.lock();
+        // Older browser receivers own a single writable sink.
+        if s.member(peer).is_some_and(|m| m.kind == "web") {
+            return 1;
+        }
+        let route = self
+            .conns
+            .lock()
+            .ok()
+            .and_then(|map| map.get(peer).and_then(|c| c.snapshot().route));
+        match route {
+            Some("lan") => 4,
+            Some("direct") => 3,
+            _ => 2,
+        }
+    }
+
+    pub fn batch_started(&self, peer: &str) -> bool {
+        self.lock()
+            .jobs
+            .values()
+            .any(|j| !j.incoming && j.peer == peer && j.status == "sending")
+    }
+
+    pub fn cancel_outgoing(&self, peer: &str, batch: &str) {
+        self.cancel_outgoing_item(peer, batch, 0)
+    }
+
+    pub fn cancel_outgoing_item(&self, peer: &str, batch: &str, index: usize) {
+        let mut s = self.lock();
+        let ids: Vec<_> = s
+            .jobs
+            .values()
+            .filter(|j| {
+                !j.incoming
+                    && j.peer == peer
+                    && j.batch
+                        .as_ref()
+                        .is_some_and(|b| b.id == batch && (index == 0 || b.index as usize == index))
+            })
+            .map(|j| j.id.clone())
+            .collect();
+        s.cancelled.extend(ids);
+    }
+
     pub fn stage_batch(&self, peer: &str, id: &str, mut files: Vec<BatchFile>) {
         for file in &mut files {
             file.name = ruxhop_wire::filename::portable_name(&file.name);
@@ -106,6 +152,17 @@ impl Engine {
         let mut s = self.lock();
         let job = s.jobs.get(id).context("finished")?.clone();
         if whole && let Some(batch) = job.batch {
+            let matching: Vec<_> = s
+                .jobs
+                .values()
+                .filter(|other| {
+                    other.peer == job.peer
+                        && other.incoming == job.incoming
+                        && other.batch.as_ref().is_some_and(|v| v.id == batch.id)
+                })
+                .map(|j| j.id.clone())
+                .collect();
+            s.cancelled.extend(matching);
             s.batches.entry(&job.peer, job.incoming, &batch.id).stopped =
                 Some((batch.index, now()));
         }

@@ -136,6 +136,8 @@ pub struct Job {
     pub name: String,
     pub size: u64,
     pub done: u64,
+    #[serde(default)]
+    pub prepared: u64,
     pub incoming: bool,
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,19 +156,22 @@ pub struct Invite {
     pub ticket: Ticket,
     pub until: u64,
     pub locator: String,
+    pub guest_only: bool,
+    pub center_url: Option<String>,
 }
 #[derive(Default)]
 pub struct State {
     pub disconnected: bool,
     pub disk: Disk,
     pub pending: HashMap<String, Pending>,
+    pub connection_invite: Option<String>,
     pub jobs: HashMap<String, Job>,
     pub cancelled: HashSet<String>,
     pub batches: crate::batches::Batches,
     pub receiving: HashSet<String>,
     pub guests: HashMap<String, (Member, u64)>,
     pub active: HashMap<String, u64>,
-    pub probing: HashMap<String, std::time::Instant>,
+    pub probing: HashMap<String, (std::time::Instant, oneshot::Sender<()>)>,
     pub peer_directory_refresh_at: Option<std::time::Instant>,
     pub invite: Option<Invite>,
     pub joining: Option<String>,
@@ -253,13 +258,14 @@ impl Engine {
         }
         let invite = s.invite.as_ref().filter(|i| i.until > now()).map(|i| {
             json!({
-                "ticket":i.ticket.encode().ok(),"until":i.until,"code":i.locator
+                "ticket":i.ticket.encode().ok(),"until":i.until,"code":i.locator,
+                "guest":i.guest_only, "port":self.port(), "url":i.center_url
             })
         });
         let mut jobs: Vec<_> = s.jobs.values().collect();
         jobs.sort_by_key(|j| std::cmp::Reverse(j.time));
         json!({"id":me,"me":s.member(&me).map(|m|&m.name),"owner":group.map(|g|&g.owner),"revoked":revoked,
-            "center":center.map(|c|json!({"url":c.url,"account":c.account,"relay":c.relay,"pool":c.pool,"providers":c.providers,"identities":c.identities,"blocked":c.blocked,"expires":c.expires,"disconnected":s.disconnected})),
+            "center":center.map(|c|json!({"url":c.url,"account":c.account,"relay":c.relay,"pool":c.pool,"watchEnabled":c.presence.is_some(),"providers":c.providers,"identities":c.identities,"blocked":c.blocked,"temporary":c.temporary,"expires":c.expires,"disconnected":s.disconnected})),
             "internet":self.internet,"autoAll":s.disk.auto_all,"devices":devices,"invite":invite,"joining":s.joining,
             "requests":s.pending.values().map(|p|&p.details).collect::<Vec<_>>(),
             "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox,
@@ -305,6 +311,9 @@ impl Engine {
         Ok(())
     }
     pub fn invite(&self) -> Result<()> {
+        self.make_invite(false)
+    }
+    pub(crate) fn make_invite(&self, guest_only: bool) -> Result<()> {
         let mut s = self.lock();
         ensure!(s.can_invite(&self.id()), "owner");
         // Anonymous tickets use public discovery. A pinned relay requires an
@@ -322,18 +331,25 @@ impl Engine {
             nonce: hex::encode(rand::random::<[u8; 24]>()),
             hints: self.local_hints(),
         };
-        let locator = format!("{:06}", rand::random_range(0..1_000_000));
+        let locator = format!("{:09}", rand::random_range(0..1_000_000_000));
         s.invite = Some(Invite {
             ticket,
             until: now() + 300,
             locator,
+            guest_only,
+            center_url: None,
         });
+        self.rediscover
+            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
         Ok(())
     }
     pub fn keep_invite(&self) -> Result<()> {
         {
             let mut s = self.lock();
-            if s.invite.as_ref().is_some_and(|invite| invite.until > now()) {
+            if s.invite
+                .as_ref()
+                .is_some_and(|invite| !invite.guest_only && invite.until > now())
+            {
                 ensure!(s.can_invite(&self.id()), "owner");
                 ensure!(
                     s.disk.center.as_ref().is_none_or(|c| c.relay.is_none()),
@@ -612,6 +628,7 @@ impl Engine {
                 name: file.name.clone(),
                 size: file.size,
                 done: 0,
+                prepared: 0,
                 status: "denied".into(),
                 error: Some(reason.code().into()),
                 time: now(),

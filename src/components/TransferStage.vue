@@ -71,7 +71,9 @@ const tracker = createSpeedTracker()
 const speedText = ref('')
 const etaSeconds = ref<number | null>(null)
 
-const isProblem = computed(() => ['failed', 'cancelled', 'denied'].includes(props.mode))
+const isCancelled = computed(() => props.mode === 'cancelled')
+const isError = computed(() => props.mode === 'failed' || props.mode === 'denied')
+const isProblem = computed(() => isError.value || isCancelled.value)
 const isActive = computed(() => props.mode === 'active')
 const batchCount = computed(() => Math.max(1, props.itemCount || 1))
 const isMultiBatch = computed(() => batchCount.value > 1)
@@ -90,6 +92,7 @@ const isDataTransferring = computed(
     isActive.value &&
     (props.phase === 'sending' ||
       props.phase === 'receiving' ||
+      (props.phase === 'hashing' && displayTotalBytes.value > 0) ||
       (isMultiBatch.value && displayDoneBytes.value > 0)),
 )
 const isIndeterminate = computed(() => isActive.value && !isDataTransferring.value)
@@ -151,7 +154,8 @@ const deviceType = computed<'phone' | 'web' | 'desktop'>(() => {
 
 const pillState = computed(() => {
   if (props.mode === 'done') return 'is-done'
-  if (isProblem.value) return 'is-danger'
+  if (isCancelled.value) return 'is-muted'
+  if (isError.value) return 'is-danger'
   return 'is-active'
 })
 
@@ -257,7 +261,7 @@ const outcomeMessage = computed(() => {
   }
   if (props.mode === 'denied') return refusalMessage.value
   if (props.mode === 'cancelled') {
-    return t(props.errorCode === 'cancelledHere' ? 'cancelledHere' : 'peerCancelled')
+    return props.errorCode === 'cancelledHere' ? '' : t('peerCancelled')
   }
   if (props.errorCode === 'offline') return t('transferOffline')
   if (props.errorCode && te('error.' + props.errorCode)) {
@@ -356,7 +360,8 @@ function handleConfirmStop() {
             />
             <circle
               v-else-if="isProblem"
-              class="ring-arc is-danger"
+              class="ring-arc"
+              :class="isCancelled ? 'is-muted' : 'is-danger'"
               cx="100"
               cy="100"
               :r="RING_RADIUS"
@@ -371,7 +376,8 @@ function handleConfirmStop() {
               :class="{
                 'is-active': isActive,
                 'is-done': mode === 'done',
-                'is-danger': isProblem,
+                'is-muted': isCancelled,
+                'is-danger': isError,
               }"
             >
               <!-- Phone silhouette -->
@@ -484,10 +490,10 @@ function handleConfirmStop() {
               <span v-else-if="mode === 'done'" class="stage-badge-icon is-done">
                 <Check />
               </span>
-              <span
-                v-else-if="isProblem"
-                class="stage-badge-icon is-danger"
-              >
+              <span v-else-if="isCancelled" class="stage-badge-icon is-muted">
+                <X />
+              </span>
+              <span v-else-if="isError" class="stage-badge-icon is-danger">
                 <AlertCircle />
               </span>
             </div>
@@ -582,7 +588,7 @@ function handleConfirmStop() {
 
         <!-- Outcome: Result Summary + Clear Primary/Secondary Actions -->
         <template v-else>
-          <div class="stage-summary">
+          <div v-if="outcomeMessage" class="stage-summary">
             <AppTooltip :content="outcomeMessage" only-when-truncated block>
               <span class="summary-text">{{ outcomeMessage }}</span>
             </AppTooltip>
@@ -622,7 +628,7 @@ function handleConfirmStop() {
               :class="mode === 'done' || !canRetry ? 'btn-primary' : 'btn-secondary'"
               @click="emit('reset')"
             >
-              {{ t(mode === 'denied' ? 'chooseOtherFiles' : 'sendMore') }}
+              {{ t(mode === 'done' ? 'sendMore' : 'chooseOtherFiles') }}
             </button>
           </div>
         </template>
@@ -834,6 +840,11 @@ function handleConfirmStop() {
   opacity: 0.72;
 }
 
+.ring-arc.is-muted {
+  stroke: var(--muted);
+  opacity: 0.45;
+}
+
 .halo-core {
   position: relative;
   z-index: 1;
@@ -869,6 +880,10 @@ function handleConfirmStop() {
 
 .silhouette-wrap.is-danger {
   color: var(--danger);
+}
+
+.silhouette-wrap.is-muted {
+  color: var(--muted);
 }
 
 .silhouette-svg {
@@ -930,6 +945,10 @@ function handleConfirmStop() {
   color: var(--danger);
 }
 
+.stage-badge-icon.is-muted {
+  color: var(--muted);
+}
+
 .stage-badge-icon .lucide {
   width: 24px;
   height: 24px;
@@ -968,6 +987,10 @@ function handleConfirmStop() {
 
 .stage-pill.is-danger {
   color: var(--danger);
+}
+
+.stage-pill.is-muted {
+  color: var(--ink-secondary);
 }
 
 /* Bottom Area */

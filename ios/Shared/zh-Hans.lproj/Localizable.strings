@@ -71,8 +71,8 @@
 "signOut" = "退出登录";
 "signingOut" = "正在退出…";
 "passwordLogin" = "账号密码";
-"codeLogin" = "授权码";
-"pasteGrant" = "粘贴登录授权码";
+"codeLogin" = "连接码";
+"pasteGrant" = "输入 9 位连接码";
 "scanAccount" = "扫描登录二维码";
 "invalidGrant" = "请使用设备中心生成的登录授权码。";
 "grantTitle" = "授权新设备";
@@ -81,6 +81,8 @@
 "address" = "请输入有效的 HTTP 或 HTTPS 设备中心地址。";
 "removed" = "此设备的授权已失效，请重新登录。";
 "centerOffline" = "设备中心暂时无法连接。";
+"centerTimeout" = "连接设备中心超时，请重试。";
+"registrationPending" = "暂未确认设备登记结果，请重试。";
 "credentials" = "账号、密码或授权码无效。";
 "rate" = "操作过于频繁，请稍后重试。";
 "conflict" = "设备绑定冲突，请检查账号。";
@@ -147,6 +149,7 @@
 "statusDenied" = "已拒绝";
 "statusCancelled" = "已取消";
 "statusDone" = "已完成";
+"sentCount" = "已发 %d/%d";
 "statusSending" = "发送中";
 "statusReceiving" = "接收中";
 "statusHashing" = "校验中";
@@ -194,12 +197,14 @@
 "toPeer" = "发给 %@";
 "fromPeer" = "来自 %@";
 "linked" = "已绑定";
-"providerLinuxdo" = "Linux DO";
+"providerLinuxdo" = "LINUX DO";
 "providerGithub" = "GitHub";
+"providerGoogle" = "Google";
+"loginWithGoogle" = "使用 Google 登录";
 "providerAccount" = "%@ 账号";
 "signOutConfirm" = "退出并移除这台设备？";
 "oauthSection" = "第三方登录";
-"loginWithLinuxdo" = "使用 Linux DO 登录";
+"loginWithLinuxdo" = "使用 LINUX DO 登录";
 "loginWithGithub" = "使用 GitHub 登录";
 "oauthNotEnabled" = "当前设备中心未启用该登录方式。";
 "oauthHttpsOnly" = "第三方登录需要 HTTPS 设备中心地址。";
@@ -208,7 +213,7 @@
 "orUseThirdParty" = "或使用第三方登录";
 "useCodeLogin" = "使用授权码登录";
 "usePasswordLogin" = "使用账号密码登录";
-"codeLoginTitle" = "使用授权码登录";
+"codeLoginTitle" = "使用连接码加入";
 "lanOnlyMode" = "仅使用局域网传输";
 "joinDevice" = "加入设备";
 "leaveGroup" = "退出设备组";
@@ -216,7 +221,7 @@
 
 "tabConnect" = "首页";
 "connectHeading" = "连接你的设备";
-"connectPlaceholder" = "输入 6 位码或设备连接码";
+"connectPlaceholder" = "输入 9 位连接码";
 "connectAction" = "连接";
 "refreshCode" = "重新生成";
 "serviceSection" = "服务来源";
@@ -238,3 +243,14 @@
 "clipboardFilterImage" = "图片";
 "clipboardNoMatch" = "没有匹配的剪贴板记录";
 "clipboardClearSearch" = "重置筛选";
+"deviceSearch" = "搜索设备";
+"deviceSearchPlaceholder" = "搜索设备名或粘贴设备 ID…";
+"deviceFilterAll" = "全部";
+"deviceFilterOnline" = "在线";
+"deviceNoMatch" = "没有匹配的设备";
+"deviceClearSearch" = "重置筛选";
+"copyImage" = "复制图片";
+"imageCopied" = "图片已复制到剪贴板";
+"moreActions" = "更多操作";
+"etaSeconds" = "约 %d 秒";
+"etaMinutes" = "约 %d 分钟";

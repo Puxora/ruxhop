@@ -3,6 +3,7 @@
 mod automation;
 mod clipboard;
 mod identity;
+mod session;
 mod shortcut;
 mod system;
 mod window;
@@ -211,6 +212,7 @@ fn measure_paths(paths: Vec<PathBuf>) -> (Vec<String>, u64, bool) {
 }
 
 fn forward_incoming(handle: &tauri::AppHandle, engine: &Engine) {
+    engine.enable_center_diagnostics();
     let mut events = engine.subscribe_incoming();
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
@@ -319,16 +321,39 @@ impl Host {
         match op {
             "center" => {
                 let request = &a["request"];
-                if matches!(request["op"].as_str(), Some("login" | "redeem" | "leave"))
-                    || (request["op"] == "remove" && request["target"] == app.id())
-                {
+                if matches!(
+                    request["op"].as_str(),
+                    Some("connection" | "connectionPeer")
+                ) {
+                    return app.connection_action(request.clone()).await;
+                }
+                if request["op"] == "grant" {
+                    // A slow grant must not hold the host read lock against logout.
+                    return app.directory_action(request.clone()).await;
+                }
+                let signout = request["op"] == "leave"
+                    || (request["op"] == "remove" && request["target"] == app.id());
+                if signout {
+                    let view = session::sign_out(
+                        self.engine.clone(),
+                        self.queue.clone(),
+                        request["op"] == "leave",
+                    )
+                    .await?;
+                    return Ok(self.decorate(view));
+                }
+                if matches!(request["op"].as_str(), Some("login" | "redeem" | "connect")) {
                     let engine = self
                         .engine
                         .try_write()
                         .map_err(|_| anyhow::anyhow!("busy"))?;
                     ensure!(!self.queue.running() && !engine.busy(), "busy");
                     self.queue.clear()?;
-                    let result = engine.directory_action(request.clone()).await?;
+                    let result = if request["op"] == "connect" {
+                        engine.connection_action(request.clone()).await?
+                    } else {
+                        engine.directory_action(request.clone()).await?
+                    };
                     self.queue.forget_tasks();
                     return Ok(result);
                 }
@@ -339,9 +364,20 @@ impl Host {
                     .directory_action(request.clone())
                     .await;
             }
-            "batchStop" => self.queue.stop(&app)?,
+            "clear" => {
+                app.action(a)?;
+                self.queue.clear_finished();
+            }
+            "batchStop" => self.queue.stop_batch(&app, peer)?,
             "batchRetry" => self.queue.run(app.clone(), peer, None).await?,
-            "batchClear" => self.queue.clear()?,
+            "batchClear" => self
+                .queue
+                .clear_peer(peer, a["batchId"].as_str().context("invalid")?)?,
+            "batchCancelItem" => self.queue.cancel_item(
+                &app,
+                peer,
+                a["index"].as_u64().context("invalid")? as usize,
+            )?,
             "labels" => {
                 self.show.set_text(a["show"].as_str().context("invalid")?)?;
                 if let Some(settings_label) = a["settings"].as_str()
@@ -383,7 +419,10 @@ impl Host {
                 )?;
             }
             "loginOptions" => {
-                return ruxhop_client::oauth::options(a["url"].as_str().context("address")?).await;
+                return self
+                    .browser_login
+                    .options(a["url"].as_str().context("address")?)
+                    .await;
             }
             "cancelBrowserLogin" => {
                 self.browser_login
@@ -501,6 +540,29 @@ impl Host {
                 let path = app.history_path(peer).context("missing")?;
                 reveal_in_file_manager(&path)?;
             }
+            "historyCopyImage" => {
+                let path = app.history_path(peer).context("missing")?;
+                self.clipboard.apply_image_file_to_os(path).await?;
+            }
+            "historyCopyPath" => {
+                let path = app.history_path(peer).context("missing")?;
+                ensure!(path.exists(), "missing");
+                #[cfg(windows)]
+                let clean = {
+                    let normalized = path.to_string_lossy().replace('/', "\\");
+                    normalized
+                        .strip_prefix(r"\\?\")
+                        .unwrap_or(&normalized)
+                        .to_owned()
+                };
+                #[cfg(not(windows))]
+                let clean = path.to_string_lossy().into_owned();
+                let bytes = clean.into_bytes();
+                let hash = clipboard::sha256_hex(&bytes);
+                self.clipboard
+                    .apply_to_os("text/plain".into(), bytes, hash)
+                    .await?;
+            }
             "dropInfo" => {
                 let paths = {
                     let pending = self.dropped.lock().map_err(|_| anyhow::anyhow!("busy"))?;
@@ -552,10 +614,9 @@ async fn device(
     state: tauri::State<'_, Host>,
     args: Value,
 ) -> Result<Value, String> {
-    state
-        .perform(&app, args)
-        .await
-        .map_err(|e| Engine::public_error(&e))
+    state.perform(&app, args).await.map_err(|e| {
+        Engine::registration_error(&e).map_or_else(|| Engine::public_error(&e), str::to_owned)
+    })
 }
 fn main() {
     tauri::Builder::default()
@@ -691,7 +752,7 @@ fn main() {
                     dir.clone(),
                 ));
             app.manage(Host {
-                browser_login: Default::default(),
+                browser_login: ruxhop_client::oauth::BrowserLogin::desktop(dir.clone()),
                 engine: engine_slot,
                 clipboard: clipboard_bridge,
                 dir,

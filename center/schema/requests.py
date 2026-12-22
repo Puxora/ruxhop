@@ -45,12 +45,21 @@ class Redeem(Enroll):
     token: Key
 
 
+class RegistrationStatus(Action):
+    token: Key
+
+
 class Member(Action):
     registration: Token
 
 
 class Poll(Member):
     transferring: bool = False
+
+
+class Watch(Member):
+    cursor: Token
+    announce: bool = False
 
 
 class Remove(Member):

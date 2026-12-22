@@ -33,8 +33,15 @@ pub enum Call {
     Senders(Vec<String>),
     Create(String),
     Invite,
+    InviteConnection(Option<String>),
     CancelInvite,
     Join(String, String),
+    Connect {
+        code: String,
+        name: String,
+        url: Option<String>,
+        center_only: bool,
+    },
     Revoke(String),
     Answer(String, bool),
     Send {
@@ -96,7 +103,7 @@ pub async fn transfer(
     paths: Vec<PathBuf>,
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
 ) -> Result<Value> {
-    let (id, count) = queue.prepare(app, peer, Some(paths), false)?;
+    let (id, count) = queue.prepare(peer, Some(paths), false)?;
     let run = queue.execute(app.clone(), peer, count);
     tokio::pin!(run);
     let mut byte = [0u8; 1];

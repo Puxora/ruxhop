@@ -256,6 +256,7 @@ impl Settings {
                     s.f_bavail.saturating_mul(s.f_frsize).saturating_sub(floor)
                 })
             })),
+            ..EngineOptions::default()
         };
         Engine::open_with_options(
             *paths.key()?,

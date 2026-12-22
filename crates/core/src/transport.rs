@@ -84,6 +84,8 @@ impl Engine {
             s.active.clear();
             s.probing.clear();
         }
+        self.rediscover
+            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
         self.wake.notify_one();
         tokio::spawn(async move {
             old.ep.close().await;

@@ -133,13 +133,15 @@ ruxhop config set max-size 10GiB
 
 默认优先使用 `systemd --user`。第一次执行 `start` 时写入本用户的 `ruxhop.service`。用 `ruxhop config set autostart true` 开启用户服务自启动，改为 `false` 可关闭。若服务器需要在首次登录之前就启动服务，或在最后一次 SSH 注销后保持用户管理器运行，请让管理员核实该用户的 lingering 策略。可通过 `loginctl show-user "$USER" -p Linger` 查看。
 
+设备中心请求由运行中的接收服务发出。通过代理访问中心时，请在 `ruxhop.service` 的用户服务配置中设置所需的 `HTTPS_PROXY`、`HTTP_PROXY` 或 `NO_PROXY`，然后重启服务。前台运行时使用启动进程的代理环境。
+
 无用户级 systemd 或设置了独立的 `RUXHOP_HOME` 时使用独立后台进程。此模式不配置自启动和崩溃重启，实际存活时间受服务器会话策略限制。服务不会开放额外的 HTTP 控制端口。
 
 ## 本地设备组
 
 1. 管理设备运行 `ruxhop group create --name Home`。已有设备组可跳过此步。
-2. 管理设备运行 `ruxhop group invite`，保持终端打开。
-3. 新设备运行 `ruxhop group join --name Server`，粘贴完整邀请或键入同一局域网的六位配对码。
+2. 在发起设备运行 `ruxhop group invite`，保持终端打开。终端会显示 9 位连接码、二维码和可复制的完整邀请。二维码需要足够的终端宽度。
+3. 在新设备的连接页扫码，或运行 `ruxhop group join --name Server` 后粘贴 9 位连接码或完整邀请。手动输入连接码时，可以用 `--server` 指定自建设备中心。
 4. 对照双方显示的核对数字，完全一致时才批准。配对码只用于发现设备。用 `ruxhop group revoke 设备ID` 移除成员。
 5. 需要长期在线收件的设备运行 `ruxhop start`，再按需设置自动接收名单。
 

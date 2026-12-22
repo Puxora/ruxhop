@@ -23,6 +23,7 @@ export interface Job {
   name: string
   size: number
   done: number
+  prepared?: number
   status: string
   incoming: boolean
   time: number
@@ -63,6 +64,7 @@ export interface ClipboardRecord {
 export interface View {
   center?: Center
   batch?: Batch
+  batches?: Batch[]
   id: string
   hostname?: string
   me?: string
@@ -83,7 +85,7 @@ export interface View {
   clipboardSeq?: number
   devices: Device[]
   inbox: string
-  invite?: { ticket: string; code: string; until: number }
+  invite?: { ticket: string; code: string; until: number; url?: string; guest?: boolean }
   requests: PendingRequest[]
   jobs: Job[]
   recent: Job[]
@@ -128,7 +130,10 @@ export function useDesktop(receive: (job: Job) => void) {
   const host = computed(
     () => !!view.value && (!!view.value.center || view.value.id === view.value.owner),
   )
-  const sending = ref(false)
+  const pendingPeers = ref(new Set<string>())
+  const isSending = (id: string) => pendingPeers.value.has(id) ||
+    Boolean(view.value?.batches?.some(b => b.peer === id && b.running))
+  const sending = computed(() => pendingPeers.value.size > 0 || !!view.value?.batches?.some(b => b.running))
 
   let timer = 0
   let notice = 0
@@ -149,14 +154,20 @@ export function useDesktop(receive: (job: Job) => void) {
     notice = window.setTimeout(() => (message.value = ''), 3600)
   }
 
-  async function act(op: string, args: Record<string, unknown> = {}) {
+  async function updateView(op: string, args: Record<string, unknown> = {}) {
     const n = ++stamp
+    const data = await call(op, args)
+    // The committed logout snapshot supersedes every poll started while
+    // waiting for confirmation, including one that finished out of order.
+    if (op === 'center' || n >= rendered) {
+      rendered = op === 'center' ? ++stamp : n
+      view.value = data
+    }
+  }
+
+  async function act(op: string, args: Record<string, unknown> = {}) {
     try {
-      const data = await call(op, args)
-      if (n >= rendered) {
-        view.value = data
-        rendered = n
-      }
+      await updateView(op, args)
       return true
     } catch (e) {
       notify(t(te('error.' + e) ? 'error.' + e : 'error.failed'))
@@ -175,8 +186,8 @@ export function useDesktop(receive: (job: Job) => void) {
   )
 
   async function send(op: string, id: string) {
-    if (sending.value) return
-    sending.value = true
+    if (isSending(id)) { notify(t('error.busy')); return }
+    pendingPeers.value.add(id)
     if (op === 'drop') {
       dropped.value = []
       droppedSize.value = 0
@@ -185,7 +196,8 @@ export function useDesktop(receive: (job: Job) => void) {
     try {
       await act(op, { id })
     } finally {
-      sending.value = false
+      pendingPeers.value.delete(id)
+      void act('view')
     }
   }
 
@@ -314,11 +326,15 @@ export function useDesktop(receive: (job: Job) => void) {
         void checkUpdate(true)
       }, 2400)
     }
+    let polling = false
     const tick = () => {
       clock.value = Date.now() / 1000
-      void act('view')
-      const busyNow = Boolean(view.value?.jobs.length || view.value?.batch?.running)
-      timer = window.setTimeout(tick, busyNow ? 280 : 750)
+      if (!polling) {
+        polling = true
+        void act('view').finally(() => { polling = false })
+      }
+      const busyNow = Boolean(view.value?.jobs.length || sending.value)
+      timer = window.setTimeout(tick, busyNow ? 200 : view.value?.devices.some(d => d.probing && d.centerOnline) ? 300 : 600)
     }
     timer = window.setTimeout(tick, 400)
     offReady = await listen<string>('files-ready', async (event) => {
@@ -343,11 +359,13 @@ export function useDesktop(receive: (job: Job) => void) {
 
   return {
     view,
+    updateView,
     message,
     clock,
     pending,
     host,
     sending,
+    isSending,
     dropped,
     droppedSize,
     droppedApprox,

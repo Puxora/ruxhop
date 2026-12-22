@@ -1,7 +1,10 @@
 <script lang="ts">
 import type { Provider } from '../../account'
+import { createDesktopLoginOptions } from '../../pool/desktopLoginOptions'
+import { loginOptions } from '../../pool/oauth'
+import { providers } from '../../pool/providers'
 
-const selfHostedProviderCache = new Map<string, Provider[]>()
+const providerOptions = createDesktopLoginOptions(providers, origin => loginOptions(true, origin))
 </script>
 
 <script setup lang="ts">
@@ -10,7 +13,7 @@ import { useI18n } from 'vue-i18n'
 import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-vue-next'
 import type { Credentials, Grant } from '../../account'
 import { normalizeCenterUrl, useServiceConfig } from '../../composables/useServiceConfig'
-import { loginOptions, providers as ALL_PROVIDERS, useBrowserLogin } from '../../pool/oauth'
+import { useBrowserLogin } from '../../pool/oauth'
 import BrowserLoginWait from '../../pool/BrowserLoginWait.vue'
 import ProviderIcon from '../ProviderIcon.vue'
 
@@ -26,15 +29,16 @@ const emit = defineEmits<{
 const { t, te } = useI18n()
 const { serviceMode, activeCenterUrl } = useServiceConfig()
 const browser = useBrowserLogin()
+const REGISTRATION_RECOVERY_SECONDS = 120
 
 const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const pending = ref<Provider | 'password' | null>(null)
 const registering = ref(false)
-const retryGrant = ref<{ provider: Provider; url: string; grant: Grant }>()
+const retryGrant = ref<{ provider: Provider; url: string; grant: Grant; until: number }>()
 const problem = ref('')
-const selfHostedProviders = ref<Provider[]>([])
+const availableProviders = ref<Provider[]>([])
 
 const isOfficial = computed(() => serviceMode.value === 'official')
 const hasCustomServer = computed(() => Boolean(activeCenterUrl.value.trim()))
@@ -48,25 +52,25 @@ const canSubmitPassword = computed(
 
 let probeSeq = 0
 
-async function probeSelfHostedProviders() {
-  if (isOfficial.value || !hasCustomServer.value) {
-    selfHostedProviders.value = []
+async function probeProviders() {
+  const seq = ++probeSeq
+  if (!hasCustomServer.value) {
+    availableProviders.value = []
     return
   }
-  const origin = normalizeCenterUrl(activeCenterUrl.value)
-  const cached = selfHostedProviderCache.get(origin)
-  selfHostedProviders.value = cached ? [...cached] : []
-  const seq = ++probeSeq
+  let origin: string
   try {
-    const enabled = await loginOptions(true, origin)
-    selfHostedProviderCache.set(origin, [...enabled])
-    if (seq === probeSeq) {
-      selfHostedProviders.value = enabled
-    }
+    origin = normalizeCenterUrl(activeCenterUrl.value)
   } catch {
-    if (seq === probeSeq && !cached) {
-      selfHostedProviders.value = []
-    }
+    availableProviders.value = []
+    return
+  }
+  availableProviders.value = providerOptions.initial(origin, isOfficial.value)
+  try {
+    const enabled = await providerOptions.refresh(origin)
+    if (seq === probeSeq) availableProviders.value = enabled
+  } catch {
+    // Keep the last known options for this origin on transient network errors.
   }
 }
 
@@ -75,7 +79,7 @@ watch(
   () => {
     problem.value = ''
     retryGrant.value = undefined
-    void probeSelfHostedProviders()
+    void probeProviders()
   },
   { immediate: true },
 )
@@ -101,10 +105,11 @@ async function registerDevice(provider: Provider, url: string, grant: Grant) {
       token: grant.token,
     })
   } catch (error) {
-    if (error === 'centerConnect') {
-      if (grant.expires > Date.now() / 1000) {
-        retryGrant.value = { provider, url, grant }
-        problem.value = t('auth.registrationUnreachable')
+    if (error === 'registrationPending' || error === 'centerConnect') {
+      const until = error === 'registrationPending' ? grant.expires + REGISTRATION_RECOVERY_SECONDS : grant.expires
+      if (until > Date.now() / 1000) {
+        retryGrant.value = { provider, url, grant, until }
+        problem.value = t(error === 'registrationPending' ? 'error.registrationPending' : 'auth.registrationUnreachable')
       } else {
         problem.value = t('pool.expired')
       }
@@ -125,7 +130,7 @@ async function registerDevice(provider: Provider, url: string, grant: Grant) {
 async function retryRegistration() {
   const attempt = retryGrant.value
   if (pending.value || !attempt) return
-  if (attempt.grant.expires <= Date.now() / 1000) {
+  if (attempt.until <= Date.now() / 1000) {
     retryGrant.value = undefined
     problem.value = t('pool.expired')
     return
@@ -152,7 +157,7 @@ async function loginWithProvider(provider: Provider) {
     const origin = normalizeCenterUrl(activeCenterUrl.value)
     // The official portal checks the provider when it starts authorization.
     if (!isOfficial.value) {
-      const enabled = await loginOptions(true, origin)
+      const enabled = await providerOptions.refresh(origin)
       if (!enabled.includes(provider)) {
         problem.value = t('auth.notEnabled')
         return
@@ -204,8 +209,9 @@ async function loginWithPassword() {
       </div>
 
       <div v-else-if="isOfficial" class="win-login-stack">
+        <p v-if="!availableProviders.length" class="win-login-err">{{ t('auth.notEnabled') }}</p>
         <button
-          v-for="provider in ALL_PROVIDERS"
+          v-for="provider in availableProviders"
           :key="provider"
           type="button"
           class="win-soft-btn is-oauth"
@@ -276,12 +282,13 @@ async function loginWithPassword() {
 
         <div class="win-login-oauth-slot">
           <Transition name="win-oauth-fade">
-            <div v-if="selfHostedProviders.length" class="win-login-oauth-row">
+            <div v-if="availableProviders.length" class="win-login-oauth-row">
               <button
-                v-for="provider in selfHostedProviders"
+                v-for="provider in availableProviders"
                 :key="provider"
                 type="button"
                 class="win-soft-btn win-login-oauth-mini"
+                :aria-label="t('continueWithProvider', { name: t('auth.' + provider) })"
                 :class="{ 'is-pending': pending === provider }"
                 :disabled="pending !== null"
                 @click="loginWithProvider(provider)"
@@ -352,7 +359,8 @@ async function loginWithPassword() {
 
 .win-login-oauth-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -367,6 +375,8 @@ async function loginWithPassword() {
 }
 
 .win-login-oauth-mini {
+  padding-inline: 4px;
+  gap: 5px;
   height: 40px;
   font-size: 12.5px;
 }

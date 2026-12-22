@@ -1,7 +1,7 @@
 #![cfg(target_arch = "wasm32")]
 //! Ephemeral paired guest or account endpoint with streaming transfers and breakpoint resume.
 use anyhow::{Context, Result, bail, ensure};
-use futures_util::future::{AbortHandle, Either, abortable, select, try_join, try_join3};
+use futures_util::future::{AbortHandle, Either, abortable, select, try_join};
 use iroh::{
     Endpoint, EndpointId, SecretKey,
     endpoint::{Connection, RecvStream, SendStream, presets},
@@ -130,7 +130,7 @@ pub struct Guest {
     peers: Peers,
     conns: Conns,
     busy: Rc<Cell<bool>>,
-    cancel: RefCell<Option<AbortHandle>>,
+    cancel: RefCell<HashMap<String, AbortHandle>>,
     recv_cancel: CancelSlot,
     events: Function,
 }
@@ -168,9 +168,13 @@ impl Guest {
                 "/v1/auth/login"
                     | "/v1/auth/redeem"
                     | "/v1/device/list"
+                    | "/v1/device/watch"
                     | "/v1/device/remove"
                     | "/v1/device/rename"
                     | "/v1/grant/create"
+                    | "/v1/connection/create"
+                    | "/v1/connection/pending/get"
+                    | "/v1/connection/answer"
                     | "/v1/pool/preference/update"
                     | "/v1/oauth/link/confirm"
             )
@@ -212,7 +216,13 @@ impl Guest {
     }
 
     pub fn cancel(&self) {
-        if let Some(handle) = self.cancel.borrow().as_ref() {
+        for handle in self.cancel.borrow().values() {
+            handle.abort()
+        }
+    }
+
+    pub fn cancel_file(&self, key: &str) {
+        if let Some(handle) = self.cancel.borrow().get(key) {
             handle.abort()
         }
     }
@@ -244,7 +254,7 @@ impl Guest {
         batch_json: Option<String>,
     ) -> Result<(), JsValue> {
         let id = peer.parse().map_err(|_| JsValue::from_str("invalid"))?;
-        if !allowed(&self.peers, id) || self.cancel.borrow().is_some() {
+        if !allowed(&self.peers, id) {
             return Err("denied".into());
         }
         let batch: Option<BatchInfo> = match batch_json {
@@ -253,10 +263,17 @@ impl Guest {
             }
             _ => None,
         };
-        let (task, handle) = abortable(self.upload_stream(id, name, size, reader, batch));
-        *self.cancel.borrow_mut() = Some(handle);
+        let key = batch
+            .as_ref()
+            .map(|info| format!("{}:{}", info.id, info.index))
+            .unwrap_or_else(|| peer.clone());
+        if self.cancel.borrow().contains_key(&key) || self.cancel.borrow().len() >= 8 {
+            return Err("busy".into());
+        }
+        let (task, handle) = abortable(self.upload_stream(id, name, size, reader, batch, &key));
+        self.cancel.borrow_mut().insert(key.clone(), handle);
         let result = task.await;
-        self.cancel.borrow_mut().take();
+        self.cancel.borrow_mut().remove(&key);
         result
             .map_err(|_| JsValue::from_str("cancelled"))?
             .map_err(err)
@@ -322,7 +339,12 @@ impl LoginKey {
     pub fn sign(&self, path: &str, body: &str) -> Result<String, JsValue> {
         if !matches!(
             path,
-            "/v1/auth/login" | "/v1/auth/redeem" | "/v1/device/remove"
+            "/v1/auth/login"
+                | "/v1/auth/redeem"
+                | "/v1/auth/registration/get"
+                | "/v1/connection/request"
+                | "/v1/connection/get"
+                | "/v1/device/remove"
         ) {
             return Err("denied".into());
         }
@@ -513,6 +535,7 @@ impl Guest {
         size: f64,
         reader: Function,
         batch: Option<BatchInfo>,
+        key: &str,
     ) -> Result<()> {
         ensure!(
             size.is_finite() && size >= 0.0 && size <= MAX_SAFE_JS_INT,
@@ -532,7 +555,7 @@ impl Guest {
 
         event(
             &self.events,
-            json!({"type":"progress","phase":"hashing","done":0,"size":total}),
+            json!({"type":"progress","key":key,"phase":"hashing","done":0,"size":total}),
             JsValue::NULL,
         );
         let hashing = async {
@@ -546,14 +569,14 @@ impl Guest {
                 hashed += take;
                 event(
                     &self.events,
-                    json!({"type":"progress","phase":"hashing","done":hashed,"size":total}),
+                    json!({"type":"progress","key":key,"phase":"hashing","done":hashed,"size":total}),
                     JsValue::NULL,
                 );
             }
             let hash = hex::encode(hasher.finalize());
             event(
                 &self.events,
-                json!({"type":"progress","phase":"connecting","done":0,"size":total}),
+                json!({"type":"progress","key":key,"phase":"connecting","done":0,"size":total}),
                 JsValue::NULL,
             );
             Ok::<_, anyhow::Error>(hash)
@@ -566,8 +589,8 @@ impl Guest {
             };
             Ok::<_, anyhow::Error>(channel)
         };
-        let (hash, (_conn, tx, rx), prepared) =
-            try_join3(hashing, self.open_warm_bi(peer), prepare_direct).await?;
+        let (hash, prepared) = try_join(hashing, prepare_direct).await?;
+        let (_conn, tx, rx) = self.open_warm_bi(peer).await?;
         let file = FileInfo {
             name,
             size: total,
@@ -581,7 +604,7 @@ impl Guest {
         ensure!(allowed(&self.peers, peer), "denied");
         event(
             &self.events,
-            json!({"type":"progress","phase":"waiting","done":0,"size":total}),
+            json!({"type":"progress","key":key,"phase":"waiting","done":0,"size":total}),
             JsValue::NULL,
         );
         let mut offer = file.into_offer();
@@ -613,7 +636,7 @@ impl Guest {
         let report = |done| {
             event(
                 &self.events,
-                json!({"type":"progress","phase":"sending","done":done,"size":total}),
+                json!({"type":"progress","key":key,"phase":"sending","done":done,"size":total}),
                 JsValue::NULL,
             );
             Ok::<_, anyhow::Error>(())
@@ -664,7 +687,7 @@ impl Guest {
         }
         event(
             &self.events,
-            json!({"type":"progress","phase":"verifying","done":total,"size":total}),
+            json!({"type":"progress","key":key,"phase":"verifying","done":total,"size":total}),
             JsValue::NULL,
         );
         ensure!(matches!(read(rx).await?, Reply::Saved), "file");

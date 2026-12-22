@@ -35,8 +35,9 @@ final class ShareViewController: UIViewController {
         do {
             let state = try await client.start(share: true)
             guard !state.devices.isEmpty else { throw ClientFailure("notpaired") }
-            model.devices = state.devices
+            model.devices = DeviceOrderStore.shared.ordered(state.devices, center: state.center, owner: state.owner)
             model.center = state.center
+            model.owner = state.owner
             startPolling()
 
             let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
@@ -67,11 +68,12 @@ final class ShareViewController: UIViewController {
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 guard !Task.isCancelled else { return }
                 if let next = try? await self.client.call("view") {
-                    self.model.devices = next.devices
+                    self.model.devices = DeviceOrderStore.shared.ordered(next.devices, center: next.center, owner: next.owner)
                     self.model.center = next.center
+                    self.model.owner = next.owner
                     if let job = next.jobs.first(where: { !$0.incoming }) {
                         self.model.activeFileName = job.name
-                        self.model.activeDone = job.done
+                        self.model.activeDone = job.processed
                         self.model.activeSize = job.size
                     }
                 }
@@ -117,14 +119,12 @@ final class ShareViewController: UIViewController {
         model.message = nil
         Task {
             do {
-                let batch = FileBatch(files)
-                var index = 0
-                while let file = files.first {
-                    model.activeFileName = file.lastPathComponent
-                    try await client.send(file, to: device.id, batch: batch.info(index))
-                    index += 1
-                    files.removeFirst()
-                    model.sentCount = index
+                let selection = files
+                var saved = Set<Int>()
+                defer { files = selection.indices.filter { !saved.contains($0) }.map { selection[$0] } }
+                try await client.sendFiles(selection, to: device.id, browser: device.kind == "web") { index in
+                    saved.insert(index)
+                    model.sentCount = saved.count
                 }
                 finish(cancel: false)
             } catch {
@@ -153,6 +153,7 @@ final class ShareViewController: UIViewController {
 @MainActor private final class ShareModel: ObservableObject {
     @Published var devices: [Device] = []
     @Published var center: CenterState?
+    @Published var owner: String?
     @Published var loading = true
     @Published var sending = false
     @Published var message: String?
@@ -170,9 +171,9 @@ private struct ShareList: View {
     let send: (Device) -> Void
     let close: () -> Void
 
-    private var sortedDevices: [Device] { model.devices.sortedForDisplay() }
-    private var onlineDevices: [Device] { sortedDevices.filter(\.online) }
-    private var offlineDevices: [Device] { sortedDevices.filter { !$0.online } }
+    private var orderedDevices: [Device] {
+        DeviceOrderStore.shared.ordered(model.devices, center: model.center, owner: model.owner)
+    }
 
     var body: some View {
         NavigationStack {
@@ -271,22 +272,9 @@ private struct ShareList: View {
                 }
             }
 
-            if !onlineDevices.isEmpty {
-                Section("\(t("onlineDevices")) · \(onlineDevices.count)") {
-                    ForEach(onlineDevices) { device in
-                        Button { send(device) } label: {
-                            DeviceRowView(device: device, center: model.center, showChevron: true)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(model.loading || model.totalCount == 0)
-                    }
-                }
-            }
-
-            if !offlineDevices.isEmpty {
-                Section("\(t("offlineDevices")) · \(offlineDevices.count)") {
-                    ForEach(offlineDevices) { device in
+            if !orderedDevices.isEmpty {
+                Section("\(t("tabDevices")) · \(orderedDevices.count)") {
+                    ForEach(orderedDevices) { device in
                         Button { send(device) } label: {
                             DeviceRowView(device: device, center: model.center, showChevron: true)
                                 .contentShape(Rectangle())

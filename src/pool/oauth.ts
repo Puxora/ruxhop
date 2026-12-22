@@ -2,12 +2,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { onBeforeUnmount, reactive } from 'vue'
 import type { Grant, LinkProof, Provider, ProviderStatus } from '../account'
 import { request } from './api'
+import { enabledProviders, isAuthorizationTarget, providers } from './providers'
 
-export const providers: Provider[] = ['linuxdo', 'github']
-const endpoints: Record<Provider, string> = {
-  linuxdo: 'https://connect.linux.do/oauth2/authorize',
-  github: 'https://github.com/login/oauth/authorize',
-}
+export { providers }
 export const isKey = (value?: string | null) => !!value && /^[a-f0-9]{64}$/.test(value)
 const continuationKey = 'ruxhop:oauth:continuation'
 export interface BrowserIntent {
@@ -42,7 +39,7 @@ export async function loginOptions(desktop: boolean, url: string): Promise<Provi
   const options = desktop
     ? await invoke<ProviderStatus>('device', { args: { op: 'loginOptions', url } })
     : await request<ProviderStatus>('oauth/options')
-  return providers.filter(id => options[id] === true)
+  return enabledProviders(options)
 }
 
 export async function startLogin(intent: BrowserIntent) {
@@ -51,8 +48,7 @@ export async function startLogin(intent: BrowserIntent) {
     provider, link_device: link, challenge, web: !challenge && !!(name || link),
   })
   const target = new URL(url)
-  if (target.origin + target.pathname !== endpoints[provider] || target.username || target.password)
-    throw 'invalid'
+  if (!isAuthorizationTarget(provider, target)) throw 'invalid'
   sessionStorage.setItem(continuationKey, JSON.stringify(intent))
   location.assign(url)
 }

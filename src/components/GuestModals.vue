@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { Loader2 } from 'lucide-vue-next'
-import type { BatchInfo, Center, Grant } from '../account'
+import type { BatchInfo, Center, ConnectionInvite } from '../account'
+import type { ConnectionRequest } from '../web/connections'
 import type { Member } from '../web/directory'
 import type { LinkInfo } from '../utils/links'
 import AccountPanel from '../AccountPanel.vue'
@@ -21,6 +22,7 @@ defineProps<{
   panel: string
   modalTitle: string
   offer?: GuestOffer
+  connectionRequest?: ConnectionRequest
   directory?: Center
   me?: Member
   selected?: Member
@@ -28,7 +30,7 @@ defineProps<{
   links: Record<string, LinkInfo>
   busy: boolean
   loggingOut?: boolean
-  grant: () => Promise<Grant>
+  grant: () => Promise<ConnectionInvite>
   rename: (name: string) => Promise<void>
   logout: () => Promise<void>
 }>()
@@ -38,6 +40,7 @@ const emit = defineEmits<{
   'update:alias': [value: string]
   close: []
   answer: [yes: boolean]
+  answerConnection: [yes: boolean]
   edit: [forget: boolean]
   clearRecords: []
   confirmLogout: []
@@ -49,9 +52,9 @@ const { t } = useI18n()
 
 <template>
   <ModalSheet
-    v-if="panel || offer"
-    :title="modalTitle"
-    :dismissible="!offer && !(panel === 'logout' && loggingOut)"
+    v-if="panel || offer || connectionRequest"
+    :title="connectionRequest && !offer ? t('joinDevice') : modalTitle"
+    :dismissible="!offer && !connectionRequest && !(panel === 'logout' && loggingOut)"
     @close="emit('close')"
   >
     <template v-if="offer">
@@ -65,6 +68,12 @@ const { t } = useI18n()
         </span>
       </div>
     </template>
+
+    <div v-else-if="connectionRequest" class="modal-center">
+      <strong class="break">{{ connectionRequest.name }}</strong>
+      <span class="info-sub">{{ t('verify') }}</span>
+      <strong class="verify-code">{{ connectionRequest.verify }}</strong>
+    </div>
 
     <AccountPanel
       v-else-if="directory && me && panel === 'grant'"
@@ -113,7 +122,7 @@ const { t } = useI18n()
 
     <template
       v-if="
-        offer ||
+        offer || connectionRequest ||
         (selected && panel === 'edit') ||
         panel === 'remove' ||
         panel === 'clear' ||
@@ -127,6 +136,15 @@ const { t } = useI18n()
         </button>
         <button type="button" class="btn btn-primary" @click="emit('answer', true)">
           {{ t('accept') }}
+        </button>
+      </div>
+
+      <div v-else-if="connectionRequest" class="btn-row">
+        <button type="button" class="btn btn-secondary" @click="emit('answerConnection', false)">
+          {{ t('deny') }}
+        </button>
+        <button type="button" class="btn btn-primary" @click="emit('answerConnection', true)">
+          {{ t('approveJoin') }}
         </button>
       </div>
 

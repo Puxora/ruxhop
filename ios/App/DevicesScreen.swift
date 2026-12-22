@@ -1,38 +1,140 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum DeviceFilterMode: String, CaseIterable, Identifiable {
+    case all
+    case online
+
+    var id: String { rawValue }
+    var titleKey: String {
+        switch self {
+        case .all: return "deviceFilterAll"
+        case .online: return "deviceFilterOnline"
+        }
+    }
+}
+
 struct DevicesScreen: View {
     @ObservedObject var model: DeviceModel
     let state: DeviceState
+    @ObservedObject private var orderStore = DeviceOrderStore.shared
 
-    @AppStorage("showOfflineDevices") private var showOffline = false
     @State private var destination: Device?
     @State private var sendTarget: Device?
     @State private var pickingFiles = false
     @State private var pickingMedia = false
     @State private var editing: Device?
     @State private var isRefreshing = false
+    @State private var searchOpen = false
+    @State private var searchQuery = ""
+    @State private var filterMode: DeviceFilterMode = .all
+    @FocusState private var searchFocused: Bool
 
-    private var sortedDevices: [Device] { state.devices.sortedForDisplay() }
-    private var onlineDevices: [Device] { sortedDevices.filter(\.online) }
-    private var offlineDevices: [Device] { sortedDevices.filter { !$0.online } }
+    private var orderedDevices: [Device] {
+        _ = orderStore.revision
+        return orderStore.ordered(state.devices, center: state.center, owner: state.owner)
+    }
+
+    private var hasActiveFilter: Bool {
+        filterMode != .all || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var filteredDevices: [Device] {
+        orderedDevices.filter { device in
+            if filterMode == .online && !isDeviceOnline(device) { return false }
+            return matchesDevice(device, query: searchQuery)
+        }
+    }
+
+    private func isDeviceOnline(_ device: Device) -> Bool {
+        device.online || device.centerOnline == true || device.link != nil
+    }
+
+    private func compactText(_ value: String) -> String {
+        value.lowercased().filter { !$0.isWhitespace && $0 != "-" }
+    }
+
+    private func matchesDevice(_ device: Device, query raw: String) -> Bool {
+        let q = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return true }
+        if device.name.lowercased().contains(q) || device.id.lowercased().contains(q) {
+            return true
+        }
+        let compactQ = compactText(q)
+        guard !compactQ.isEmpty else { return true }
+        return compactText(device.name).contains(compactQ) || compactText(device.id).contains(compactQ)
+    }
+
+    private func resetFilter() {
+        searchQuery = ""
+        filterMode = .all
+    }
+
+    private func openDeviceAction(_ device: Device) {
+        if model.sendingPeers[device.id] != nil {
+            model.activeTab = .transfers
+        } else {
+            sendTarget = device
+        }
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                // Local device identity card
-                Section {
-                    if let name = state.me {
-                        LocalDeviceRow(
-                            name: name,
-                            statusText: "\(t("onlineNow")) · \(t(state.internet ? "lanAndWan" : "lanOnly"))"
-                        )
-                        .id(state.id)
+                // Local device identity card (hidden while filtering to focus target devices)
+                if !hasActiveFilter || state.center?.disconnected == true {
+                    Section {
+                        if !hasActiveFilter, let name = state.me {
+                            LocalDeviceRow(
+                                name: name,
+                                statusText: "\(t("onlineNow")) · \(t(state.internet ? "lanAndWan" : "lanOnly"))"
+                            )
+                            .id(state.id)
+                        }
+                        if state.center?.disconnected == true {
+                            Label(t("centerOffline"), systemImage: "icloud.slash")
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                        }
                     }
-                    if state.center?.disconnected == true {
-                        Label(t("centerOffline"), systemImage: "icloud.slash")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
+                }
+
+                if searchOpen && !state.devices.isEmpty {
+                    Section {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(.secondary)
+                            TextField(t("deviceSearchPlaceholder"), text: $searchQuery)
+                                .focused($searchFocused)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .submitLabel(.search)
+                                .task {
+                                    searchFocused = true
+                                }
+                                .onSubmit {
+                                    if filteredDevices.count == 1, let sole = filteredDevices.first {
+                                        searchFocused = false
+                                        openDeviceAction(sole)
+                                    }
+                                }
+                            if !searchQuery.isEmpty {
+                                Button {
+                                    searchQuery = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Picker("", selection: $filterMode) {
+                            ForEach(DeviceFilterMode.allCases) { mode in
+                                Text(t(mode.titleKey)).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
                     }
                 }
 
@@ -48,54 +150,42 @@ struct DevicesScreen: View {
                             }
                         )
                     }
+                } else if filteredDevices.isEmpty {
+                    Section {
+                        VStack(spacing: 10) {
+                            Text(t("deviceNoMatch"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            if hasActiveFilter {
+                                Button(t("deviceClearSearch")) {
+                                    resetFilter()
+                                }
+                                .font(.footnote.weight(.medium))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                    }
                 } else {
                     Section {
-                        if onlineDevices.isEmpty {
-                            HStack(spacing: 10) {
-                                Image(systemName: "wifi.exclamationmark")
-                                    .foregroundStyle(.secondary)
-                                Text(t("noOnlineDevices"))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.vertical, 4)
-                        } else {
-                            ForEach(onlineDevices) { device in
-                                deviceRow(device)
-                            }
+                        ForEach(filteredDevices) { device in
+                            deviceRow(device)
+                                .moveDisabled(hasActiveFilter)
+                        }
+                        .onMove { source, destination in
+                            guard !hasActiveFilter else { return }
+                            orderStore.move(
+                                fromOffsets: source,
+                                toOffset: destination,
+                                in: state.devices,
+                                center: state.center,
+                                owner: state.owner
+                            )
                         }
                     } header: {
                         HStack {
-                            Text("\(t("onlineDevices")) · \(onlineDevices.count)")
+                            Text("\(t("tabDevices")) · \(filteredDevices.count)")
                             Spacer()
-                        }
-                    }
-
-                    if !offlineDevices.isEmpty {
-                        Section {
-                            DisclosureGroup(
-                                isExpanded: Binding(
-                                    get: { onlineDevices.isEmpty ? true : showOffline },
-                                    set: { showOffline = $0 }
-                                )
-                            ) {
-                                ForEach(offlineDevices) { device in
-                                    deviceRow(device)
-                                }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "moon.zzz")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                    Text(t("offlineDevices"))
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    Text("\(offlineDevices.count)")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
                         }
                     }
                 }
@@ -106,12 +196,36 @@ struct DevicesScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        model.activeTab = .home
-                    } label: {
-                        Image(systemName: "plus")
+                    HStack(spacing: 14) {
+                        if !state.devices.isEmpty {
+                            Button {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    searchOpen.toggle()
+                                    if !searchOpen {
+                                        searchFocused = false
+                                        resetFilter()
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: searchOpen ? "xmark.circle" : "magnifyingglass")
+                            }
+                            .accessibilityLabel(t("deviceSearch"))
+                        }
+
+                        Button {
+                            model.activeTab = .home
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel(t("invite"))
                     }
-                    .accessibilityLabel(t("invite"))
+                }
+            }
+            .onChange(of: state.devices.isEmpty) { empty in
+                if empty {
+                    searchFocused = false
+                    searchOpen = false
+                    resetFilter()
                 }
             }
             .refreshable {
@@ -169,15 +283,14 @@ struct DevicesScreen: View {
     }
 
     private func deviceRow(_ device: Device) -> some View {
-        HStack(spacing: 8) {
+        let activity = model.sendingPeers[device.id].map { progress in
+            progress.count == 1 ? t("statusSending") : String(format: t("sentCount"), progress.saved, progress.count)
+        }
+        return HStack(spacing: 8) {
             Button {
-                if model.sending {
-                    model.activeTab = .transfers
-                } else {
-                    sendTarget = device
-                }
+                openDeviceAction(device)
             } label: {
-                DeviceRowView(device: device, center: state.center)
+                DeviceRowView(device: device, center: state.center, activity: activity)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -193,25 +306,6 @@ struct DevicesScreen: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(t("deviceInfo"))
-        }
-        .contextMenu {
-            Button {
-                destination = device
-                pickingMedia = true
-            } label: {
-                Label(t("sendPhotos"), systemImage: "photo.on.rectangle")
-            }
-            Button {
-                destination = device
-                pickingFiles = true
-            } label: {
-                Label(t("sendFiles"), systemImage: "doc")
-            }
-            Button {
-                editing = device
-            } label: {
-                Label(t("deviceInfo"), systemImage: "info.circle")
-            }
         }
     }
 

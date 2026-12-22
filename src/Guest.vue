@@ -7,6 +7,7 @@ import type { WinNavKey } from './components/win/WinShell.vue'
 import WebWorkspace from './components/web/WebWorkspace.vue'
 import { useAutoRefresh } from './composables/useAutoRefresh'
 import { useDeviceOrder } from './composables/useDeviceOrder'
+import { copyImageBlobToClipboard } from './utils/image'
 import { sendOutcome } from './utils/sendOutcome'
 import { useIncomingBatch } from './composables/useIncomingBatch'
 import { useDirectory, type Member } from './web/directory'
@@ -14,6 +15,7 @@ import { createDirectFileChannel } from './web/directFile'
 import { useWebClipboard } from './web/clipboard'
 import { useWebRecords } from './web/records'
 import type { BatchInfo, Credentials } from './account'
+import { summarizeBatch } from './utils/transfers'
 import { useBatch, type BatchRecord } from './web/batch'
 import {
   cleanupStaleParts,
@@ -134,7 +136,7 @@ async function saveReceived(url?: string, all = false) {
 }
 
 function recordBatchItem(item: BatchRecord) {
-  const peerId = batch.value?.peer
+  const peerId = item.peer
   const peerName =
     (peerId ? peers.value.find((p) => p.id === peerId)?.name : undefined) ||
     stagePeerName.value ||
@@ -149,9 +151,9 @@ function recordBatchItem(item: BatchRecord) {
   })
 }
 
-const { batch, send, stop, clear, progress, total, phase: sendPhase, touchProgress } =
-  useBatch(recordBatchItem)
-const busy = computed(() => !!batch.value?.running)
+const { batch, batches, busy, send, stop, cancelItem, clear, clearFinished, resetBatches, progress, total, phase: sendPhase, touchProgress } =
+  useBatch(() => stagePeerId.value, recordBatchItem)
+const background = computed(() => batches.value.find(b => b.running))
 
 const {
   directory,
@@ -162,12 +164,16 @@ const {
   expired,
   resumedAt,
   login,
+  registrationPending,
+  retryRegistration,
   sync,
   reconnect,
   remove,
   rename,
   logout,
   grant,
+  connectionRequest,
+  answerConnection,
   updatePool, linkIdentity,
 } = useDirectory(handle, reset, error, () => busy.value || !!(receiving.value || offer.value))
 
@@ -233,7 +239,7 @@ const stagePeerMeta = computed(() => {
   if (stageLink.value) return linkLabel(stageLink.value, t, centerLinkContext(directory.value))
   if (guest.value) return t('until', { n: remaining.value })
   if (directory.value?.disconnected) return t('unknownPresence')
-  if (receiving.value || busy.value) return t('detecting')
+  if (receiving.value?.peerId === stagePeerId.value || batch.value?.running) return t('detecting')
   return t(stagePeerOnline.value ? 'online' : 'offline')
 })
 
@@ -262,19 +268,7 @@ const stageBatchMeta = computed(() => {
   }
   const b = batch.value
   if (!b) return { id: undefined, index: 1, count: 1, kind: undefined, doneBytes: 0, totalBytes: 0 }
-  const count = b.items.length
-  const sendingIdx = b.items.findIndex((i) => i.status === 'sending')
-  const doneCount = b.items.filter((i) => !['queued', 'sending'].includes(i.status)).length
-  const activeDone = sendPhase.value === 'sending' || sendPhase.value === 'verifying' ? progress.value : 0
-  const totalBytes = Math.max(b.totalBytes || 0, (b.doneBytes || 0) + total.value)
-  return {
-    id: b.id,
-    index: sendingIdx >= 0 ? sendingIdx + 1 : Math.min(doneCount + 1, count),
-    count,
-    kind: b.kind,
-    doneBytes: Math.min(totalBytes, (b.doneBytes || 0) + activeDone),
-    totalBytes,
-  }
+  return summarizeBatch(b, [])
 })
 
 const stagePhase = computed(() =>
@@ -299,7 +293,7 @@ const stageMode = computed<StageMode>(() => {
   if (stageDirection.value === 'receive' && (receiving.value || incomingBatch.value?.waitingNext)) {
     return 'active'
   }
-  if (stageDirection.value === 'send' && busy.value && batch.value?.peer === stagePeerId.value) {
+  if (stageDirection.value === 'send' && batch.value?.running) {
     return 'active'
   }
   if (stageOutcome.value) return stageOutcome.value.mode
@@ -315,11 +309,10 @@ const miniTransfer = computed(() => {
       percent: Math.min(100, Math.round((receiving.value.done / (receiving.value.size || 1)) * 100)),
     }
   }
-  if (busy.value) {
-    return {
-      label: activeSendItem.value?.name || t('status.packing'),
-      percent: Math.min(100, Math.round((progress.value / (total.value || 1)) * 100)),
-    }
+  const group = background.value
+  if (group) return {
+    label: group.items.find(i => i.status === 'sending')?.name || t('status.packing'),
+    percent: summarizeBatch(group, []).percent,
   }
   return undefined
 })
@@ -380,8 +373,9 @@ function openStageForPeer(id: string, peerName: string, kind: string) {
   stagePeerId.value = id
   stagePeerName.value = peerName
   stagePeerKind.value = kind
-  stageDirection.value = receiving.value?.peerId === id ? 'receive' : 'send'
-  stageOutcome.value = undefined
+  stageDirection.value = !batch.value?.running && receiving.value?.peerId === id ? 'receive' : 'send'
+  stageOutcome.value = stageDirection.value === 'send' && batch.value && !batch.value.running
+    ? sendOutcome(batch.value) : undefined
   stageOpen.value = true
 }
 
@@ -394,14 +388,10 @@ function openMiniStage() {
     stageDirection.value = 'receive'
     stageOutcome.value = undefined
     stageOpen.value = true
-  } else if (busy.value && batch.value) {
-    const matched = peers.value.find((p) => p.id === batch.value!.peer)
-    stagePeerId.value = batch.value.peer
-    stagePeerName.value = matched?.name || owner.value
-    stagePeerKind.value = matched?.kind || 'desktop'
-    stageDirection.value = 'send'
-    stageOutcome.value = undefined
-    stageOpen.value = true
+  } else if (background.value) {
+    const id = background.value.peer
+    const matched = peers.value.find(p => p.id === id)
+    openStageForPeer(id, matched?.name || owner.value, matched?.kind || 'desktop')
   }
 }
 
@@ -409,9 +399,6 @@ function leaveStage() {
   clearIncomingBatch()
   stageOpen.value = false
   stageOutcome.value = undefined
-  if (batch.value && !batch.value.running) {
-    clear()
-  }
 }
 
 function resetStage() {
@@ -424,7 +411,7 @@ function resetStage() {
 }
 
 function triggerFilePick() {
-  if (busy.value || expired.value) return
+  if (batch.value?.running || expired.value) return
   clearIncomingBatch()
   target.value = stagePeerId.value
   input.value?.click()
@@ -432,7 +419,7 @@ function triggerFilePick() {
 
 function handleStageDrop(event: DragEvent) {
   webDragOver.value = false
-  if (busy.value || expired.value) return
+  if (batch.value?.running || expired.value) return
   const files = Array.from(event.dataTransfer?.files || [])
   const ep = guest.value || endpoint.value
   if (!ep || !files.length) return
@@ -446,7 +433,7 @@ function stageCancel() {
   clearIncomingBatch()
   if (stageDirection.value === 'receive' && receiving.value) {
     cancelReceive()
-  } else if (busy.value) {
+  } else if (batch.value?.running) {
     stop()
   }
 }
@@ -473,6 +460,7 @@ function showMessage(text: string) {
 }
 
 function clearRecords() {
+  clearFinished()
   clearRecordList()
   panel.value = ''
 }
@@ -485,13 +473,39 @@ function reset() {
   stageOpen.value = false
   stageOutcome.value = undefined
   panel.value = ''
-  clear()
+  resetBatches()
   clearRecords()
   clearWebClipboard()
 }
 
 async function signIn(data: Credentials) {
   await login(data)
+  message.value = ''
+}
+
+async function connectWithCode(value: string) {
+  let ticket: string | undefined
+  try {
+    ticket = await login({
+      op: 'connect', url: location.origin, code: value,
+      name: name.value.trim() || t('defaultName'), remember: true,
+    }, verification => {
+      code.value = verification
+      joinStep.value = 'guestApproval'
+    })
+  } finally {
+    joinStep.value = undefined
+    code.value = ''
+  }
+  if (ticket) {
+    await joinWithTicket(ticket)
+    return Boolean(guest.value)
+  }
+  return Boolean(directory.value)
+}
+
+async function retrySignIn() {
+  await retryRegistration()
   message.value = ''
 }
 
@@ -538,6 +552,8 @@ async function acceptIntoSink(incoming: IncomingOffer): Promise<ReceiveSink | fa
         }
       }
     })
+    receiving.value = { ...incoming, peerName: incoming.sender || matched?.name || owner.value, done: 0, phase: 'receiving' }
+    if (stageOpen.value && (stagePeerId.value !== incoming.peerId || stageDirection.value === 'send')) return sink
     closeSettings()
     startIncomingBatch(incoming.peerId, incoming.name, incoming.batch)
     stagePeerId.value = incoming.peerId
@@ -620,7 +636,7 @@ function handle(raw: string, bytes?: Uint8Array) {
       ownerPeerId.value = e.owner.id || ''
       break
     case 'progress':
-      touchProgress(e.done, e.phase, e.size)
+      touchProgress(e.key, e.done, e.phase)
       break
     case 'offer': {
       const memoryBytes = receivedDownloads.value.reduce((n, d) => n + d.size, 0)
@@ -658,8 +674,8 @@ function handle(raw: string, bytes?: Uint8Array) {
     }
     case 'recvProgress':
       receiving.value = {
-        peerId: stagePeerId.value,
-        peerName: stagePeerName.value || owner.value,
+        peerId: receiving.value?.peerId || '',
+        peerName: receiving.value?.peerName || owner.value,
         name: e.name,
         size: e.size,
         done: e.done,
@@ -754,16 +770,17 @@ async function joinWithTicket(ticket: string) {
 
 async function runSend(ep: Guest, peerId: string, files?: File[]) {
   message.value = ''
-  stageOutcome.value = undefined
+  if (stagePeerId.value === peerId) stageOutcome.value = undefined
   delete filePaths.value[peerId]?.send
   try {
-    await send(ep, peerId, files)
+    const web = peers.value.find(p => p.id === peerId)?.kind === 'web'
+    await send(ep, peerId, files, web ? 1 : 2)
   } catch (e) {
     error(e)
     return
   }
   const b = batch.value
-  if (!b) return
+  if (!b || b.running) return
   if (stageDirection.value === 'send' && stagePeerId.value === peerId) {
     stageOutcome.value = sendOutcome(b)
   }
@@ -777,9 +794,32 @@ async function pick() {
   await runSend(ep, target.value, files)
 }
 
-async function retry() {
+async function retry(peer = stagePeerId.value) {
   const ep = guest.value || endpoint.value
-  if (ep && batch.value) await runSend(ep, batch.value.peer)
+  if (ep) await runSend(ep, peer)
+}
+
+function reorderPeers(fromId: string, toId: string) {
+  orderedPeers.move(fromId, toId)
+}
+
+async function copyRecordImage(id: string) {
+  const rec = records.value.find((item) => item.id === id)
+  if (!rec?.blob) {
+    error('missing')
+    return
+  }
+  try {
+    await copyImageBlobToClipboard(rec.blob)
+    showMessage(t('imageCopied'))
+  } catch (e) {
+    const code = e instanceof Error ? e.message : 'copyFailed'
+    if (code === 'limit' || code === 'file') {
+      error(code)
+    } else {
+      showMessage(t('copyFailed'))
+    }
+  }
 }
 
 function closeModal() {
@@ -795,7 +835,8 @@ async function confirmLogout() {
     panel.value = ''
     closeSettings()
   } catch (e) {
-    error(e)
+    if (e === 'centerTimeout' || e === 'centerOffline') showMessage(t('signOutUnconfirmed'))
+    else error(e)
   } finally {
     loggingOut.value = false
   }
@@ -868,7 +909,9 @@ onUnmounted(() => {
     :mini-transfer="miniTransfer"
     :format-time="fmt"
     :issue-grant="grant"
+    :connect-with-code="connectWithCode"
     :sign-in="signIn"
+    :retry-registration="registrationPending ? retrySignIn : undefined"
     :link-identity="linkIdentity"
     :update-pool="updatePool"
     :rename="rename"
@@ -881,8 +924,13 @@ onUnmounted(() => {
     @cancel-join="reload"
     @sync="sync"
     @open-peer="openStageForPeer"
+    @reorder-peer="reorderPeers"
     @leave-stage="leaveStage"
     @pick-files="triggerFilePick"
+    :batches="batches"
+    @cancel-item="cancelItem"
+    @stop-batch="stop"
+    @retry-batch="retry"
     @cancel-transfer="stageCancel"
     @retry-transfer="retry"
     @save-received="(url, all) => saveReceived(url, all)"
@@ -901,6 +949,7 @@ onUnmounted(() => {
     @refresh-clipboard="pullWebClipboard({ manual: true, allowHeal: true })"
     @clipboard-error="error"
     @cancel-receive="cancelReceive"
+    @copy-record-image="copyRecordImage"
     @remove-record="removeRecord"
     @request-clear-history="panel = 'clear'"
     @toggle-auto-receive="toggleAutoReceive"
@@ -922,10 +971,12 @@ onUnmounted(() => {
     :busy="busy"
     :logging-out="loggingOut"
     :grant="grant"
+    :connection-request="connectionRequest"
     :rename="rename"
     :logout="logout"
     @close="closeModal"
     @answer="answer"
+    @answer-connection="(yes) => answerConnection(yes).catch(error)"
     @edit="edit"
     @clear-records="clearRecords"
     @confirm-logout="confirmLogout"

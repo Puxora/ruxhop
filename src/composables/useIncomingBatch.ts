@@ -30,7 +30,7 @@ interface IncomingBatchState extends BatchInfo {
 
 interface Pending {
   saved: Map<number, SavedItem>
-  ended: boolean
+  settled: Set<number>
 }
 
 // The active stage is only a view. A retry, switching peers, or a long pause
@@ -53,7 +53,7 @@ export function useIncomingBatch(graceMs = 4500) {
 
   function ledger(peerId: string, info: BatchInfo) {
     const key = JSON.stringify([peerId, info.id])
-    const group = batches.get(key) ?? { saved: new Map<number, SavedItem>(), ended: false }
+    const group = batches.get(key) ?? { saved: new Map<number, SavedItem>(), settled: new Set<number>() }
     batches.delete(key)
     batches.set(key, group)
     if (batches.size > 32) batches.delete(batches.keys().next().value!)
@@ -80,7 +80,7 @@ export function useIncomingBatch(graceMs = 4500) {
 
     const group = ledger(item.peerId, info)
     if (succeeded) group.saved.set(info.index, item)
-    if (info.index === info.count) group.ended = true
+    group.settled.add(info.index)
     if (!group.saved.size) return null
 
     const summary = (): IncomingBatchResult => {
@@ -97,11 +97,11 @@ export function useIncomingBatch(graceMs = 4500) {
       }
     }
 
-    if (group.ended || !succeeded || group.saved.size === info.count) return summary()
+    if (group.settled.size === info.count) return summary()
     state.value = {
       ...info,
       peerId: item.peerId,
-      doneBytes: Math.min(info.totalBytes, info.offsetBytes + item.size),
+      doneBytes: Math.min(info.totalBytes, Math.max(summary().totalBytes, info.offsetBytes + (succeeded ? item.size : 0))),
       lastFileName: item.fileName,
       waitingNext: true,
     }

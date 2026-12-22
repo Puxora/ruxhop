@@ -16,6 +16,8 @@ pub struct PoolInfo {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Directory {
     #[serde(default)]
+    pub presence: Option<String>,
+    #[serde(default)]
     pub pool: Option<PoolInfo>,
     #[serde(default)]
     pub providers: std::collections::BTreeMap<String, bool>,
@@ -31,6 +33,8 @@ pub struct Directory {
     pub members: Vec<Entry>,
     #[serde(default)]
     pub blocked: bool,
+    #[serde(default)]
+    pub temporary: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
@@ -45,13 +49,13 @@ impl Entry {
     }
 }
 impl Directory {
-    // The Windows settings panel presents the current login, not the list of
-    // identities linked to the account. Older centers omit the login source.
-    #[cfg(any(target_os = "windows", test))]
+    // Windows presents only the current identity. False entries are available
+    // link actions, not identities. Older centers omit the login source.
+    #[cfg(any(target_os = "windows", target_os = "macos", test))]
     pub(crate) fn select_login_identity(&mut self, source: Option<&str>) {
         if let Some(provider) = source {
             self.providers
-                .retain(|id, linked| *linked && id == provider);
+                .retain(|id, linked| !*linked || id == provider);
             self.identities.retain(|id, _| id == provider);
         }
     }
@@ -145,6 +149,8 @@ impl Engine {
             d.center_auto.clear();
             Ok(())
         })?;
+        s.disconnected = false;
+        self.directory_updates.send_replace(());
         self.wake.notify_one();
         Ok(())
     }
@@ -153,6 +159,7 @@ impl Engine {
         if let Some(c) = s.disk.center.as_mut() {
             c.blocked = true;
             s.boundary();
+            self.directory_updates.send_replace(());
             let _ = s.disk.save(&self.dir);
         }
     }
@@ -168,6 +175,20 @@ impl Engine {
                     .map(|e| &e.device)
                     .ne(data.members.iter().map(|e| &e.device))
         });
+        let mut retry = Vec::new();
+        if let Some(previous) = s.disk.center.as_ref() {
+            let signal = previous.presence != data.presence;
+            for entry in &data.members {
+                let id = &entry.device.id;
+                if id == &self.id() || !entry.recently_seen_at(now()) {
+                    continue;
+                }
+                let fresh = previous.entry(id).is_none_or(|old| old.last != entry.last);
+                if signal || (fresh && self.warm_conn(id).is_none()) {
+                    retry.push(id.clone());
+                }
+            }
+        }
         let new_login = s
             .disk
             .center
@@ -192,10 +213,16 @@ impl Engine {
             d.center = Some(data);
             Ok(())
         })?;
+        for id in &retry {
+            s.probing.remove(id);
+        }
         s.disconnected = false;
         drop(s);
         self.directory_updates.send_replace(());
-        if changed {
+        if new_login || changed || !retry.is_empty() {
+            if new_login {
+                self.rediscover.send_modify(|n| *n = n.wrapping_add(1));
+            }
             self.wake.notify_one();
         }
         Ok(())
@@ -207,15 +234,28 @@ mod identity_tests {
     use super::*;
 
     #[test]
+    fn windows_preserves_link_actions_and_hides_other_linked_identities() {
+        let mut current: Directory = serde_json::from_value(json!({
+            "account":"local", "registration":"reg", "expires":1, "members":[],
+            "providers":{"linuxdo":true,"github":true,"google":false}
+        }))
+        .unwrap();
+        current.select_login_identity(Some("github"));
+        assert_eq!(current.providers.get("google"), Some(&false));
+        assert_eq!(current.providers.get("github"), Some(&true));
+        assert!(!current.providers.contains_key("linuxdo"));
+    }
+
+    #[test]
     fn windows_settings_show_only_the_signed_in_identity() {
         let original: Directory = serde_json::from_value(json!({
             "account":"user-0123456789abcdef0123", "registration":"reg",
             "expires":1, "members":[],
-            "providers":{"linuxdo":true,"github":true},
-            "identities":{"linuxdo":"alice","github":"bob"}
+            "providers":{"linuxdo":true,"github":true,"google":true},
+            "identities":{"linuxdo":"alice","github":"bob","google":"guest"}
         }))
         .unwrap();
-        for (source, expected) in [("github", "bob"), ("linuxdo", "alice")] {
+        for (source, expected) in [("github", "bob"), ("linuxdo", "alice"), ("google", "guest")] {
             let mut current = original.clone();
             current.select_login_identity(Some(source));
             assert_eq!(current.account, original.account);

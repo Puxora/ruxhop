@@ -15,7 +15,8 @@ use tokio::{
 const CHUNK: usize = 256 * 1024;
 const IDLE: Duration = Duration::from_secs(35);
 
-async fn digest(file: &mut File) -> Result<String> {
+async fn digest(file: &mut File, mut report: impl FnMut(u64) -> Result<()>) -> Result<String> {
+    let mut prepared = 0;
     let mut hash = Sha256::new();
     let mut buf = vec![0; CHUNK];
     loop {
@@ -24,6 +25,8 @@ async fn digest(file: &mut File) -> Result<String> {
             break;
         }
         hash.update(&buf[..n]);
+        prepared += n as u64;
+        report(prepared)?;
     }
     Ok(hex::encode(hash.finalize()))
 }
@@ -89,6 +92,18 @@ impl Engine {
         origin: Option<&Path>,
         batch: Option<BatchInfo>,
     ) -> Result<()> {
+        self.send_queued(peer, source, name, origin, batch, || true)
+            .await
+    }
+    pub async fn send_queued(
+        self: &Arc<Self>,
+        peer: &str,
+        source: &Path,
+        name: &str,
+        origin: Option<&Path>,
+        batch: Option<BatchInfo>,
+        active: impl FnOnce() -> bool,
+    ) -> Result<()> {
         if let Some(info) = &batch {
             info.check()?;
         }
@@ -117,6 +132,7 @@ impl Engine {
                 name: name.clone(),
                 size,
                 done: 0,
+                prepared: 0,
                 status: "hashing".into(),
                 error: None,
                 time: now(),
@@ -124,6 +140,13 @@ impl Engine {
                 batch: batch.clone(),
             },
         );
+        // A queue cancellation can arrive during metadata I/O, before the job exists.
+        // Once registered, the normal per-job cancellation path covers every later race.
+        if !active() {
+            let result = Err(anyhow::anyhow!("cancelled"));
+            self.complete(&id, &result);
+            return result;
+        }
         let result = tokio::select! {
             res=self.upload(&id,member,source,&name,size,batch)=>res,
             _=self.wait_cancelled(&id,peer)=>Err(anyhow::anyhow!("cancelled"))
@@ -168,15 +191,27 @@ impl Engine {
         size: u64,
         batch: Option<BatchInfo>,
     ) -> Result<()> {
-        let mut f = File::open(source).await?;
+        let mut f = File::open(source).await.context("sourceRead")?;
         let hashing = async {
-            let hash = digest(&mut f).await?;
+            let _slot = self.hash_slots.acquire().await?;
+            let hash = digest(&mut f, |n| {
+                if let Some(job) = self.lock().jobs.get_mut(id) {
+                    job.prepared = n;
+                }
+                Ok(())
+            })
+            .await
+            .context("sourceRead")?;
+            ensure!(f.metadata().await?.len() == size, "sourceChanged");
             self.progress(id, 0, "connecting")?;
             Ok::<_, anyhow::Error>(hash)
         };
-        let (hash, (c, tx, rx)) = tokio::try_join!(hashing, async {
-            self.open_file_stream(&m).await.context("offline")
+        // A later Sync implicitly opens lower QUIC stream IDs at the receiver.
+        // Warm the connection only. Do not reserve a stream while hashing.
+        let (hash, _warm) = tokio::try_join!(hashing, async {
+            self.connect_warm(&m.id, &m.hints).await.context("offline")
         })?;
+        let (c, tx, rx) = self.open_file_stream(&m).await.context("offline")?;
         let _transfer_link = self.track_connection(&m.id, &c);
         let file = FileInfo {
             name: name.into(),
@@ -194,7 +229,9 @@ impl Engine {
             .batch
             .as_ref()
             .and_then(|b| self.lock().batches.files(&m.id, false, b));
-        write(tx, &file.offer_with_listing(files.is_some())).await?;
+        write(tx, &file.offer_with_listing(files.is_some()))
+            .await
+            .context("offline")?;
         let (offset, progress, listing) =
             match timeout(Duration::from_secs(125), read(rx)).await?? {
                 Reply::Ready {
@@ -222,7 +259,7 @@ impl Engine {
             let mut buf = vec![0; CHUNK];
             while done < size {
                 let n = (size - done).min(CHUNK as u64) as usize;
-                f.read_exact(&mut buf[..n]).await?;
+                f.read_exact(&mut buf[..n]).await.context("sourceRead")?;
                 timeout(IDLE, tx.write_all(&buf[..n])).await??;
                 done += n as u64;
                 if !progress {
@@ -388,6 +425,7 @@ impl Engine {
                     name: file.name.clone(),
                     size: file.size,
                     done: 0,
+                    prepared: 0,
                     status: "receiving".into(),
                     error: None,
                     time: now(),
@@ -495,7 +533,10 @@ impl Engine {
         f.sync_all().await?;
         f.rewind().await?;
         self.progress(id, done, "verifying")?;
-        let actual = digest(&mut f).await?;
+        let actual = {
+            let _slot = self.hash_slots.acquire().await?;
+            digest(&mut f, |_| Ok(())).await?
+        };
         drop(f);
         if actual != file.hash {
             fs::remove_file(&part).await?;

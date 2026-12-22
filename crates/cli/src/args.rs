@@ -137,7 +137,7 @@ pub struct Login {
     #[arg(
         long,
         conflicts_with = "grant_stdin",
-        help = "粘贴授权码，支持 Linux DO / Sign in with a grant or Linux DO"
+        help = "粘贴授权码，支持 LINUX DO / Sign in with a grant or LINUX DO"
     )]
     pub grant: bool,
     #[arg(long, help = "从标准输入读取授权 / Read grant from stdin")]
@@ -171,13 +171,18 @@ pub enum Group {
         name: Option<String>,
     },
     #[command(about = "生成邀请并等待核对 / Invite and verify")]
-    Invite,
-    #[command(about = "输入邀请或六位码 / Join via ticket or 6 digits")]
+    Invite {
+        #[arg(long)]
+        server: Option<String>,
+    },
+    #[command(about = "输入 9 位连接码 / Join with a 9-digit connection code")]
     Join {
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         stdin: bool,
+        #[arg(long)]
+        server: Option<String>,
     },
     #[command(about = "移除成员 / Revoke device")]
     Revoke { device: String },

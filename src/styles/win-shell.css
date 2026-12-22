@@ -11,8 +11,11 @@ html.desktop-window:not(.mac-window) .desktop-shell {
 
 .win-shell,
 .web-app-shell {
+  --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace;
   --win-shell-bg: #f3f5f8;
   --win-canvas-bg: #ffffff;
+  --win-hero-canvas: #f7f8fa;
+  --win-hero-card: #ffffff;
   --win-soft: #f2f4f7;
   --win-soft-hover: #e7eaef;
   --win-card: #f7f8fa;
@@ -32,12 +35,27 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   --win-cta-fg: #ffffff;
   --win-cta-idle-bg: transparent;
   --win-cta-idle-fg: #a0a8b6;
+  --win-cta-rest-bg: #f1f3f7;
+  --win-cta-rest-border: rgba(15, 17, 21, 0.08);
+  --win-cta-rest-fg: #6b7280;
 
   --win-accent: #e04318;
+  --win-on-accent: #ffffff;
   --win-accent-soft: rgba(224, 67, 24, 0.1);
+  --win-accent-glow: rgba(224, 67, 24, 0.08);
+  --win-halo-glow: rgba(224, 67, 24, 0.14);
+  --win-halo-ring-inner: rgba(224, 67, 24, 0.3);
+  --win-halo-ring-mid: rgba(224, 67, 24, 0.17);
+  --win-halo-ring-outer: rgba(224, 67, 24, 0.085);
   --win-online: #10b981;
+  --win-online-soft: rgba(16, 185, 129, 0.12);
   --win-danger: #dc2626;
   --win-danger-soft: rgba(220, 38, 38, 0.09);
+
+  --win-hero-shadow:
+    0 20px 50px -24px rgba(15, 23, 42, 0.12),
+    0 4px 14px -6px rgba(15, 23, 42, 0.06);
+  --win-cta-accent-shadow: 0 8px 20px -8px rgba(224, 67, 24, 0.45);
 
   --win-shell-shadow:
     0 24px 60px -20px rgba(15, 23, 42, 0.22),
@@ -74,12 +92,18 @@ html.desktop-window:not(.mac-window) .desktop-shell {
 :root[data-theme='dark'] .web-app-shell {
   --win-shell-bg: #0a0b0e;
   --win-canvas-bg: #111318;
+  --win-hero-canvas: #111318;
+  --win-hero-card: #171920;
   --win-soft: #1a1d24;
   --win-soft-hover: #242832;
   --win-card: #171920;
   --win-card-hover: #1e212b;
-  --win-input: #181b22;
-  --win-input-focus: #1d2028;
+  --win-input: #1d2028;
+  --win-input-focus: #232732;
+  --win-accent-glow: rgba(240, 90, 40, 0.11);
+  --win-hero-shadow:
+    0 24px 54px -20px rgba(0, 0, 0, 0.55),
+    0 2px 10px rgba(0, 0, 0, 0.25);
 
   --win-ink: #f4f6fa;
   --win-ink-2: #98a0b0;
@@ -93,9 +117,16 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   --win-cta-fg: #0d0f14;
   --win-cta-idle-bg: transparent;
   --win-cta-idle-fg: #5c6475;
+  --win-cta-rest-bg: #1d2028;
+  --win-cta-rest-border: rgba(255, 255, 255, 0.1);
+  --win-cta-rest-fg: #8c95a6;
 
   --win-accent: #f05528;
   --win-accent-soft: rgba(240, 85, 40, 0.16);
+  --win-halo-glow: rgba(240, 85, 40, 0.19);
+  --win-halo-ring-inner: rgba(240, 85, 40, 0.3);
+  --win-halo-ring-mid: rgba(240, 85, 40, 0.16);
+  --win-halo-ring-outer: rgba(240, 85, 40, 0.075);
   --win-online: #34d399;
   --win-danger: #f87171;
   --win-danger-soft: rgba(248, 113, 113, 0.14);
@@ -211,6 +242,10 @@ html.desktop-window:not(.mac-window) .desktop-shell {
 .win-nav-btn.is-active {
   color: var(--win-ink);
   font-weight: 600;
+}
+
+.win-nav-btn.is-active .win-nav-lead svg {
+  color: var(--win-accent);
 }
 
 .win-nav-lead {
@@ -681,7 +716,7 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   height: 112px;
   padding: 8px;
   border-radius: 16px;
-  background: #ffffff;
+  background: var(--qr-light, #ffffff);
   box-shadow: var(--win-qr-shadow);
   display: flex;
   align-items: center;
@@ -736,6 +771,30 @@ html.desktop-window:not(.mac-window) .desktop-shell {
 
 .win-tile.is-offline {
   opacity: 0.68;
+}
+
+.win-device-grid.is-reordering {
+  user-select: none;
+  cursor: grabbing;
+}
+
+.win-device-grid.is-reordering .win-tile,
+.win-device-grid.is-reordering .win-device-card {
+  cursor: grabbing;
+}
+
+.win-tile.is-dragging,
+.win-device-card.is-dragging {
+  border-color: var(--win-accent);
+  background: var(--win-hero-card);
+  box-shadow: var(--win-hero-shadow);
+  transform: scale(1.02);
+  opacity: 0.96;
+  z-index: 4;
+}
+
+.win-card-move-move {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .win-tile-icon {
@@ -880,28 +939,34 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   background: var(--win-line);
 }
 
-/* Floating Toast & Mini Transfer Pill */
+/* Floating Toast (Unified Top-Center Capsule) & Mini Transfer Pill */
 .win-toast {
   position: absolute;
-  bottom: 20px;
+  top: 12px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: min(360px, calc(100% - 140px));
   padding: 8px 16px;
+  border: none;
   border-radius: 999px;
   background: var(--win-cta-bg);
   color: var(--win-cta-fg);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 520;
+  line-height: 1.4;
+  text-align: center;
   box-shadow: var(--win-menu-shadow);
-  white-space: nowrap;
-  z-index: 40;
-  animation: winBlurIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  white-space: normal;
+  word-break: break-word;
+  z-index: 2500;
+  animation: winToastDrop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .win-mini-job {
   position: absolute;
   bottom: 18px;
   right: 24px;
+  max-width: min(320px, calc(100% - 48px));
   padding: 8px 14px;
   border: none;
   border-radius: 999px;
@@ -911,11 +976,23 @@ html.desktop-window:not(.mac-window) .desktop-shell {
   font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   box-shadow: var(--win-menu-shadow);
   cursor: pointer;
   z-index: 25;
   transition: transform 140ms ease;
+}
+
+.win-mini-job > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.win-mini-job > span:last-child {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .win-mini-job:hover {
@@ -939,6 +1016,17 @@ html.desktop-window:not(.mac-window) .desktop-shell {
 }
 
 /* Animations */
+@keyframes winToastDrop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
 @keyframes winBlurIn {
   from {
     opacity: 0;

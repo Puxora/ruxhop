@@ -4,9 +4,10 @@ mod center;
 pub mod clipboard;
 mod directory;
 mod discovery;
-mod mobile;
+pub mod mobile;
 mod network;
 mod pairing;
+mod presence;
 mod route_scope;
 mod state;
 #[cfg(test)]
@@ -15,6 +16,7 @@ mod transfer;
 mod transport;
 
 use anyhow::{Context, Result, ensure};
+pub use center::{CenterProxy, CenterRoute, center_client_builder};
 #[cfg(test)]
 use iroh::endpoint::presets;
 use iroh::{Endpoint, RelayMode, SecretKey};
@@ -51,6 +53,7 @@ pub struct EngineOptions {
     pub max_bytes: Option<u64>,
     /// Report the free bytes available for incoming transfers after any reserve.
     pub available: Option<Box<dyn Fn() -> u64 + Send + Sync>>,
+    pub center_proxy: Option<CenterProxy>,
 }
 
 pub struct Engine {
@@ -61,13 +64,17 @@ pub struct Engine {
     internet: bool,
     data: Mutex<State>,
     wake: Notify,
+    rediscover: tokio::sync::watch::Sender<u64>,
+    hash_slots: Semaphore,
     directory_wake: Notify,
     directory_updates: tokio::sync::watch::Sender<()>,
     heartbeat_cancel: tokio::sync::watch::Sender<u64>,
     management: tokio::sync::Mutex<()>,
-    http: tokio::sync::OnceCell<reqwest::Client>,
+    http: center::Http,
     limit: Arc<Semaphore>,
     hints: Mutex<HashMap<String, (SocketAddr, u64)>>,
+    #[cfg(not(target_os = "ios"))]
+    bonjour: bonjour::Bonjour,
     conns: Mutex<HashMap<String, Arc<ruxhop_wire::routes::Tracked>>>,
     clipboard_tx: tokio::sync::broadcast::Sender<clipboard::ClipboardEvent>,
     incoming_tx: tokio::sync::broadcast::Sender<Value>,
@@ -90,7 +97,7 @@ impl Engine {
         dir: PathBuf,
         inbox: PathBuf,
         internet: bool,
-        options: EngineOptions,
+        mut options: EngineOptions,
     ) -> Result<Arc<Self>> {
         let key = SecretKey::from_bytes(&seed);
         let mut disk = Disk::load(&dir)?;
@@ -99,6 +106,7 @@ impl Engine {
         let relay = transport::configured_relay(internet, disk.center.as_ref())?;
         let transport = Transport::bind(key, internet, relay).await?;
         let this = Arc::new(Self {
+            http: center::Http::with_proxy(options.center_proxy.take()),
             options,
             transport: tokio::sync::watch::channel(transport).0,
             data: Mutex::new(State {
@@ -109,19 +117,23 @@ impl Engine {
             inbox,
             internet,
             wake: Notify::new(),
+            rediscover: tokio::sync::watch::channel(0).0,
+            hash_slots: Semaphore::new(2),
             directory_wake: Notify::new(),
             directory_updates: tokio::sync::watch::channel(()).0,
             heartbeat_cancel: tokio::sync::watch::channel(0).0,
             management: Default::default(),
-            http: Default::default(),
             limit: Arc::new(Semaphore::new(24)),
             hints: Mutex::new(HashMap::new()),
+            #[cfg(not(target_os = "ios"))]
+            bonjour: Default::default(),
             conns: Mutex::new(HashMap::new()),
             clipboard_tx: tokio::sync::broadcast::channel(32).0,
             incoming_tx: tokio::sync::broadcast::channel(512).0,
         });
         this.start();
         this.heartbeat();
+        this.watch_directory();
         Ok(this)
     }
     pub fn id(&self) -> String {
@@ -163,13 +175,15 @@ impl Engine {
             "leaveGroup" => self.leave_group()?,
             "preference" => self.preference(id, name, args["auto"] == true)?,
             "autoAll" => self.set_auto_all(args["value"] == true)?,
-            "refresh" => self.wake.notify_one(),
+            "refresh" => self.refresh_routes(),
+            "resume" => self.resume(),
             "refreshDirectory" => self.directory_wake.notify_one(),
             "dismiss" => self.lock().error = None,
             "clear" => self.clear_history()?,
             "removeHistory" => self.remove_history(id)?,
             "clipboardRemove" => self.remove_clipboard(id)?,
             "clipboardClear" => self.clear_clipboard(),
+            "cancelBatch" => self.cancel_transfer(id, true)?,
             "cancel" => {
                 let mut s = self.lock();
                 if s.jobs.contains_key(id) {
@@ -215,18 +229,58 @@ impl Engine {
         let s = self.lock();
         !s.jobs.is_empty() || !s.pending.is_empty() || s.joining.is_some()
     }
+    pub fn registration_error(e: &anyhow::Error) -> Option<&'static str> {
+        e.downcast_ref::<center::RegistrationConflict>()
+            .map(center::RegistrationConflict::code)
+    }
     pub fn public_error(e: &anyhow::Error) -> String {
         if let Some(reason) = e.downcast_ref::<ruxhop_wire::Refusal>() {
             return reason.code().into();
         }
         let code = e.to_string();
         match code.as_str() {
-            "name" | "owner" | "busy" | "expired" | "bound" | "invalid" | "no_group"
-            | "unknown" | "invite" | "filename" | "file" | "denied" | "offline" | "save"
-            | "cancelled" | "limit" | "address" | "removed" | "centerOffline" | "credentials"
-            | "centerConnect" | "centerTimeout" | "rate" | "conflict" | "clock" | "missing"
-            | "oauthFailed" | "updateCheckFailed" | "shortcutConflict" | "shortcutInvalid" => code,
+            "batchCancelled"
+            | "sourceRead"
+            | "sourceChanged"
+            | "name"
+            | "owner"
+            | "busy"
+            | "expired"
+            | "bound"
+            | "invalid"
+            | "no_group"
+            | "unknown"
+            | "invite"
+            | "filename"
+            | "file"
+            | "denied"
+            | "offline"
+            | "save"
+            | "cancelled"
+            | "limit"
+            | "address"
+            | "removed"
+            | "centerOffline"
+            | "credentials"
+            | "centerConnect"
+            | "centerTimeout"
+            | "connectionCodeBusy"
+            | "registrationPending"
+            | "rate"
+            | "conflict"
+            | "clock"
+            | "missing"
+            | "oauthFailed"
+            | "oauthConnect"
+            | "oauthGatewayTimeout"
+            | "oauthCollectTimeout"
+            | "oauthIncomplete"
+            | "updateCheckFailed"
+            | "shortcutConflict"
+            | "shortcutInvalid" => code,
             _ => "failed".into(),
         }
     }
 }
+#[cfg(not(target_os = "ios"))]
+mod bonjour;

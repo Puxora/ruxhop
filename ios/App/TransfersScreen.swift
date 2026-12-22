@@ -37,6 +37,8 @@ struct TransfersScreen: View {
     @State private var confirmClear = false
     @State private var exportURL: URL?
     @State private var savingID: String?
+    @State private var copiedID: String?
+    @StateObject private var speedTracker = TransferSpeedStore()
 
     private var filteredActive: [Transfer] {
         state.jobs.filter(matchesFilter)
@@ -149,7 +151,7 @@ struct TransfersScreen: View {
                 if !unmatchedInboxFiles.isEmpty {
                     Section(t("otherInboxFiles")) {
                         ForEach(unmatchedInboxFiles, id: \.self) { url in
-                            ReceivedFile(url: url)
+                            ReceivedFile(url: url, onNotify: { model.message = $0 })
                         }
                     }
                 }
@@ -190,6 +192,12 @@ struct TransfersScreen: View {
             )) { item in
                 DocumentExportPicker(file: item.url)
             }
+            .onChange(of: state.jobs.map { "\($0.id):\($0.status):\($0.processed)" }) { _ in
+                speedTracker.update(jobs: state.jobs)
+            }
+            .onAppear {
+                speedTracker.update(jobs: state.jobs)
+            }
         }
     }
 
@@ -226,6 +234,7 @@ struct TransfersScreen: View {
         case "hashing": return t("statusHashing")
         case "verifying": return t("statusVerifying")
         case "waiting": return t("statusWaiting")
+        case "connecting": return t("connecting")
         default: return t(status)
         }
     }
@@ -247,56 +256,92 @@ struct TransfersScreen: View {
     }
 
     private func activeJobRow(_ job: Transfer) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isQueued = job.status == "queued"
+        let percent = job.size > 0
+            ? min(100, max(0, Int((Double(job.processed) / Double(job.size) * 100.0).rounded())))
+            : 0
+        let telemetry = speedTracker.telemetry[job.id]
+        let showPhase = isQueued || (job.status != "sending" && job.status != "receiving")
+
+        return VStack(alignment: .leading, spacing: isQueued ? 4 : 8) {
             HStack(spacing: 11) {
                 directionBadge(incoming: job.incoming)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(job.name)
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text(statusText(job.status))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.14), in: Capsule())
-                            .fixedSize()
-                    }
+                    Text(job.name)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(isQueued ? .secondary : .primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                     HStack(spacing: 5) {
                         if let peer = peerLabel(for: job) {
                             Text(peer)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                            if job.size > 0 {
-                                Text("·")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                            }
+                            Text("·")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
                         }
                         if job.size > 0 {
-                            Text("\(ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))")
-                                .font(.caption.monospacedDigit())
+                            Text(
+                                isQueued
+                                    ? ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file)
+                                    : "\(ByteCountFormatter.string(fromByteCount: job.processed, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: job.size, countStyle: .file))"
+                            )
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .layoutPriority(1)
+                        }
+                        if showPhase {
+                            Text("·")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                            Text(statusText(job.status))
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .layoutPriority(1)
                         }
                     }
                 }
                 Spacer(minLength: 4)
+                if !isQueued && job.size > 0 {
+                    Text("\(percent)%")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
                 Button {
                     model.run("cancel", ["id": job.id])
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(Color(.tertiarySystemFill), in: Circle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(t("stopTransfer"))
             }
-            if job.size > 0 {
-                ProgressView(value: Double(min(job.done, job.size)), total: Double(job.size))
+            if !isQueued && job.size > 0 {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: Double(min(job.processed, job.size)), total: Double(job.size))
+                        .tint(Color.accentColor)
+                    if let telemetry, let speedText = telemetry.speedText {
+                        HStack(spacing: 5) {
+                            Text(speedText)
+                                .font(.caption2.monospacedDigit().weight(.medium))
+                                .foregroundStyle(Color.accentColor)
+                            if let etaText = telemetry.etaText {
+                                Text("·")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                Text(etaText)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .padding(.leading, 45)
             }
         }
         .padding(.vertical, 4)
@@ -369,37 +414,53 @@ struct TransfersScreen: View {
             Spacer(minLength: 8)
 
             if !isAbnormal, let fileURL {
-                Menu {
-                    ShareLink(item: fileURL) {
-                        Label(t("share"), systemImage: "square.and.arrow.up")
-                    }
-                    if isMedia(fileURL) {
+                HStack(spacing: 6) {
+                    if ImagePasteboard.isCopyableImage(fileURL) {
                         Button {
-                            saveToPhotos(url: fileURL, id: job.id)
+                            copyImage(url: fileURL, id: job.id)
                         } label: {
-                            Label(t("savePhotos"), systemImage: "photo.on.rectangle")
+                            Image(systemName: copiedID == job.id ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(copiedID == job.id ? Color.green : Color.secondary)
+                                .frame(width: 30, height: 30)
+                                .background(Color(.tertiarySystemFill), in: Circle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(t("copyImage"))
+                    }
+
+                    Menu {
+                        ShareLink(item: fileURL) {
+                            Label(t("share"), systemImage: "square.and.arrow.up")
+                        }
+                        if isMedia(fileURL) {
+                            Button {
+                                saveToPhotos(url: fileURL, id: job.id)
+                            } label: {
+                                Label(t("savePhotos"), systemImage: "photo.on.rectangle")
+                            }
+                        }
+                        Button {
+                            exportURL = fileURL
+                        } label: {
+                            Label(t("saveFiles"), systemImage: "folder")
+                        }
+                    } label: {
+                        if savingID == job.id {
+                            ProgressView()
+                                .frame(width: 30, height: 30)
+                        } else {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.secondary)
+                                .frame(width: 30, height: 30)
+                                .background(Color(.tertiarySystemFill), in: Circle())
                         }
                     }
-                    Button {
-                        exportURL = fileURL
-                    } label: {
-                        Label(t("saveFiles"), systemImage: "folder")
-                    }
-                } label: {
-                    if savingID == job.id {
-                        ProgressView()
-                            .frame(width: 32, height: 32)
-                    } else {
-                        Image(systemName: "square.and.arrow.down")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Color.accentColor)
-                            .frame(width: 32, height: 32)
-                            .background(Color(.tertiarySystemFill), in: Circle())
-                    }
+                    .buttonStyle(.borderless)
+                    .disabled(savingID == job.id)
+                    .accessibilityLabel(t("moreActions"))
                 }
-                .buttonStyle(.borderless)
-                .disabled(savingID == job.id)
-                .accessibilityLabel(t("save"))
             }
         }
         .padding(.vertical, 2)
@@ -417,6 +478,21 @@ struct TransfersScreen: View {
             .accessibilityHidden(true)
     }
 
+    private func copyImage(url: URL, id: String) {
+        do {
+            try ImagePasteboard.copy(url: url)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            copiedID = id
+            model.message = t("imageCopied")
+            Task {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if copiedID == id { copiedID = nil }
+            }
+        } catch {
+            model.message = (error as? ClientFailure)?.localizedDescription ?? t("failed")
+        }
+    }
+
     private func saveToPhotos(url: URL, id: String) {
         savingID = id
         Task {
@@ -429,6 +505,67 @@ struct TransfersScreen: View {
                 model.message = (error as? ClientFailure)?.localizedDescription ?? t("saveError")
             }
         }
+    }
+}
+
+private struct TransferTelemetry {
+    let speedText: String?
+    let etaText: String?
+}
+
+@MainActor
+private final class TransferSpeedStore: ObservableObject {
+    @Published var telemetry: [String: TransferTelemetry] = [:]
+
+    private struct Sample {
+        var bytes: Int64
+        var time: TimeInterval
+        var ema: Double
+    }
+
+    private var samples: [String: Sample] = [:]
+
+    func update(jobs: [Transfer]) {
+        let now = Date().timeIntervalSinceReferenceDate
+        let activeIDs = Set(jobs.map(\.id))
+        samples = samples.filter { activeIDs.contains($0.key) }
+
+        var next: [String: TransferTelemetry] = [:]
+        for job in jobs {
+            let processed = job.processed
+            if var prev = samples[job.id] {
+                let dt = now - prev.time
+                if dt >= 0.25 && processed >= prev.bytes {
+                    let instant = Double(processed - prev.bytes) / dt
+                    let ema = prev.ema > 0 ? prev.ema * 0.65 + instant * 0.35 : instant
+                    prev = Sample(bytes: processed, time: now, ema: ema)
+                    samples[job.id] = prev
+                }
+                if prev.ema >= 1024 {
+                    let speed = Self.formatSpeed(prev.ema)
+                    let remaining = max(0, job.size - processed)
+                    let eta: String? = remaining > 0 ? Self.formatETA(Int(ceil(Double(remaining) / prev.ema))) : nil
+                    next[job.id] = TransferTelemetry(speedText: speed, etaText: eta)
+                }
+            } else {
+                samples[job.id] = Sample(bytes: processed, time: now, ema: 0)
+            }
+        }
+        telemetry = next
+    }
+
+    private static func formatSpeed(_ bytesPerSecond: Double) -> String {
+        if bytesPerSecond >= 1024 * 1024 {
+            return String(format: "%.1f MB/s", bytesPerSecond / (1024 * 1024))
+        }
+        return String(format: "%.0f KB/s", bytesPerSecond / 1024)
+    }
+
+    private static func formatETA(_ seconds: Int) -> String {
+        if seconds < 60 {
+            return String(format: t("etaSeconds"), max(1, seconds))
+        }
+        return String(format: t("etaMinutes"), Int(ceil(Double(seconds) / 60.0)))
     }
 }
 

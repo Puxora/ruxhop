@@ -1,19 +1,27 @@
 use super::*;
 use anyhow::bail;
 use iroh::endpoint::Connection;
-use ruxhop_wire::{Group, Reply, Request, Ticket, match_code, read, write};
+use ruxhop_wire::{Group, Reply, Request, Ticket, connection_code, match_code, read, write};
 use tokio::time::{Duration, timeout};
 
 const MAX_LOCAL_MEMBERS: usize = 48;
 
 impl Engine {
     pub fn begin_join(self: &Arc<Self>, ticket: &str, name: &str, kind: &str) -> Result<()> {
-        let t = if ticket.trim().len() == 6 {
-            self.by_code(ticket.trim())?
+        let t = if let Some(code) = connection_code(ticket) {
+            self.by_code(&code)?
         } else {
             Ticket::decode(ticket).map_err(|_| anyhow::anyhow!("invite"))?
         };
         let member = self.describe(name, kind)?;
+        self.begin_join_ticket(t, member, false)
+    }
+    pub(crate) fn begin_join_ticket(
+        self: &Arc<Self>,
+        t: Ticket,
+        member: Member,
+        confirm_joiner: bool,
+    ) -> Result<()> {
         ensure!(member.id != t.owner, "invite");
         {
             let mut s = self.lock();
@@ -34,7 +42,7 @@ impl Engine {
         }
         let this = self.clone();
         tokio::spawn(async move {
-            let result = this.join(t, member).await;
+            let result = this.join(t, member, confirm_joiner).await;
             let mut s = this.lock();
             s.joining = None;
             if let Err(e) = result {
@@ -43,14 +51,14 @@ impl Engine {
         });
         Ok(())
     }
-    async fn join(&self, t: Ticket, member: Member) -> Result<()> {
+    async fn join(&self, t: Ticket, member: Member, confirm_joiner: bool) -> Result<()> {
         let conn = self
             .connect(&t.owner, &t.hints)
             .await
             .map_err(|_| anyhow::anyhow!("offline"))?;
         let code = match_code(&conn)?;
         self.lock().joining = Some(code.clone());
-        let manual = t.nonce.len() == 6;
+        let manual = confirm_joiner || connection_code(&t.nonce).is_some();
         let (mut tx, mut rx) = conn.open_bi().await?;
         write(
             &mut tx,
@@ -104,6 +112,8 @@ impl Engine {
             }
         })?;
         s.online(&t.owner);
+        self.rediscover
+            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
         self.wake.notify_one();
         Ok(())
     }
@@ -128,6 +138,7 @@ impl Engine {
             let i = s.invite.as_ref().context("expired")?;
             ensure!(
                 i.until > now()
+                    && (!i.guest_only || m.kind == "web")
                     && (i.ticket.nonce == nonce || (m.kind != "web" && lan && i.locator == nonce)),
                 "expired"
             );
@@ -175,6 +186,8 @@ impl Engine {
             Reply::Group { group: pair_group }
         };
         s.online(peer);
+        self.rediscover
+            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
         self.wake.notify_one();
         Ok(reply)
     }

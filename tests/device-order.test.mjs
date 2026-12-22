@@ -92,3 +92,29 @@ test('temporary lists keep their order in memory', async (t) => {
   assert.deepEqual(ids(display), ['b', 'a', 'c'])
   assert.equal(writes(), 0)
 })
+
+test('manual drag reorder persists across roster updates and reloads', async (t) => {
+  storage(t)
+  const roster = ref([
+    { id: 'a', online: true },
+    { id: 'b', online: false },
+    { id: 'c', online: true },
+  ])
+  const display = deviceList(t, () => roster.value, () => account)
+  assert.deepEqual(ids(display), ['a', 'b', 'c'])
+
+  display.move('c', 'a')
+  assert.deepEqual(ids(display), ['c', 'a', 'b'])
+
+  // Subsequent status changes preserve the manually dragged order.
+  roster.value = [
+    { id: 'b', online: true },
+    { id: 'a', online: false },
+    { id: 'c', online: false },
+  ]
+  await nextTick()
+  assert.deepEqual(ids(display), ['c', 'a', 'b'])
+
+  const reloaded = deviceList(t, () => [{ id: 'a' }, { id: 'b' }, { id: 'c' }], () => account)
+  assert.deepEqual(ids(reloaded), ['c', 'a', 'b'])
+})

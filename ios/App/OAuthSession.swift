@@ -5,34 +5,6 @@ import Network
 import Security
 import UIKit
 
-enum OAuthProvider: String, CaseIterable, Identifiable {
-    case linuxdo
-    case github
-
-    var id: String { rawValue }
-
-    var labelKey: String {
-        switch self {
-        case .linuxdo: return "providerLinuxdo"
-        case .github: return "providerGithub"
-        }
-    }
-
-    var buttonKey: String {
-        switch self {
-        case .linuxdo: return "loginWithLinuxdo"
-        case .github: return "loginWithGithub"
-        }
-    }
-
-    var systemIcon: String {
-        switch self {
-        case .linuxdo: return "globe"
-        case .github: return "chevron.left.forwardslash.chevron.right"
-        }
-    }
-}
-
 enum OAuthSession {
     private struct Envelope<T: Decodable>: Decodable {
         let code: Int
@@ -42,6 +14,7 @@ enum OAuthSession {
     private struct OptionsPayload: Decodable {
         let linuxdo: Bool?
         let github: Bool?
+        let google: Bool?
     }
 
     private struct CollectPayload: Decodable {
@@ -67,7 +40,7 @@ enum OAuthSession {
         return "\(scheme)://\(formattedHost)"
     }
 
-    static func fetchOptions(origin: String) async -> [OAuthProvider] {
+    static func fetchOptions(origin: String) async -> [OAuthProvider]? {
         guard origin.lowercased().hasPrefix("https://"),
               let url = URL(string: "\(origin)/v1/oauth/options")
         else { return [] }
@@ -78,15 +51,16 @@ enum OAuthSession {
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return [] }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
             let envelope = try JSONDecoder().decode(Envelope<OptionsPayload>.self, from: data)
-            guard envelope.code == 0, let payload = envelope.data else { return [] }
+            guard envelope.code == 0, let payload = envelope.data else { return nil }
             var list: [OAuthProvider] = []
             if payload.linuxdo == true { list.append(.linuxdo) }
             if payload.github == true { list.append(.github) }
+            if payload.google == true { list.append(.google) }
             return list
         } catch {
-            return []
+            return nil
         }
     }
 

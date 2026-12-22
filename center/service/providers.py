@@ -6,51 +6,72 @@ import httpx
 
 from config.settings import settings
 from core.errors import Problem
-from schema.identity import AccessToken, Profile, Provider
+from schema.identity import AccessToken, GoogleProfile, Profile, Provider, display_handle
 
 LINUX_DO = "https://connect.linux.do"
 GITHUB = "https://github.com/login/oauth"
+GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo"
 
 
 def enabled():
-    return {"linuxdo": bool(settings.linuxdo_client_id), "github": bool(settings.github_client_id)}
+    return {
+        "linuxdo": bool(settings.linuxdo_client_id),
+        "github": bool(settings.github_client_id),
+        "google": bool(settings.google_client_id),
+    }
 
 
 def redirect_uri(provider: Provider):
     if not enabled().get(provider):
         raise Problem(404, "设备中心未启用此登录方式")
-    callback = "github/callback" if provider == "github" else "callback"
+    callback = "callback" if provider == "linuxdo" else f"{provider}/callback"
     return f"{settings.public_url}v1/oauth/{callback}"
 
 
 def authorization_url(provider: Provider, state: str, binding: str):
     params = {"response_type": "code", "redirect_uri": redirect_uri(provider), "state": state}
-    if provider == "github":
-        endpoint = f"{GITHUB}/authorize"
+    if provider in ("github", "google"):
         challenge = urlsafe_b64encode(sha256(binding.encode()).digest()).rstrip(b"=").decode()
-        params.update(
-            client_id=settings.github_client_id,
-            code_challenge=challenge,
-            code_challenge_method="S256",
-            scope="",
-        )
+        params.update(code_challenge=challenge, code_challenge_method="S256")
+    if provider == "google":
+        endpoint = GOOGLE_AUTHORIZE
+        params.update(client_id=settings.google_client_id, scope="openid profile")
+    elif provider == "github":
+        endpoint = f"{GITHUB}/authorize"
+        params.update(client_id=settings.github_client_id, scope="")
     else:
         endpoint = f"{LINUX_DO}/oauth2/authorize"
         params["client_id"] = settings.linuxdo_client_id
     return f"{endpoint}?{urlencode(params)}"
 
 
+def google_identity(info):
+    # Only trust UserInfo fetched with the token from this server's code exchange.
+    # Names can change and email addresses are not account identifiers.
+    profile = GoogleProfile.model_validate(info)
+    subject = f"google:{profile.sub}"
+    # Both identity tables store at most 96 characters. Keep the hash namespace
+    # separate even if the provider supplies a subject containing a colon.
+    if len(subject) > 96 or ":" in profile.sub:
+        subject = "google:sha256:" + sha256(profile.sub.encode()).hexdigest()
+    return subject, display_handle(profile.name)
+
+
 def exchange(provider: Provider, code: str, binding: str):
     redirect = redirect_uri(provider)
     auth = None
     data = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect}
-    if provider == "github":
-        token_url = f"{GITHUB}/access_token"
-        profile_url = "https://api.github.com/user"
+    if provider in ("github", "google"):
+        if provider == "google":
+            token_url, profile_url = GOOGLE_TOKEN, GOOGLE_USERINFO
+            client_id, secret = settings.google_client_id, settings.google_client_secret
+        else:
+            token_url, profile_url = f"{GITHUB}/access_token", "https://api.github.com/user"
+            client_id, secret = settings.github_client_id, settings.github_client_secret
         data.update(
-            client_id=settings.github_client_id,
-            client_secret=settings.github_client_secret.get_secret_value(),
-            code_verifier=binding,
+            client_id=client_id, client_secret=secret.get_secret_value(), code_verifier=binding
         )
     else:
         token_url = f"{LINUX_DO}/oauth2/token"
@@ -71,6 +92,8 @@ def exchange(provider: Provider, code: str, binding: str):
                 },
             ).raise_for_status()
             info = user.json()
+            if provider == "google":
+                return google_identity(info)
             if provider == "github" and isinstance(info, dict):
                 info["active"] = True
             profile = Profile.model_validate(info)

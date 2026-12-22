@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from schema.requests import Key, Member
 
-Provider = Literal["linuxdo", "github"]
+Provider = Literal["linuxdo", "github", "google"]
 
 
 class StartLogin(BaseModel):
@@ -38,6 +38,20 @@ class AccessToken(BaseModel):
     access_token: SecretStr = Field(min_length=1)
 
 
+def display_handle(*values: str | None) -> str | None:
+    for raw in values:
+        if raw:
+            cleaned = "".join(ch for ch in raw.strip() if ord(ch) >= 32 and ord(ch) != 127)[:64]
+            if cleaned:
+                return cleaned
+    return None
+
+
+class GoogleProfile(BaseModel):
+    sub: str = Field(min_length=1, max_length=255, pattern=r"^[\x21-\x7E]+$")
+    name: str | None = None
+
+
 class Profile(BaseModel):
     id: int = Field(gt=0, strict=True)
     active: bool
@@ -47,10 +61,4 @@ class Profile(BaseModel):
 
     def handle(self, provider: Provider) -> str | None:
         primary = self.login if provider == "github" else self.username
-        for raw in (primary, self.name):
-            if not raw:
-                continue
-            cleaned = "".join(ch for ch in raw.strip() if ord(ch) >= 32 and ord(ch) != 127)[:64]
-            if cleaned:
-                return cleaned
-        return None
+        return display_handle(primary, self.name)

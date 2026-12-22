@@ -1,5 +1,5 @@
-//! Synchronous C bridge, called from a dedicated Swift actor. Each handle owns its runtime.
-use crate::{Disk, Engine, directory::Directory};
+//! Synchronous C bridge, used by the native mobile clients. Each handle owns its runtime.
+use crate::{CenterProxy, Disk, Engine, EngineOptions, directory::Directory};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use ruxhop_wire::Group;
@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 pub struct Mobile {
     runtime: Runtime,
     engine: Arc<Engine>,
+    send_slots: tokio::sync::Semaphore,
 }
 #[derive(Deserialize)]
 struct Options {
@@ -29,7 +30,7 @@ struct Options {
     share: bool,
 }
 impl Mobile {
-    fn open(key: [u8; 32], config: &[u8]) -> Result<Self> {
+    pub fn open(key: [u8; 32], config: &[u8], center_proxy: Option<CenterProxy>) -> Result<Self> {
         let opts: Options = serde_json::from_slice(config)?;
         // The extension has its own container. Never resurrect an old account
         // or merge local membership into a server-issued directory.
@@ -63,7 +64,17 @@ impl Mobile {
             .worker_threads(2)
             .enable_all()
             .build()?;
-        let engine = runtime.block_on(Engine::open(key, opts.dir, opts.inbox, opts.internet))?;
+        let options = EngineOptions {
+            center_proxy,
+            ..EngineOptions::default()
+        };
+        let engine = runtime.block_on(Engine::open_with_options(
+            key,
+            opts.dir,
+            opts.inbox,
+            opts.internet,
+            options,
+        ))?;
         if opts.share && engine.lock().disk.center.is_some() {
             // Recheck revocation before exposing recipients to the share sheet.
             // A disconnected extension may only use a still-valid directory.
@@ -74,14 +85,27 @@ impl Mobile {
                 return Err(err);
             }
         }
-        Ok(Self { runtime, engine })
+        Ok(Self {
+            runtime,
+            engine,
+            send_slots: tokio::sync::Semaphore::new(3),
+        })
     }
     fn call(&self, input: &[u8]) -> Result<Value> {
         let args: Value = serde_json::from_slice(input)?;
         match args["op"].as_str() {
-            Some("center") => self
-                .runtime
-                .block_on(self.engine.directory_action(args["request"].clone())),
+            Some("center") => {
+                let request = args["request"].clone();
+                if matches!(
+                    request["op"].as_str(),
+                    Some("connection" | "connectionPeer" | "connect")
+                ) {
+                    self.runtime
+                        .block_on(self.engine.connection_action(request))
+                } else {
+                    self.runtime.block_on(self.engine.directory_action(request))
+                }
+            }
             Some("clipboardSend") => {
                 let kind = args["kind"].as_str().context("invalid")?;
                 let bytes = match kind {
@@ -122,6 +146,7 @@ impl Mobile {
                     .get("batch")
                     .map(|v| serde_json::from_value(v.clone()))
                     .transpose()?;
+                let _slot = self.runtime.block_on(self.send_slots.acquire())?;
                 self.runtime.block_on(self.engine.send_with_batch(
                     value("id")?,
                     path,
@@ -152,13 +177,43 @@ impl Mobile {
 /// key points to 32 readable bytes. config is NUL-terminated UTF-8 JSON.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ruxhop_open(key: *const u8, config: *const c_char) -> *mut Mobile {
+    unsafe { ruxhop_open_with_proxy(key, config, None) }
+}
+
+type ProxyCallback = unsafe extern "C" fn(*const c_char, *mut c_char, usize) -> bool;
+
+/// # Safety
+/// Same arguments as ruxhop_open. The optional thread-safe callback writes a
+/// NUL-terminated proxy URL into the supplied buffer and may not keep the pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ruxhop_open_with_proxy(
+    key: *const u8,
+    config: *const c_char,
+    callback: Option<ProxyCallback>,
+) -> *mut Mobile {
     if key.is_null() || config.is_null() {
         return ptr::null_mut();
     }
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let secret = Zeroizing::new(unsafe { *key.cast::<[u8; 32]>() });
         let input = unsafe { CStr::from_ptr(config) }.to_bytes();
-        match Mobile::open(*secret, input) {
+        let proxy = callback.map(|resolve| -> CenterProxy {
+            Arc::new(move |origin| {
+                let origin = CString::new(origin).ok()?;
+                let mut buffer = [0u8; 1024];
+                if !unsafe { resolve(origin.as_ptr(), buffer.as_mut_ptr().cast(), buffer.len()) } {
+                    return None;
+                }
+                Some(
+                    CStr::from_bytes_until_nul(&buffer)
+                        .ok()?
+                        .to_str()
+                        .ok()?
+                        .to_owned(),
+                )
+            })
+        });
+        match Mobile::open(*secret, input, proxy) {
             Ok(m) => Box::into_raw(Box::new(m)),
             Err(_) => ptr::null_mut(),
         }
@@ -239,7 +294,7 @@ mod tests {
         let key = crate::new_secret();
         let root = tempfile::tempdir().unwrap();
         let options = json!({"dir":root.path().join("main"),"inbox":root.path().join("files"),"internet":false});
-        let phone = Mobile::open(key, options.to_string().as_bytes()).unwrap();
+        let phone = Mobile::open(key, options.to_string().as_bytes(), None).unwrap();
         phone
             .call(br#"{"op":"create","name":"Local","kind":"phone"}"#)
             .unwrap();
@@ -262,7 +317,7 @@ mod tests {
         assert_eq!(saved["center"]["account"], "test");
         let mut config = json!({"dir":root.path().join("share"),"inbox":root.path().join("inbox"),
                              "share":true,"internet":false,"center":saved["center"]});
-        let open = |value: &Value, secret| Mobile::open(secret, value.to_string().as_bytes());
+        let open = |value: &Value, secret| Mobile::open(secret, value.to_string().as_bytes(), None);
         let extension = open(&config, key).unwrap();
         let view = extension.call(br#"{"op":"view"}"#).unwrap();
         assert_eq!(view["devices"][0]["id"], desk);
@@ -287,7 +342,7 @@ mod tests {
     fn explicit_phone_clipboard_text_and_image_roundtrip() {
         let root = tempfile::tempdir().unwrap();
         let config = json!({"dir":root.path(),"inbox":root.path().join("files"),"internet":false});
-        let phone = Mobile::open(crate::new_secret(), config.to_string().as_bytes()).unwrap();
+        let phone = Mobile::open(crate::new_secret(), config.to_string().as_bytes(), None).unwrap();
         phone
             .call(br#"{"op":"create","name":"Local","kind":"phone"}"#)
             .unwrap();

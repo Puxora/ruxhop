@@ -2,16 +2,20 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search, Trash2 } from 'lucide-vue-next'
-import type { Credentials, Grant, LinkProof, Provider } from '../../account'
+import type { ConnectionInvite, Credentials, LinkProof } from '../../account'
+import { accountLabelFor, accountProviderFor } from '../../pool/providers'
 import type { Device, Job, UpdateInfo, UpdateState, View } from '../../desktop'
 import { formatHistoryTime, type DateGroupKey } from '../../utils/format'
+import { isDesktopCopyableImage } from '../../utils/image'
 import { parseConnectionCode } from '../../utils/connectionCode'
 import { useMacShortcuts } from '../../composables/useMacShortcuts'
+import { activeCenter } from '../../composables/useDesktopGrants'
 import { useServiceConfig } from '../../composables/useServiceConfig'
 import AppTooltip from '../AppTooltip.vue'
 import Artwork from '../../Artwork.vue'
 import ClipboardPanel, { type ClipboardDisplayItem } from '../ClipboardPanel.vue'
 import DesktopSettings from '../DesktopSettings.vue'
+import BatchActivity from '../BatchActivity.vue'
 import TransferCard from '../TransferCard.vue'
 import type { StageMode } from '../TransferStage.vue'
 import WinCodeView from './WinCodeView.vue'
@@ -20,11 +24,10 @@ import WinLoginView from './WinLoginView.vue'
 import WinServiceCard from './WinServiceCard.vue'
 import WinShell, { type WinNavKey } from './WinShell.vue'
 
-const GENERATED_ACCOUNT_RE = /^user-[0-9a-f]{20}$/i
-
 const props = defineProps<{
   mac?: boolean
   modalOpen?: boolean
+  loggingOut: boolean
   view?: View
   devices: Device[]
   activeJobs: Job[]
@@ -76,13 +79,14 @@ const props = defineProps<{
   jobPeerName: (job: Job) => string
   canRevealJob: (job: Job) => boolean
   ensureLanCode: (fresh?: boolean) => Promise<boolean>
-  issueGrant: () => Promise<Grant>
+  issueGrant: (fresh?: boolean) => Promise<ConnectionInvite>
   signIn: (data: Credentials) => Promise<void>
   linkIdentity: (proof: LinkProof) => Promise<void>
   updatePool: (community: boolean) => Promise<void>
   rename: (v: string) => Promise<void>
   logout: () => Promise<void>
   joinWithTicket: (ticket: string) => Promise<boolean>
+  connectShort: (code: string, name: string, origin?: string) => Promise<boolean>
   copyClipboard: (id: string) => Promise<boolean>
 }>()
 
@@ -92,10 +96,14 @@ const emit = defineEmits<{
   refresh: []
   clearClipboardUnread: []
   openDevice: [device: Device]
+  reorderDevice: [fromId: string, toId: string]
   leaveStage: []
   pickFiles: []
   pickFolder: []
   cancelTransfer: []
+  stopBatch: [id: string]
+  cancelItem: [id: string, index: number]
+  retryBatch: [peer: string]
   retryTransfer: []
   revealTransfer: []
   resetTransfer: []
@@ -111,6 +119,8 @@ const emit = defineEmits<{
   clipboardError: [e: unknown]
   cancelJob: [id: string]
   revealJob: [id: string]
+  copyJobImage: [id: string]
+  copyJobPath: [id: string]
   deleteJob: [id: string]
   requestClearHistory: []
   toggleNetwork: []
@@ -135,6 +145,12 @@ const emit = defineEmits<{
 const { t, te, locale } = useI18n()
 const { syncFromActiveCenter } = useServiceConfig()
 
+const transferGroups = computed(() => (props.view?.batches || []).filter(b =>
+  b.running || b.items.some(item => item.status === 'cancelled' || item.status === 'failed')))
+const otherJobs = computed(() => props.activeJobs.filter(job =>
+  job.incoming || !transferGroups.value.some(group => group.id === job.batch?.id && group.peer === job.peer)))
+const transferCount = computed(() => otherJobs.value.length + transferGroups.value.reduce(
+  (n, b) => n + b.items.filter(i => i.status === 'queued' || i.status === 'sending').length, 0))
 const activeNav = ref<WinNavKey>('home')
 const initializedLanding = ref(false)
 const clipboardSearchOpen = ref(false)
@@ -148,24 +164,16 @@ const dateGroupLabels: Record<DateGroupKey, string> = {
 
 const localName = computed(() => props.view?.me?.trim() || props.preferredName || t('defaultName'))
 
-const accountProvider = computed<Provider | undefined>(() => {
-  const c = props.view?.center
-  if (!c) return undefined
-  if (c.identities?.linuxdo?.trim() || c.providers?.linuxdo) return 'linuxdo'
-  if (c.identities?.github?.trim() || c.providers?.github) return 'github'
-  return undefined
-})
-
-const accountLabel = computed(() => {
-  const c = props.view?.center
-  if (!c) return ''
-  const primary = c.identities?.linuxdo?.trim() || c.identities?.github?.trim()
-  if (primary) return primary
-  if (GENERATED_ACCOUNT_RE.test(c.account)) {
-    if (c.providers?.linuxdo) return t('auth.linuxdo')
-    if (c.providers?.github) return t('auth.github')
-  }
-  return c.account
+const account = computed(() => activeCenter(props.view?.center))
+const accountProvider = computed(() => accountProviderFor(account.value))
+const accountLabel = computed(() => accountLabelFor(account.value, id => t('auth.' + id)))
+// Legacy rosters can contain several linked providers. Settings should agree
+// with the sidebar even before a fresh roster supplies the login provider.
+const settingsAccount = computed(() => {
+  const center = account.value
+  const provider = accountProvider.value
+  if (!center || !provider) return center
+  return { ...center, providers: { [provider]: center.providers?.[provider] === true } }
 })
 
 const miniTransfer = computed(() => {
@@ -203,7 +211,7 @@ useMacShortcuts(Boolean(props.mac), {
 
 // Set smart initial page once view loads
 watch(
-  () => [Boolean(props.view), Boolean(props.view?.center), props.devices.length] as const,
+  () => [Boolean(props.view), Boolean(account.value), props.devices.length] as const,
   ([loaded, hasCenter, peerCount]) => {
     if (!loaded || initializedLanding.value) return
     initializedLanding.value = true
@@ -262,13 +270,17 @@ watch(
 
 // Auto-navigate from login -> devices once signed in
 watch(
-  () => Boolean(props.view?.center),
+  () => Boolean(account.value),
   (loggedIn, wasLoggedIn) => {
     if (loggedIn && !wasLoggedIn && activeNav.value === 'login') {
       activeNav.value = 'devices'
     }
   },
 )
+
+watch(() => Boolean(props.view?.center), (present, previous) => {
+  if (previous && !present) selectNav('home')
+})
 
 // Auto-navigate to devices when a LAN join succeeds
 watch(
@@ -292,21 +304,25 @@ function selectNav(next: WinNavKey) {
 }
 
 async function handleConnectCode(raw: string) {
-  if (connecting.value) return
+  if (connecting.value) return false
   const parsed = parseConnectionCode(raw)
   if (!parsed) {
     emit('notify', t('error.invite'))
-    return
+    return false
   }
 
-  // Security boundary: never silently overwrite an active center account.
-  if (props.view?.center) {
+  if (account.value) {
     emit('notify', t('error.bound'))
-    return
+    return false
+  }
+  if (props.view?.center?.blocked && parsed.kind !== 'grant' && parsed.kind !== 'short') {
+    emit('notify', t('error.removed'))
+    return false
   }
 
   connecting.value = true
   try {
+    if (parsed.kind === 'short') return await props.connectShort(parsed.code, localName.value, parsed.url)
     if (parsed.kind === 'grant') {
       await props.signIn({
         op: 'redeem',
@@ -317,13 +333,15 @@ async function handleConnectCode(raw: string) {
       })
       syncFromActiveCenter(parsed.url)
       activeNav.value = 'devices'
-      return
+      return true
     }
     const ticket = parsed.kind === 'lan' ? parsed.code : parsed.ticket
-    await props.joinWithTicket(ticket)
+    return await props.joinWithTicket(ticket)
   } catch (e) {
     const key = typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'error.failed'
-    emit('notify', t(key))
+    const expiredGrant = parsed.kind === 'grant' && (e === 'credentials' || e === 'expired')
+    emit('notify', t(expiredGrant ? 'pool.expired' : key))
+    return false
   } finally {
     connecting.value = false
   }
@@ -349,12 +367,12 @@ async function handleBlockedLogout() {
     :active="activeNav"
     :mac="mac"
     :clipboard-badge="clipboardUnread"
-    :history-badge="activeJobs.length"
+    :history-badge="transferCount"
     :has-update="hasUpdate"
     :account-label="accountLabel"
     :account-provider="accountProvider"
     :toast="message"
-    :mini-transfer="miniTransfer"
+    :mini-transfer="activeNav === 'history' || activeNav === 'devices' ? undefined : miniTransfer"
     @select="selectNav"
     @open-mini-transfer="emit('openMiniJob')"
   >
@@ -363,8 +381,9 @@ async function handleBlockedLogout() {
     </div>
 
     <!-- Blocked / Revoked / Joining Priority States -->
-    <section v-else-if="view.center?.blocked" class="win-center-stage">
-      <div class="win-state-box win-stagger-1">
+    <section v-else-if="view.center?.blocked && activeNav !== 'login' && activeNav !== 'home'" class="win-center-stage">
+      <span v-if="loggingOut" class="win-muted-copy" role="status">{{ t('signingOut') }}</span>
+      <div v-else class="win-state-box win-stagger-1">
         <h2 class="win-state-title">{{ t('revoked') }}</h2>
         <div class="win-state-actions">
           <button type="button" class="win-soft-btn" @click="handleBlockedLogout">
@@ -406,10 +425,11 @@ async function handleBlockedLogout() {
       :center="view.center"
       :invite="view.invite"
       :clock="clock"
-      :busy="connecting"
+      :busy="connecting || loggingOut"
       :ensure-lan-code="ensureLanCode"
       :issue-grant="issueGrant"
-      @connect="handleConnectCode"
+      :connect="handleConnectCode"
+      @leave-blocked="handleBlockedLogout"
       @notify="emit('notify', $event)"
     />
 
@@ -431,9 +451,13 @@ async function handleBlockedLogout() {
       :stage-outcome="stageOutcome"
       @open-code="selectNav('home')"
       @open-device="emit('openDevice', $event)"
+      @reorder-device="(fromId, toId) => emit('reorderDevice', fromId, toId)"
       @back="emit('leaveStage')"
       @pick-files="emit('pickFiles')"
       @pick-folder="emit('pickFolder')"
+      :batches="view?.batches || []"
+      :jobs="activeJobs"
+      @cancel-item="(id, index) => emit('cancelItem', id, index)"
       @cancel-transfer="emit('cancelTransfer')"
       @retry-transfer="emit('retryTransfer')"
       @reveal-transfer="emit('revealTransfer')"
@@ -499,18 +523,26 @@ async function handleBlockedLogout() {
         </button>
       </div>
 
-      <div v-if="activeJobs.length" class="win-history-group">
+      <BatchActivity
+        v-for="group in transferGroups" :key="group.id" :batch="group" compact :collapsible="transferGroups.length > 1"
+        :peer-name="devices.find(p => p.id === group.peer)?.name"
+        :jobs="activeJobs"
+        @cancel-item="(id, index) => emit('cancelItem', id, index)"
+        @stop="emit('stopBatch', $event)"
+        @retry="emit('retryBatch', $event)"
+      />
+      <div v-if="otherJobs.length" class="win-history-group">
         <div class="section-bar">
           <span class="section-label">{{ t('activeTransfers') }}</span>
         </div>
         <div class="group-card">
           <TransferCard
-            v-for="job in activeJobs"
+            v-for="job in otherJobs"
             :key="job.id"
             :name="job.name"
             :peer-name="jobPeerName(job)"
             :bytes="job.size"
-            :done-bytes="job.done"
+            :done-bytes="job.status === 'hashing' ? job.prepared : job.done"
             :status="job.status"
             :incoming="job.incoming"
             active
@@ -535,15 +567,19 @@ async function handleBlockedLogout() {
               :status="job.status"
               :incoming="job.incoming"
               :can-reveal="canRevealJob(job)"
+              :can-copy-image="canRevealJob(job) && isDesktopCopyableImage(job.name)"
+              :can-copy-path="canRevealJob(job)"
               can-delete
               @reveal="emit('revealJob', job.id)"
+              @copy-image="emit('copyJobImage', job.id)"
+              @copy-path="emit('copyJobPath', job.id)"
               @remove="emit('deleteJob', job.id)"
             />
           </div>
         </div>
       </template>
 
-      <div v-else-if="!activeJobs.length" class="win-empty-history">
+      <div v-else-if="!transferGroups.length && !otherJobs.length" class="win-empty-history">
         <span class="win-muted-copy">{{ t('emptyHistory') }}</span>
       </div>
     </section>
@@ -558,7 +594,7 @@ async function handleBlockedLogout() {
       <DesktopSettings
         desktop
         hide-guest-account-card
-        :center="view.center"
+        :center="settingsAccount"
         :update-pool="updatePool"
         :link-identity="linkIdentity"
         :me="view.me"

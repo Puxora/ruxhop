@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core","crates/wire","crates/web","crates/client","crates/cli","crates/relay","src-tauri"]
+members = ["crates/core","crates/wire","crates/web","crates/client","crates/cli","crates/relay","src-tauri","android/native"]
 default-members = ["crates/core","crates/wire","src-tauri"]
 
 [workspace.package]

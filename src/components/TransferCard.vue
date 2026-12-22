@@ -1,9 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowDownLeft, ArrowUpRight, Download, FolderOpen, Trash2, X } from 'lucide-vue-next'
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Check,
+  Copy,
+  Download,
+  FolderOpen,
+  Link2,
+  MoreHorizontal,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
 import AppTooltip from './AppTooltip.vue'
 import { size as formatSize } from '../i18n'
+import { formatMiddleEllipsis } from '../utils/format'
 
 const props = defineProps<{
   name: string
@@ -15,30 +27,62 @@ const props = defineProps<{
   active?: boolean
   doneBytes?: number
   canReveal?: boolean
+  canCopyImage?: boolean
+  canCopyPath?: boolean
   downloadUrl?: string
   canDelete?: boolean
+  batchItem?: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   reveal: []
   save: []
   remove: []
   cancel: []
+  copyImage: []
+  copyPath: []
 }>()
 
 const { t } = useI18n()
 
+const menuOpen = ref(false)
+const menuTrigger = ref<HTMLButtonElement | null>(null)
+const menuEl = ref<HTMLDivElement | null>(null)
+const menuStyle = ref<{ top: string; left: string }>({ top: '0px', left: '0px' })
+const copiedJustNow = ref(false)
+let copyFeedbackTimer = 0
+
+const isQueued = computed(() => Boolean(props.active) && props.status === 'queued')
+const isTransferring = computed(() => Boolean(props.active) && !isQueued.value)
+const isDoneInBatch = computed(() => Boolean(props.batchItem) && !props.active && props.status === 'done')
+
 const percent = computed(() => {
-  if (!props.active) return 0
+  if (!isTransferring.value) return 0
   const total = props.bytes || 1
   return Math.min(100, Math.max(0, Math.round(((props.doneBytes || 0) / total) * 100)))
 })
 
+const displayName = computed(() =>
+  props.name.length > 38 ? formatMiddleEllipsis(props.name, 20, 14) : props.name,
+)
+
 const sizeSummary = computed(() => {
-  if (props.active && props.bytes > 0) {
+  if (isTransferring.value && props.bytes > 0) {
     return `${formatSize(props.doneBytes || 0)} / ${formatSize(props.bytes)}`
   }
   return formatSize(props.bytes)
+})
+
+const inlinePhaseLabel = computed(() => {
+  if (isQueued.value) return t('status.queued')
+  if (
+    isTransferring.value
+    && props.status !== 'sending'
+    && props.status !== 'receiving'
+  ) {
+    return t('status.' + props.status)
+  }
+  return ''
 })
 
 const isAbnormal = computed(
@@ -53,29 +97,154 @@ const isWarningStatus = computed(
   () => !props.active && props.status === 'cancelled',
 )
 
-const showStatusBadge = computed(() => props.active || isAbnormal.value)
-
 const statusTone = computed(() => {
-  if (props.active) return 'is-active'
   if (isDangerStatus.value) return 'is-danger'
   if (isWarningStatus.value) return 'is-warning'
   return 'is-muted'
 })
+
+interface OverflowAction {
+  key: 'copyPath' | 'reveal' | 'save' | 'remove'
+  label: string
+  icon: typeof Copy
+  danger?: boolean
+  run: () => void
+}
+
+const menuItems = computed<OverflowAction[]>(() => {
+  if (props.active) return []
+  const items: OverflowAction[] = []
+  if (props.canCopyPath) {
+    items.push({
+      key: 'copyPath',
+      label: t('copyPath'),
+      icon: Link2,
+      run: () => emit('copyPath'),
+    })
+  }
+  if (props.canReveal) {
+    items.push({
+      key: 'reveal',
+      label: t('reveal'),
+      icon: FolderOpen,
+      run: () => emit('reveal'),
+    })
+  } else if (props.downloadUrl) {
+    items.push({
+      key: 'save',
+      label: t('download'),
+      icon: Download,
+      run: () => emit('save'),
+    })
+  }
+  if (props.canDelete) {
+    items.push({
+      key: 'remove',
+      label: t('deleteRecord'),
+      icon: Trash2,
+      danger: true,
+      run: () => emit('remove'),
+    })
+  }
+  return items
+})
+
+function closeMenu() {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  window.removeEventListener('pointerdown', handleOutsidePointer, true)
+  window.removeEventListener('keydown', handleEscape)
+  window.removeEventListener('scroll', closeMenu, true)
+  window.removeEventListener('resize', closeMenu)
+}
+
+function handleOutsidePointer(event: PointerEvent) {
+  const target = event.target as Node | null
+  if (!target) return
+  if (menuEl.value?.contains(target) || menuTrigger.value?.contains(target)) return
+  closeMenu()
+}
+
+function handleEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape') closeMenu()
+}
+
+async function toggleMenu() {
+  if (menuOpen.value) {
+    closeMenu()
+    return
+  }
+  const trigger = menuTrigger.value
+  if (!trigger) return
+  menuOpen.value = true
+  await nextTick()
+  const rect = trigger.getBoundingClientRect()
+  const popupWidth = menuEl.value?.offsetWidth || 168
+  const popupHeight = menuEl.value?.offsetHeight || 140
+  const margin = 10
+  const openAbove = rect.bottom + popupHeight + margin > window.innerHeight
+  const top = openAbove
+    ? Math.max(margin, rect.top - popupHeight - 6)
+    : Math.min(window.innerHeight - popupHeight - margin, rect.bottom + 6)
+  const left = Math.min(
+    window.innerWidth - popupWidth - margin,
+    Math.max(margin, rect.right - popupWidth),
+  )
+  menuStyle.value = { top: `${top}px`, left: `${left}px` }
+  window.addEventListener('pointerdown', handleOutsidePointer, true)
+  window.addEventListener('keydown', handleEscape)
+  window.addEventListener('scroll', closeMenu, true)
+  window.addEventListener('resize', closeMenu)
+}
+
+function selectMenuItem(item: OverflowAction) {
+  closeMenu()
+  item.run()
+}
+
+function handleQuickCopyImage() {
+  emit('copyImage')
+  copiedJustNow.value = true
+  window.clearTimeout(copyFeedbackTimer)
+  copyFeedbackTimer = window.setTimeout(() => {
+    copiedJustNow.value = false
+  }, 1600)
+}
+
+onBeforeUnmount(() => {
+  closeMenu()
+  window.clearTimeout(copyFeedbackTimer)
+})
 </script>
 
 <template>
-  <article class="transfer-row" :class="{ 'is-abnormal': isAbnormal }">
+  <article
+    class="transfer-row"
+    :class="{
+      'is-abnormal': isAbnormal,
+      'is-queued': isQueued,
+      'is-batch-done': isDoneInBatch,
+      'is-menu-open': menuOpen,
+    }"
+  >
     <div class="transfer-main">
-      <div class="transfer-icon" :class="incoming ? 'is-in' : 'is-out'">
-        <component :is="incoming ? ArrowDownLeft : ArrowUpRight" />
+      <div
+        class="transfer-icon"
+        :class="{
+          'is-in': incoming && !isDoneInBatch,
+          'is-done': isDoneInBatch,
+        }"
+      >
+        <Check v-if="isDoneInBatch" />
+        <component v-else :is="incoming ? ArrowDownLeft : ArrowUpRight" />
       </div>
 
       <div class="info transfer-info">
         <div class="transfer-head">
-          <AppTooltip :content="name" only-when-truncated class="transfer-name-wrap">
-            <span class="transfer-name">{{ name }}</span>
+          <AppTooltip :content="name" :only-when-truncated="displayName === name" class="transfer-name-wrap">
+            <span class="transfer-name">{{ displayName }}</span>
           </AppTooltip>
-          <span v-if="showStatusBadge" class="status-tag" :class="statusTone">
+          <span v-if="isAbnormal" class="status-tag" :class="statusTone">
             {{ t('status.' + status) }}
           </span>
         </div>
@@ -88,61 +257,92 @@ const statusTone = computed(() => {
           </AppTooltip>
           <span v-if="peerName" class="meta-sep" aria-hidden="true">·</span>
           <span class="meta-num">{{ sizeSummary }}</span>
-          <span v-if="!active && timeLabel" class="meta-sep" aria-hidden="true">·</span>
-          <span v-if="!active && timeLabel" class="meta-num">{{ timeLabel }}</span>
+          <template v-if="inlinePhaseLabel">
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span class="meta-phase">{{ inlinePhaseLabel }}</span>
+          </template>
+          <template v-else-if="!active && timeLabel">
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span class="meta-num">{{ timeLabel }}</span>
+          </template>
         </div>
       </div>
 
       <div class="transfer-actions">
-        <AppTooltip v-if="active" :content="t('cancel')">
-          <button
-            type="button"
-            class="icon-btn is-danger"
-            :aria-label="t('cancel')"
-            @click="$emit('cancel')"
-          >
-            <X />
-          </button>
-        </AppTooltip>
+        <template v-if="active">
+          <span v-if="isTransferring" class="transfer-pct-inline">{{ percent }}%</span>
+          <AppTooltip :content="t('cancel')">
+            <button
+              type="button"
+              class="row-action-btn is-danger"
+              :aria-label="t('cancel')"
+              @click="emit('cancel')"
+            >
+              <X />
+            </button>
+          </AppTooltip>
+        </template>
 
         <template v-else>
-          <AppTooltip v-if="canReveal" :content="t('reveal')">
+          <AppTooltip v-if="canCopyImage" :content="t('copyImage')">
             <button
               type="button"
-              class="icon-btn"
-              :aria-label="t('reveal')"
-              @click="$emit('reveal')"
+              class="row-action-btn"
+              :class="{ 'is-copied': copiedJustNow }"
+              :aria-label="t('copyImage')"
+              @click="handleQuickCopyImage"
             >
-              <FolderOpen />
+              <Check v-if="copiedJustNow" />
+              <Copy v-else />
             </button>
           </AppTooltip>
 
-          <AppTooltip v-else-if="downloadUrl" :content="t('download')">
-            <button type="button" class="icon-btn" :aria-label="t('download')" @click="$emit('save')">
-              <Download />
-            </button>
-          </AppTooltip>
-
-          <AppTooltip v-if="canDelete" :content="t('deleteRecord')">
+          <AppTooltip v-if="menuItems.length" :content="t('moreActions')">
             <button
+              ref="menuTrigger"
               type="button"
-              class="icon-btn is-danger"
-              :aria-label="t('deleteRecord')"
-              @click="$emit('remove')"
+              class="row-action-btn"
+              :class="{ 'is-open': menuOpen }"
+              :aria-label="t('moreActions')"
+              :aria-expanded="menuOpen"
+              aria-haspopup="menu"
+              @click="toggleMenu"
             >
-              <Trash2 />
+              <MoreHorizontal />
             </button>
           </AppTooltip>
         </template>
       </div>
     </div>
 
-    <div v-if="active" class="transfer-progress">
-      <div class="progress-track">
-        <div class="progress-fill" :style="{ width: `${percent}%` }" />
+    <div v-if="isTransferring" class="transfer-progress">
+      <div class="row-progress-track">
+        <div class="row-progress-fill" :style="{ width: `${percent}%` }" />
       </div>
-      <span class="progress-pct">{{ percent }}%</span>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="menuOpen"
+        ref="menuEl"
+        class="transfer-overflow-menu"
+        role="menu"
+        :style="menuStyle"
+      >
+        <button
+          v-for="item in menuItems"
+          :key="item.key"
+          type="button"
+          class="transfer-overflow-item"
+          :class="{ 'is-danger': item.danger }"
+          role="menuitem"
+          @click="selectMenuItem(item)"
+        >
+          <component :is="item.icon" class="transfer-overflow-icon" />
+          <span>{{ item.label }}</span>
+        </button>
+      </div>
+    </Teleport>
   </article>
 </template>
 
@@ -151,17 +351,28 @@ const statusTone = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 11px 10px 11px 13px;
+  padding: 11px 12px 11px 14px;
   min-width: 0;
   transition: background 0.16s ease;
 }
 
-.transfer-row + .transfer-row {
-  border-top: 1px solid var(--line);
+.transfer-row.is-queued,
+.transfer-row.is-batch-done {
+  padding-top: 9px;
+  padding-bottom: 9px;
 }
 
-.transfer-row:hover {
-  background: var(--surface-hover);
+.transfer-row.is-batch-done {
+  opacity: 0.68;
+}
+
+.transfer-row + .transfer-row {
+  border-top: 1px solid var(--win-line, var(--line));
+}
+
+.transfer-row:hover,
+.transfer-row.is-menu-open {
+  background: var(--win-card-hover, var(--surface-hover));
 }
 
 .transfer-main {
@@ -172,28 +383,33 @@ const statusTone = computed(() => {
 }
 
 .transfer-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  background: var(--surface-subtle);
-  color: var(--ink-secondary);
+  background: var(--win-card, var(--surface-subtle));
+  color: var(--win-ink-2, var(--ink-secondary));
 }
 
 .transfer-icon .lucide {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 .transfer-icon.is-in {
-  background: var(--brand-soft);
-  color: var(--brand-text);
+  background: var(--win-accent-soft, var(--brand-soft));
+  color: var(--win-accent, var(--brand-text));
+}
+
+.transfer-icon.is-done {
+  background: var(--win-online-soft, var(--surface-subtle));
+  color: var(--win-online, var(--ink-secondary));
 }
 
 .transfer-info {
-  gap: 3px;
+  gap: 2px;
 }
 
 .transfer-head {
@@ -215,14 +431,15 @@ const statusTone = computed(() => {
   font-size: 13.5px;
   font-weight: 560;
   letter-spacing: -0.01em;
-  color: var(--ink);
+  color: var(--win-ink, var(--ink));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.transfer-row.is-abnormal .transfer-name {
-  color: var(--ink-secondary);
+.transfer-row.is-abnormal .transfer-name,
+.transfer-row.is-queued .transfer-name {
+  color: var(--win-ink-2, var(--ink-secondary));
 }
 
 .transfer-meta {
@@ -231,7 +448,7 @@ const statusTone = computed(() => {
   flex-wrap: nowrap;
   gap: 5px;
   font-size: 11.5px;
-  color: var(--muted);
+  color: var(--win-ink-3, var(--muted));
   min-width: 0;
 }
 
@@ -242,21 +459,22 @@ const statusTone = computed(() => {
 
 .meta-peer {
   display: block;
-  color: var(--ink-secondary);
+  color: var(--win-ink-2, var(--ink-secondary));
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.meta-num {
+.meta-num,
+.meta-phase {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .meta-sep {
-  opacity: 0.55;
+  opacity: 0.5;
   flex-shrink: 0;
 }
 
@@ -272,55 +490,156 @@ const statusTone = computed(() => {
   flex-shrink: 0;
 }
 
-.status-tag.is-active {
-  background: var(--brand-soft);
-  color: var(--brand-text);
-}
-
 .status-tag.is-warning {
   background: var(--warning-soft);
   color: var(--warning);
 }
 
 .status-tag.is-danger {
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: var(--win-danger-soft, var(--danger-soft));
+  color: var(--win-danger, var(--danger));
 }
 
 .status-tag.is-muted {
-  background: var(--surface-subtle);
-  color: var(--muted);
+  background: var(--win-card, var(--surface-subtle));
+  color: var(--win-ink-3, var(--muted));
 }
 
 .transfer-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 4px;
   flex-shrink: 0;
-  opacity: 0.56;
-  transition: opacity 0.16s ease;
 }
 
-.transfer-row:hover .transfer-actions,
-.transfer-row:focus-within .transfer-actions {
+.transfer-pct-inline {
+  font-size: 12px;
+  font-weight: 580;
+  color: var(--win-ink-2, var(--ink-secondary));
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
+  margin-right: 2px;
+}
+
+.row-action-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--win-ink-2, var(--ink-secondary));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0.72;
+  transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.row-action-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.transfer-row:hover .row-action-btn,
+.transfer-row:focus-within .row-action-btn,
+.row-action-btn.is-open,
+.row-action-btn.is-copied {
   opacity: 1;
 }
 
-.transfer-progress {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-left: 45px;
+.row-action-btn:hover,
+.row-action-btn.is-open {
+  background: var(--win-line-strong, var(--surface-subtle));
+  color: var(--win-ink, var(--ink));
 }
 
-.progress-pct {
-  font-size: 11px;
-  font-weight: 580;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  min-width: 32px;
-  text-align: right;
+.row-action-btn.is-danger:hover {
+  background: var(--win-danger-soft, var(--danger-soft));
+  color: var(--win-danger, var(--danger));
+}
+
+.row-action-btn.is-copied {
+  color: var(--win-online, var(--brand));
+}
+
+.transfer-progress {
+  padding-left: 43px;
+  padding-right: 4px;
+}
+
+.row-progress-track {
+  height: 3px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--win-line-strong, var(--line));
+  overflow: hidden;
+}
+
+.row-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--win-accent, var(--brand));
+  transition: width 150ms ease;
+}
+</style>
+
+<style>
+.transfer-overflow-menu {
+  position: fixed;
+  z-index: 2600;
+  min-width: 164px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--win-canvas-bg, var(--surface-elevated));
+  border: 1px solid var(--win-line-strong, var(--line));
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+[data-theme="dark"] .transfer-overflow-menu {
+  background: var(--win-card, var(--surface-elevated));
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+}
+
+.transfer-overflow-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--win-ink, var(--ink));
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 10px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.transfer-overflow-item:hover {
+  background: var(--win-card-hover, var(--surface-hover));
+}
+
+.transfer-overflow-item.is-danger {
+  color: var(--win-danger, var(--danger));
+}
+
+.transfer-overflow-item.is-danger:hover {
+  background: var(--win-danger-soft, var(--danger-soft));
+}
+
+.transfer-overflow-icon {
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
+  opacity: 0.86;
 }
 </style>

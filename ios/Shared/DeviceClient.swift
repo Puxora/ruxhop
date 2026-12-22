@@ -44,24 +44,19 @@ struct CenterState: Decodable {
         return url
     }
 
-    var linkedProviders: [String] {
-        ["linuxdo", "github"].filter { providers?[$0] == true }
+    var linkedProviders: [OAuthProvider] {
+        OAuthProvider.allCases.filter { providers?[$0.rawValue] == true }
     }
 
     var displayAccount: String {
-        for key in ["linuxdo", "github"] {
-            if let handle = identities?[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
+        for provider in OAuthProvider.allCases {
+            if let handle = identities?[provider.rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines),
                !handle.isEmpty {
                 return handle
             }
         }
-        if isGeneratedAccount {
-            if providers?["linuxdo"] == true {
-                return String(format: t("providerAccount"), t("providerLinuxdo"))
-            }
-            if providers?["github"] == true {
-                return String(format: t("providerAccount"), t("providerGithub"))
-            }
+        if isGeneratedAccount, let provider = linkedProviders.first {
+            return String(format: t("providerAccount"), t(provider.labelKey))
         }
         return account
     }
@@ -157,12 +152,24 @@ struct Invite: Decodable, Identifiable {
     let ticket: String
     let code: String?
     let until: UInt64?
+    let url: String?
+    let port: Int?
+    let guest: Bool?
     var id: String { ticket }
+
+    var qrPayload: String {
+        guard let url, let code,
+              let data = try? JSONSerialization.data(withJSONObject: [url, code]) else { return ticket }
+        return "ruxhop:connect:1:" + data.base64EncodedString()
+    }
 
     init(ticket: String, code: String? = nil, until: UInt64? = nil) {
         self.ticket = ticket
         self.code = code
         self.until = until
+        self.url = nil
+        self.port = nil
+        self.guest = nil
     }
 }
 
@@ -171,6 +178,8 @@ struct Transfer: Decodable, Identifiable {
     let peer: String?
     let peerName: String?
     let size, done: Int64
+    let prepared: Int64?
+    var processed: Int64 { status == "hashing" ? prepared ?? 0 : done }
     let incoming: Bool
     let time: UInt64?
     let path: String?
@@ -200,8 +209,11 @@ struct ClientFailure: LocalizedError {
         case "invite":
             return t("inviteError")
         case "address", "removed", "centerOffline", "credentials", "rate", "conflict", "clock",
+             "centerTimeout", "registrationPending",
              "invalid", "nameError", "offline", "limit", "libraryDenied", "saveError", "missing":
             return t(code)
+        case "centerConnect":
+            return t("centerOffline")
         case "name":
             return t("nameError")
         default:
@@ -320,7 +332,9 @@ final class DeviceClient: @unchecked Sendable {
                     defer { key.resetBytes(in: 0..<key.count) }
                     let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
                     self.handle = key.withUnsafeBytes { raw in
-                        json.withCString { ruxhop_open(raw.bindMemory(to: UInt8.self).baseAddress, $0) }
+                        json.withCString {
+                            ruxhop_open_with_proxy(raw.bindMemory(to: UInt8.self).baseAddress, $0, centerSystemProxy)
+                        }
                     }
                     guard self.handle != nil else { throw ClientFailure(share ? "notpaired" : "failed") }
                     self.setOpen(true)
@@ -391,21 +405,34 @@ final class DeviceClient: @unchecked Sendable {
         }
     }
 
+    func connect(_ request: [String: Any]) async throws -> (DeviceState, Bool) {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    let result = try self.rawLocked("center", ["request": request])
+                    continuation.resume(returning: (try self.callLocked("view", [:]), result["guest"] as? Bool == true))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     func grant() async throws -> Invite {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
                     let current = try self.callLocked("view", [:])
                     guard let center = current.center else { throw ClientFailure("notpaired") }
-                    let result = try self.rawLocked("center", ["request": ["op": "grant"]])
-                    guard let token = result["token"] as? String else { throw ClientFailure() }
+                    let result = try self.rawLocked("center", ["request": ["op": "connection"]])
+                    guard let code = result["code"] as? String else { throw ClientFailure() }
                     let expires = (result["expires"] as? UInt64)
                         ?? (result["expires"] as? Int).map(UInt64.init)
                         ?? UInt64(Date().timeIntervalSince1970) + 120
-                    let data = try JSONSerialization.data(withJSONObject: [center.url, token])
+                    let data = try JSONSerialization.data(withJSONObject: [center.url, code])
                     continuation.resume(returning: Invite(
-                        ticket: "ruxhop:login:1:" + data.base64EncodedString(),
-                        code: token,
+                        ticket: "ruxhop:connect:1:" + data.base64EncodedString(),
+                        code: code,
                         until: expires
                     ))
                 } catch {
@@ -463,6 +490,47 @@ final class DeviceClient: @unchecked Sendable {
         }
     }
 
+    // Limit each destination separately. The shared native bridge caps the total at three.
+    @MainActor
+    func sendFiles(_ files: [URL], to peer: String, browser: Bool,
+                   saved: (Int) -> Void = { _ in }) async throws {
+        guard !files.isEmpty, files.count <= 500 else { throw ClientFailure("limit") }
+        let batch = FileBatch(files)
+        let width = browser ? 1 : 2
+        var failure: String?
+        await withTaskGroup(of: (Int, String?).self) { group in
+            var pending = Array(files.indices)
+            var active = Set<String>()
+            var offset: Int64 = 0
+            while !pending.isEmpty || !active.isEmpty {
+                while active.count < width,
+                      let slot = pending.firstIndex(where: { !active.contains(files[$0].lastPathComponent) }) {
+                    let index = pending.remove(at: slot)
+                    let file = files[index]
+                    active.insert(file.lastPathComponent)
+                    group.addTask { [offset] in
+                        do {
+                            try await self.send(file, to: peer, batch: batch.info(index, offset: offset))
+                            return (index, nil)
+                        } catch {
+                            return (index, (error as? ClientFailure)?.code ?? "failed")
+                        }
+                    }
+                }
+                guard let (index, error) = await group.next() else { break }
+                active.remove(files[index].lastPathComponent)
+                if let error {
+                    failure = failure ?? error
+                    if error == "batchCancelled" { pending.removeAll() }
+                } else {
+                    offset += batch.sizes[index]
+                    saved(index)
+                }
+            }
+        }
+        if let failure { throw ClientFailure(failure) }
+    }
+
     private func closeLocked() {
         if let handle { ruxhop_close(handle) }
         handle = nil
@@ -479,9 +547,9 @@ final class DeviceClient: @unchecked Sendable {
     }
 }
 
-struct FileBatch {
+struct FileBatch: Sendable {
     private let id = UUID().uuidString
-    private let sizes: [Int64]
+    let sizes: [Int64]
     private let kind: String
     init(_ urls: [URL]) {
         sizes = urls.map { url in
@@ -491,14 +559,14 @@ struct FileBatch {
         }
         kind = urls.allSatisfy { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true } ? "image" : "file"
     }
-    func info(_ index: Int) -> [String: Any] {
+    func info(_ index: Int, offset: Int64) -> [String: Any] {
         guard sizes.count > 1, sizes.count <= 500 else { return [:] }
         return [
             "id": id,
             "count": sizes.count,
             "index": index + 1,
             "kind": kind,
-            "offsetBytes": sizes.prefix(index).reduce(0, +),
+            "offsetBytes": offset,
             "totalBytes": sizes.reduce(0, +)
         ]
     }

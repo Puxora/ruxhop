@@ -46,7 +46,41 @@
   display: none;
 }
 
-/* Desktop Browser (>= 760px): identical left rail + luminous canvas */
+/* Shared sign-in entry primitives (Desktop, iPad, Mobile & Settings) */
+.web-signin-icon-tile {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--win-accent-soft);
+  color: var(--win-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.web-signin-icon-tile svg {
+  width: 17px;
+  height: 17px;
+}
+
+.web-signin-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--win-ink);
+}
+
+.web-signin-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--win-ink-3);
+  flex-shrink: 0;
+  transition: transform 150ms ease, color 150ms ease;
+}
+
+/* Desktop & iPad (>= 760px): left rail + luminous canvas */
 @media (min-width: 760px) {
   .web-app-shell {
     gap: 10px;
@@ -59,6 +93,16 @@
 
   .web-app-shell .win-top-drag {
     height: 18px;
+  }
+}
+
+@media (min-width: 760px) and (display-mode: standalone), (min-width: 760px) and (display-mode: fullscreen) {
+  .web-app-shell {
+    padding:
+      max(10px, env(safe-area-inset-top, 0px))
+      max(10px, env(safe-area-inset-right, 0px))
+      max(10px, env(safe-area-inset-bottom, 0px))
+      max(10px, env(safe-area-inset-left, 0px));
   }
 }
 
@@ -115,7 +159,12 @@
   }
 
   .web-app-shell .win-toast {
-    bottom: 16px;
+    position: fixed;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: 50%;
+    max-width: min(340px, calc(100vw - 32px));
+    z-index: 2600;
   }
 
   .web-mobile-signin-card {
@@ -145,43 +194,19 @@
     margin-bottom: 14px;
   }
 
-  .web-signin-icon-tile {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: var(--win-accent-soft);
-    color: var(--win-accent);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-
-  .web-signin-icon-tile svg {
-    width: 17px;
-    height: 17px;
-  }
-
   .web-signin-label {
-    flex: 1;
-    min-width: 0;
     font-size: 15px;
-    font-weight: 550;
-    color: var(--win-ink);
-  }
-
-  .web-signin-chevron {
-    width: 16px;
-    height: 16px;
-    color: var(--win-ink-3);
-    flex-shrink: 0;
   }
 
   .web-mobile-tabbar {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: center;
-    padding: 4px 8px max(calc(env(safe-area-inset-bottom, 0px) - 8px), 6px);
+    padding:
+      5px
+      max(8px, env(safe-area-inset-right, 0px))
+      max(env(safe-area-inset-bottom, 0px), 6px)
+      max(8px, env(safe-area-inset-left, 0px));
     background: var(--win-canvas-bg);
     border-top: 1px solid var(--win-line);
     flex-shrink: 0;

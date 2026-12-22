@@ -12,23 +12,37 @@ from constants.limits import (
     TEMPORARY_LIFETIME,
 )
 from core.errors import Problem
-from model.tables import Account, Device, Grant
+from model.tables import Account, Device, Grant, RegistrationReceipt
 from repository.directory import transaction
 from schema.identity import ConfirmLink
 from schema.pool import Preference
-from schema.requests import Login, Member, Poll, Redeem, Remove, Rename, Username
-from service import identity, pool, providers
+from schema.requests import (
+    Login,
+    Member,
+    Poll,
+    Redeem,
+    RegistrationStatus,
+    Remove,
+    Rename,
+    Username,
+    Watch,
+)
+from service import connections, identity, pool, providers
+from service.presence import cursor, publish
 from utils.security import check_password, digest, hasher, now, verify
 
 ACTIONS = {
     "/v1/auth/login": Login,
     "/v1/auth/redeem": Redeem,
+    "/v1/auth/registration/get": RegistrationStatus,
     "/v1/grant/create": Member,
     "/v1/oauth/link/confirm": ConfirmLink,
     "/v1/device/list": Poll,
+    "/v1/device/watch": Watch,
     "/v1/pool/preference/update": Preference,
     "/v1/device/rename": Rename,
     "/v1/device/remove": Remove,
+    **connections.ACTIONS,
 }
 
 
@@ -50,24 +64,17 @@ def provision(username, password, reset=False):
             store.save(Account(username=username, password_hash=encoded))
 
 
-def enroll(store, key, cmd, at, encoded):
-    if isinstance(cmd, Login):
-        username, login_provider = cmd.username, "password"
-    else:
-        grant = store.consume(digest(cmd.token), at)
-        if grant is None:
-            raise Problem(401, "凭证无效或已过期")
-        username, login_provider = grant
+def enroll_device(store, key, cmd, at, username, login_provider, expected_password=None):
     account = store.get_account(username, lock=True) if username else None
-    if not account or (isinstance(cmd, Login) and encoded != account.password_hash):
+    if not account or (expected_password is not None and expected_password != account.password_hash):
         raise Problem(401, "凭证无效或已过期")
     previous = store.get_device(key)
     if previous:
         if previous.username != username and (not previous.until or previous.until > at):
-            raise Problem(409, "设备已绑定其他账号")
+            raise Problem(409, "设备已绑定其他账号", {"reason": "deviceBound"})
         store.forget(previous)
     if len(store.list_devices(username, at)) >= MAX_DEVICES:
-        raise Problem(409, "设备数已达上限")
+        raise Problem(409, "设备数已达上限", {"reason": "deviceLimit"})
     me = Device(
         id=key,
         username=username,
@@ -82,6 +89,24 @@ def enroll(store, key, cmd, at, encoded):
     return me
 
 
+def enroll(store, key, cmd, at, encoded):
+    if isinstance(cmd, Login):
+        return enroll_device(store, key, cmd, at, cmd.username, "password", encoded)
+    grant_digest = digest(cmd.token)
+    grant = store.consume(grant_digest, at)
+    if grant is None:
+        raise Problem(401, "凭证无效或已过期")
+    username, provider = grant
+    me = enroll_device(store, key, cmd, at, username, provider)
+    store.save(RegistrationReceipt(
+        grant_digest=grant_digest,
+        device_id=key,
+        registration=me.registration,
+        until=at + QR_LIFETIME,
+    ))
+    return me
+
+
 def member(store, key, cmd, at):
     device = store.get_device(key)
     if device:
@@ -93,9 +118,13 @@ def member(store, key, cmd, at):
         or (device.until and device.until <= at)
     ):
         raise Problem(403, "这台设备的授权已失效，请重新登录")
-    if at - device.last >= 5:
+    returning = at - device.last >= ONLINE_WINDOW
+    if isinstance(cmd, Watch):
+        if cmd.announce:
+            device.last = at
+    elif at - device.last >= 5:
         device.last = at
-    return device
+    return device, returning
 
 
 def provider_status(store, me):
@@ -129,6 +158,7 @@ def roster(store, me, at, transferring=False):
         "account": me.username,
         "login_provider": me.login_provider,
         "registration": me.registration,
+        "presence": cursor(me.username),
         "expires": expiry,
         "temporary": bool(me.until),
         "providers": provider_status(store, me),
@@ -148,12 +178,52 @@ def roster(store, me, at, transferring=False):
     }
 
 
-def execute(store, key, cmd, path, at, encoded):
+def registration_status(store, key, cmd, at):
+    grant_digest = digest(cmd.token)
+    # Check the unspent grant first. A concurrent redemption can commit between
+    # these reads, so an absent grant is followed by a fresh receipt lookup.
+    if store.grant_available(grant_digest, at):
+        return {"pending": True}
+    me = store.registered_device(grant_digest, key, at)
+    if me is None:
+        raise Problem(401, "授权无效或已过期，请重新登录")
+    return roster(store, me, at)
+
+
+def execute(store, key, cmd, path, at, encoded, changes):
     if not store.register_nonce(cmd.nonce, at, cmd.time + CLOCK_WINDOW + 1):
         raise Problem(409, "该请求已处理")
     if isinstance(cmd, (Login, Redeem)):
-        return roster(store, enroll(store, key, cmd, at, encoded), at)
-    me = member(store, key, cmd, at)
+        me = enroll(store, key, cmd, at, encoded)
+        changes.add(me.username)
+        return roster(store, me, at)
+    if isinstance(cmd, RegistrationStatus):
+        return registration_status(store, key, cmd, at)
+    if path == connections.REQUEST:
+        return connections.request(store, key, cmd, at)
+    if path == connections.READ:
+        joined = connections.read(store, key, cmd, at)
+        return roster(store, joined, at) if joined else {"pending": True}
+    if path == connections.CREATE_GUEST:
+        return connections.create_guest(store, key, cmd, at)
+    me, returning = member(store, key, cmd, at)
+    if path == connections.CREATE:
+        if me.until:
+            raise Problem(403, "请在常用设备上授权")
+        return connections.create(store, me.id, at, registration=me.registration)
+    if path == connections.PENDING:
+        return {"requests": connections.pending(store, me, cmd.code, at)}
+    if path == connections.DECIDE:
+        connections.decide(store, me, cmd, at, enroll_device)
+        if cmd.accept:
+            changes.add(me.username)
+        return {}
+    if isinstance(cmd, Watch):
+        if cmd.announce:
+            changes.add(me.username)
+        return me.username, cmd.cursor
+    if returning or isinstance(cmd, Remove):
+        changes.add(me.username)
     if path == "/v1/grant/create":
         if me.until:
             raise Problem(401, "请在常用设备上授权")
@@ -211,7 +281,12 @@ def dispatch(packet, path):
         if not check_password(encoded, cmd.password.get_secret_value()):
             raise Problem(401, "账号或密码无效")
     try:
+        changes = set()
         with transaction() as store:
-            return execute(store, packet.id, cmd, path, at, encoded)
+            result = execute(store, packet.id, cmd, path, at, encoded, changes)
+        # Only announce commits. A watcher always re-reads the authenticated roster.
+        for username in changes:
+            publish(username)
+        return result
     except IntegrityError:
         raise Problem(409, "设备或请求已存在") from None

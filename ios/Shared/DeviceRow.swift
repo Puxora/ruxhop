@@ -4,6 +4,7 @@ struct DeviceRowView: View {
     let device: Device
     var center: CenterState? = nil
     var showChevron: Bool = false
+    var activity: String? = nil
 
     private var subtitleText: String {
         if device.online || device.centerOnline == true {
@@ -61,7 +62,12 @@ struct DeviceRowView: View {
 
             Spacer(minLength: 6)
 
-            if let ms = device.latencyMs {
+            if let activity {
+                Text(activity)
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                    .layoutPriority(1)
+            } else if let ms = device.latencyMs {
                 Text(String(format: t("latencyOnly"), ms))
                     .font(.caption.monospacedDigit().weight(.medium))
                     .foregroundStyle(ms < 120 ? Color.green : Color.orange)
@@ -149,23 +155,5 @@ struct EmptyStateCard: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
         .padding(.horizontal, 16)
-    }
-}
-
-extension Array where Element == Device {
-    func sortedForDisplay() -> [Device] {
-        sorted { lhs, rhs in
-            if lhs.online != rhs.online { return lhs.online && !rhs.online }
-            if lhs.online && rhs.online {
-                let lRtt = lhs.latencyMs ?? Int.max
-                let rRtt = rhs.latencyMs ?? Int.max
-                if lRtt != rRtt { return lRtt < rRtt }
-            } else {
-                let lLast = lhs.last ?? 0
-                let rLast = rhs.last ?? 0
-                if lLast != rLast { return lLast > rLast }
-            }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-        }
     }
 }

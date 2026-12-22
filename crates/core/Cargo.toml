@@ -27,5 +27,11 @@ futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features=["rustls-no-provider"] }
 rustls = { version="0.23", default-features=false, features=["ring"] }
 
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["system-proxy"] }
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+mdns-sd = "0.23.1"
+
 [dev-dependencies]
 iroh = {workspace = true, features = ["test-utils"]}

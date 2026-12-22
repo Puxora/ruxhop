@@ -1,4 +1,6 @@
 use anyhow::{Context, Result, ensure};
+#[cfg(test)]
+mod tests;
 use ruxhop_core::{BatchFile, BatchInfo, Engine};
 use std::{
     fs::File,
@@ -10,7 +12,9 @@ use tempfile::NamedTempFile;
 use walkdir::WalkDir;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-fn zip_folder(root: &Path) -> Result<NamedTempFile> {
+fn zip_folder(root: &Path, active: impl Fn() -> bool) -> Result<NamedTempFile> {
+    use std::io::{Read, Write};
+    let mut buffer = vec![0u8; 256 * 1024];
     ensure!(!root.is_symlink(), "file");
     let mut temp = NamedTempFile::new()?;
     let exclude = temp.path().canonicalize()?;
@@ -20,6 +24,7 @@ fn zip_folder(root: &Path) -> Result<NamedTempFile> {
         .min_depth(1)
         .sort_by_file_name()
     {
+        ensure!(active(), "cancelled");
         let entry = entry?;
         let path = entry.path();
         if entry.file_type().is_symlink() || path.canonicalize()? == exclude {
@@ -37,7 +42,15 @@ fn zip_folder(root: &Path) -> Result<NamedTempFile> {
             out.add_directory(relative, opts)?
         } else if entry.file_type().is_file() {
             out.start_file(relative, opts)?;
-            std::io::copy(&mut File::open(path)?, &mut out)?;
+            let mut input = File::open(path)?;
+            loop {
+                ensure!(active(), "cancelled");
+                let n = input.read(&mut buffer)?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buffer[..n])?;
+            }
         }
     }
     out.finish()?;
@@ -93,55 +106,87 @@ fn next_batch_id() -> String {
 }
 
 async fn send_one(
-    queue: &Queue,
+    queue: &Arc<Lane>,
     app: &Arc<Engine>,
     peer: &str,
     path: PathBuf,
-    batch_meta: Option<BatchInfo>,
+    mut batch: BatchInfo,
 ) -> Result<u64> {
-    let name = path
+    let index = (batch.index - 1) as usize;
+    let active = || queue.lock().items[index].status == "sending";
+    let mut name = path
         .file_name()
         .context("filename")?
         .to_string_lossy()
         .into_owned();
-    if path.is_dir() {
+    let archive = if path.is_dir() {
         let origin = path.clone();
-        let file = tokio::task::spawn_blocking(move || zip_folder(&path)).await??;
-        ensure!(!queue.lock().stopped, "cancelled");
-        let actual_size = file.as_file().metadata().map(|m| m.len()).unwrap_or(0);
-        let adjusted = batch_meta.map(|mut info| {
-            let min_total = info.offset_bytes.saturating_add(actual_size);
-            if info.total_bytes < min_total {
-                info.total_bytes = min_total;
-            }
-            info
-        });
-        app.send_with_batch(
-            peer,
-            file.path(),
-            &format!("{name}.zip"),
-            Some(&origin),
-            adjusted,
+        let lane = queue.clone();
+        name.push_str(".zip");
+        Some(
+            tokio::task::spawn_blocking(move || {
+                zip_folder(&origin, || lane.lock().items[index].status == "sending")
+            })
+            .await??,
         )
-        .await?;
-        Ok(actual_size)
     } else {
-        ensure!(!queue.lock().stopped, "cancelled");
-        let actual_size = std::fs::symlink_metadata(&path)
-            .map(|m| m.len())
-            .unwrap_or(0);
-        app.send_with_batch(peer, &path, &name, Some(&path), batch_meta)
-            .await?;
-        Ok(actual_size)
-    }
+        None
+    };
+    ensure!(active(), "cancelled");
+    let source = archive.as_ref().map_or(path.as_path(), |file| file.path());
+    let size = tokio::fs::symlink_metadata(source)
+        .await
+        .context("sourceRead")?
+        .len();
+    batch.total_bytes = batch
+        .total_bytes
+        .max(batch.offset_bytes.saturating_add(size));
+    app.send_queued(peer, source, &name, Some(&path), Some(batch), active)
+        .await?;
+    Ok(size)
 }
 
 use serde_json::{Value, json};
-#[derive(Default)]
+use std::collections::VecDeque;
+use tokio::sync::Semaphore;
+
 pub struct Queue {
-    batch: Mutex<Batch>,
-    completed: Mutex<std::collections::VecDeque<Value>>,
+    lanes: Mutex<VecDeque<Arc<Lane>>>,
+    completed: Mutex<VecDeque<Value>>,
+    slots: Semaphore,
 }
+
+impl Default for Queue {
+    fn default() -> Self {
+        Self {
+            lanes: Default::default(),
+            completed: Default::default(),
+            slots: Semaphore::new(8),
+        }
+    }
+}
+
+// One retryable batch per destination. Never hold a lane lock across I/O.
+struct Lane {
+    batch: Mutex<Batch>,
+    stopped: tokio::sync::watch::Sender<bool>,
+}
+
+impl Default for Lane {
+    fn default() -> Self {
+        Self {
+            batch: Mutex::default(),
+            stopped: tokio::sync::watch::channel(false).0,
+        }
+    }
+}
+
+impl Lane {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Batch> {
+        self.batch.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 #[derive(Default)]
 struct Batch {
     id: String,
@@ -161,11 +206,28 @@ struct Item {
     problem: Option<String>,
 }
 impl Queue {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Batch> {
-        self.batch.lock().unwrap_or_else(|e| e.into_inner())
+    fn lanes(&self) -> std::sync::MutexGuard<'_, VecDeque<Arc<Lane>>> {
+        self.lanes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn by_peer(&self, peer: &str) -> Result<Arc<Lane>> {
+        self.lanes()
+            .iter()
+            .find(|lane| lane.lock().peer == peer)
+            .cloned()
+            .context("finished")
     }
     pub fn running(&self) -> bool {
-        self.lock().running
+        self.lanes().iter().any(|lane| lane.lock().running)
+    }
+    pub fn clear_peer(&self, peer: &str, expected: &str) -> Result<()> {
+        let mut lanes = self.lanes();
+        if let Some(index) = lanes.iter().position(|lane| {
+            let b = lane.lock();
+            b.peer == peer && b.id == expected && !b.running
+        }) {
+            lanes.remove(index);
+        }
+        Ok(())
     }
     fn snapshot(batch: &Batch) -> Value {
         json!({
@@ -178,10 +240,15 @@ impl Queue {
         })
     }
     pub fn attach(&self, mut view: Value) -> Value {
-        let batch = self.lock();
-        if !batch.items.is_empty() {
-            view["batch"] = Self::snapshot(&batch);
+        let batches: Vec<_> = self
+            .lanes()
+            .iter()
+            .map(|lane| Self::snapshot(&lane.lock()))
+            .collect();
+        if let Some(first) = batches.first() {
+            view["batch"] = first.clone();
         }
+        view["batches"] = Value::Array(batches);
         view
     }
     fn report(batch: &Batch) -> Value {
@@ -223,12 +290,15 @@ impl Queue {
 
     pub fn tasks(&self, active: bool) -> Value {
         if active {
-            let batch = self.lock();
-            return if batch.running && batch.detached {
-                json!([Self::summary(&Self::report(&batch))])
-            } else {
-                json!([])
-            };
+            return Value::Array(
+                self.lanes()
+                    .iter()
+                    .filter_map(|lane| {
+                        let b = lane.lock();
+                        (b.running && b.detached).then(|| Self::summary(&Self::report(&b)))
+                    })
+                    .collect(),
+            );
         }
         let completed = self.completed.lock().unwrap_or_else(|e| e.into_inner());
         Value::Array(completed.iter().map(Self::summary).collect())
@@ -242,8 +312,14 @@ impl Queue {
     }
 
     pub fn task(&self, app: &Engine, id: &str) -> Result<Value> {
-        let batch = self.lock();
-        if batch.detached && batch.running && id.strip_prefix("task-") == Some(batch.id.as_str()) {
+        for lane in self.lanes().iter() {
+            let batch = lane.lock();
+            if !batch.detached
+                || !batch.running
+                || id.strip_prefix("task-") != Some(batch.id.as_str())
+            {
+                continue;
+            }
             let mut report = Self::report(&batch);
             if let Some(job) = app.view()["jobs"].as_array().and_then(|jobs| {
                 jobs.iter().find(|j| {
@@ -270,7 +346,7 @@ impl Queue {
         peer: String,
         paths: Vec<PathBuf>,
     ) -> Result<Value> {
-        let (id, count) = self.prepare(&app, &peer, Some(paths), true)?;
+        let (id, count) = self.prepare(&peer, Some(paths), true)?;
         let queue = self.clone();
         tokio::spawn(async move {
             queue.execute(app, &peer, count).await;
@@ -285,32 +361,55 @@ impl Queue {
             app.cancel_transfer(id, whole)
         }
     }
+    pub fn clear_finished(&self) {
+        self.lanes().retain(|lane| lane.lock().running);
+    }
     pub fn clear(&self) -> Result<()> {
-        let mut batch = self.lock();
-        ensure!(!batch.running, "busy");
-        *batch = Batch::default();
+        let mut lanes = self.lanes();
+        ensure!(!lanes.iter().any(|lane| lane.lock().running), "busy");
+        lanes.clear();
         Ok(())
     }
     pub fn stop(&self, app: &Arc<Engine>) -> Result<()> {
         self.stop_if(app, None)
     }
+    pub fn stop_batch(&self, app: &Arc<Engine>, id: &str) -> Result<()> {
+        self.stop_if(app, Some(id))
+    }
     pub(crate) fn stop_if(&self, app: &Arc<Engine>, expected: Option<&str>) -> Result<()> {
-        let mut batch = self.lock();
-        if let Some(id) = expected {
-            ensure!(batch.running && batch.id == id, "finished");
-        }
+        let lanes = self.lanes();
+        let mut matches = lanes.iter().filter(|lane| {
+            let b = lane.lock();
+            b.running && expected.is_none_or(|id| id == b.id)
+        });
+        let lane = matches.next().context("finished")?;
+        ensure!(matches.next().is_none(), "invalid");
+        let mut batch = lane.lock();
+        ensure!(batch.running, "finished");
         batch.stopped = true;
+        lane.stopped.send_replace(true);
         for item in &mut batch.items {
             if matches!(item.status, "queued" | "sending") {
                 item.status = "cancelled";
                 item.problem = Some("cancelledHere".into());
             }
         }
-        for job in app.view()["jobs"].as_array().into_iter().flatten() {
-            if job["incoming"] == false && job["peer"] == batch.peer {
-                app.action(json!({"op":"cancel","id":job["id"]}))?;
-            }
-        }
+        app.cancel_outgoing(&batch.peer, &batch.id);
+        Ok(())
+    }
+    pub fn cancel_item(&self, app: &Arc<Engine>, id: &str, index: usize) -> Result<()> {
+        let lanes = self.lanes();
+        let lane = lanes
+            .iter()
+            .find(|l| l.lock().id == id)
+            .context("finished")?;
+        let mut b = lane.lock();
+        let peer = b.peer.clone();
+        let item = b.items.get_mut(index).context("invalid")?;
+        ensure!(matches!(item.status, "queued" | "sending"), "finished");
+        item.status = "cancelled";
+        item.problem = Some("cancelledHere".into());
+        app.cancel_outgoing_item(&peer, id, index + 1);
         Ok(())
     }
     pub async fn run(
@@ -319,159 +418,239 @@ impl Queue {
         peer: &str,
         paths: Option<Vec<PathBuf>>,
     ) -> Result<()> {
-        let (_, count) = self.prepare(&app, peer, paths, false)?;
+        let (_, count) = self.prepare(peer, paths, false)?;
         self.execute(app, peer, count).await;
         Ok(())
     }
     pub(crate) fn prepare(
         &self,
-        app: &Engine,
         peer: &str,
         paths: Option<Vec<PathBuf>>,
         detached: bool,
     ) -> Result<(String, usize)> {
-        let mut batch = self.lock();
+        let mut lanes = self.lanes();
+        let existing = lanes.iter().position(|lane| lane.lock().peer == peer);
+        let lane = existing.map(|i| lanes[i].clone()).unwrap_or_default();
+        let mut batch = lane.lock();
         ensure!(!batch.running, "busy");
         if let Some(paths) = paths {
             ensure!(!paths.is_empty() && paths.len() <= 500, "limit");
-            let all_images = paths.iter().all(|p| is_image_path(p));
-            let items: Vec<Item> = paths
+            let items = paths
                 .into_iter()
-                .map(|path| {
-                    let size = measure_item_size(&path);
-                    Item {
-                        path,
-                        size,
-                        status: "queued",
-                        problem: None,
-                    }
+                .map(|path| Item {
+                    path,
+                    size: 0,
+                    status: "queued",
+                    problem: None,
                 })
                 .collect();
-            let total_bytes: u64 = items.iter().map(|it| it.size).sum();
             *batch = Batch {
                 id: next_batch_id(),
                 peer: peer.into(),
-                kind: all_images.then(|| "image".to_owned()),
-                total_bytes,
+                kind: None,
+                total_bytes: 0,
                 done_bytes: 0,
                 items,
                 ..Default::default()
             };
         } else {
             ensure!(peer == batch.peer && !batch.items.is_empty(), "invalid");
-            let mut total_bytes = 0u64;
             let mut done_bytes = 0u64;
             for item in &mut batch.items {
                 if !matches!(item.status, "done" | "denied") {
-                    item.size = measure_item_size(&item.path);
                     item.status = "queued";
                     item.problem = None;
-                } else {
+                } else if item.status == "done" {
                     done_bytes = done_bytes.saturating_add(item.size);
                 }
-                total_bytes = total_bytes.saturating_add(item.size);
             }
-            batch.total_bytes = total_bytes;
             batch.done_bytes = done_bytes;
         }
-        if batch.items.len() > 1 {
-            let files = batch
-                .items
-                .iter()
-                .map(|item| {
-                    let mut name = item
-                        .path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned();
-                    if item.path.is_dir() {
-                        name.push_str(".zip");
-                    }
-                    BatchFile {
-                        name,
-                        size: item.size,
-                    }
-                })
-                .collect();
-            app.stage_batch(peer, &batch.id, files);
+        if let Some(i) = existing {
+            lanes.remove(i);
         }
+        lanes.push_front(lane.clone());
+        while lanes.len() > 64 {
+            if let Some(i) = lanes
+                .iter()
+                .enumerate()
+                .skip(1)
+                .rev()
+                .find_map(|(i, l)| (!l.lock().running).then_some(i))
+            {
+                lanes.remove(i);
+            } else {
+                break;
+            }
+        }
+        lane.stopped.send_replace(false);
         batch.stopped = false;
         batch.running = true;
         batch.detached = detached;
         Ok((batch.id.clone(), batch.items.len()))
     }
-    pub(crate) async fn execute(&self, app: Arc<Engine>, peer: &str, count: usize) -> Value {
-        for i in 0..count {
-            let (path, batch_meta) = {
-                let mut batch = self.lock();
-                if batch.stopped {
-                    break;
+    // Directory walks can be slow. Register the lane first so other peers, snapshots
+    // and stop requests never wait for filesystem I/O.
+    fn measure(lane: &Lane, app: &Engine) -> Result<()> {
+        let paths: Vec<_> = lane
+            .lock()
+            .items
+            .iter()
+            .map(|item| (item.path.clone(), item.size, item.status))
+            .collect();
+        let mut files = Vec::with_capacity(paths.len());
+        let mut images = true;
+        for (path, previous, status) in paths {
+            ensure!(!*lane.stopped.borrow(), "cancelled");
+            let mut name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            if path.is_dir() {
+                name.push_str(".zip");
+            }
+            images &= is_image_path(&path);
+            let size = if status == "queued" {
+                measure_item_size(&path)
+            } else {
+                previous
+            };
+            files.push(BatchFile { name, size });
+        }
+        let mut b = lane.lock();
+        ensure!(!b.stopped, "cancelled");
+        b.kind = images.then(|| "image".to_owned());
+        b.total_bytes = files
+            .iter()
+            .fold(0u64, |n, file| n.saturating_add(file.size));
+        for (item, file) in b.items.iter_mut().zip(&files) {
+            item.size = file.size;
+        }
+        if files.len() > 1 {
+            app.stage_batch(&b.peer, &b.id, files);
+        }
+        Ok(())
+    }
+
+    async fn worker(&self, lane: &Arc<Lane>, app: &Arc<Engine>, peer: &str, count: usize) {
+        let mut stopped = lane.stopped.subscribe();
+        loop {
+            {
+                let b = lane.lock();
+                if b.stopped || !b.items.iter().any(|item| item.status == "queued") {
+                    return;
                 }
-                if batch.items[i].status != "queued" {
-                    continue;
+            }
+            let _permit = tokio::select! {
+                _=stopped.wait_for(|s|*s)=>return,
+                permit=self.slots.acquire()=>match permit {Ok(p)=>p,Err(_)=>return}
+            };
+            let (i, path, info) = {
+                let mut b = lane.lock();
+                if b.stopped {
+                    return;
                 }
-                batch.items[i].status = "sending";
-                let path = batch.items[i].path.clone();
-                let meta = if count > 1 || batch.detached {
-                    Some(BatchInfo {
-                        id: batch.id.clone(),
+                // Same-name, same-content files share a resumable partial at the receiver.
+                let Some(i) = b.items.iter().position(|candidate| {
+                    candidate.status == "queued"
+                        && !b.items.iter().any(|active| {
+                            active.status == "sending"
+                                && active.path.file_name() == candidate.path.file_name()
+                        })
+                }) else {
+                    return;
+                };
+                b.items[i].status = "sending";
+                (
+                    i,
+                    b.items[i].path.clone(),
+                    BatchInfo {
+                        id: b.id.clone(),
                         index: (i + 1) as u32,
                         count: count as u32,
-                        total_bytes: batch.total_bytes,
-                        offset_bytes: batch.done_bytes,
-                        kind: batch.kind.clone(),
-                    })
-                } else {
-                    None
-                };
-                (path, meta)
+                        total_bytes: b.total_bytes,
+                        offset_bytes: b.done_bytes,
+                        kind: b.kind.clone(),
+                    },
+                )
             };
-            let result = send_one(self, &app, peer, path, batch_meta).await;
-            let mut batch = self.lock();
-            let stopped = batch.stopped;
+            let result = send_one(lane, app, peer, path, info).await;
+            let mut batch = lane.lock();
             let prev_size = batch.items[i].size;
             match result {
                 Ok(actual_size) => {
-                    if actual_size != prev_size {
-                        batch.total_bytes = batch
-                            .total_bytes
-                            .saturating_sub(prev_size)
-                            .saturating_add(actual_size);
-                        batch.items[i].size = actual_size;
-                    }
-                    batch.done_bytes = batch.done_bytes.saturating_add(batch.items[i].size);
+                    batch.total_bytes = batch
+                        .total_bytes
+                        .saturating_sub(prev_size)
+                        .saturating_add(actual_size);
+                    batch.items[i].size = actual_size;
+                    batch.done_bytes = batch.done_bytes.saturating_add(actual_size);
                     batch.items[i].status = "done";
+                    batch.items[i].problem = None;
                 }
-                Err(_) if stopped => {
-                    batch.items[i].status = "cancelled";
-                    batch.items[i].problem = Some("cancelledHere".into());
-                }
-                Err(e) if e.to_string() == "denied" => {
-                    batch.done_bytes = batch.done_bytes.saturating_add(prev_size);
-                    batch.items[i].status = "denied";
-                    batch.items[i].problem = Some(Engine::public_error(&e));
-                }
+                Err(_) if batch.stopped || batch.items[i].status == "cancelled" => {}
                 Err(e) if e.to_string() == "batchCancelled" => {
                     batch.stopped = true;
-                    for item in &mut batch.items[i..] {
+                    lane.stopped.send_replace(true);
+                    for item in &mut batch.items {
                         if matches!(item.status, "queued" | "sending") {
                             item.status = "cancelled";
                             item.problem = Some("cancelled".into());
                         }
                     }
-                }
-                Err(e) if e.to_string() == "cancelled" => {
-                    batch.items[i].status = "cancelled";
+                    app.cancel_outgoing(peer, &batch.id);
                 }
                 Err(e) => {
-                    batch.done_bytes = batch.done_bytes.saturating_add(prev_size);
-                    batch.items[i].problem = Some(Engine::public_error(&e));
-                    batch.items[i].status = "failed";
+                    let item = &mut batch.items[i];
+                    item.status = match e.to_string().as_str() {
+                        "denied" => "denied",
+                        "cancelled" => "cancelled",
+                        _ => "failed",
+                    };
+                    item.problem = Some(Engine::public_error(&e));
                 }
             }
         }
-        let mut batch = self.lock();
+    }
+
+    pub(crate) async fn execute(&self, app: Arc<Engine>, peer: &str, count: usize) -> Value {
+        let Ok(lane) = self.by_peer(peer) else {
+            return Value::Null;
+        };
+        let measure = {
+            let lane = lane.clone();
+            let app = app.clone();
+            tokio::task::spawn_blocking(move || Self::measure(&lane, &app)).await
+        };
+        if !matches!(measure, Ok(Ok(()))) {
+            let mut b = lane.lock();
+            for item in &mut b.items {
+                if item.status == "queued" {
+                    item.status = "failed";
+                }
+            }
+        }
+        let width = app.send_parallelism(peer).min(count);
+        let additional = async |index: usize| {
+            if index >= width {
+                return;
+            }
+            // Multi-page manifests must be negotiated once before later files
+            // can overtake the initial listing or a whole-batch refusal.
+            if index > 0 && count > 64 {
+                loop {
+                    let first = lane.lock().items[0].status;
+                    if !matches!(first, "queued" | "sending") || app.batch_started(peer) {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+                }
+            }
+            self.worker(&lane, &app, peer, count).await;
+        };
+        tokio::join!(additional(0), additional(1), additional(2), additional(3));
+        let mut batch = lane.lock();
         batch.running = false;
         if batch.detached {
             let mut completed = self.completed.lock().unwrap_or_else(|e| e.into_inner());
@@ -554,7 +733,17 @@ async fn continue_on_error_retry_only_failures_and_stop() {
             timeout(Duration::from_secs(20), async {
                 loop {
                     let lists = b.active_lists();
-                    if let Some((id, list)) = lists.as_object().and_then(|o| o.iter().next()) {
+                    // A smaller sibling can reach the receiver first. Target the
+                    // intended live file by its job ID, never by map order.
+                    let view = b.view();
+                    if let Some(id) = view["jobs"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|j| j["name"] == "first-big.bin")
+                        .and_then(|job| job["id"].as_str())
+                        && let Some(list) = lists.get(id)
+                    {
                         assert_eq!(list["files"].as_array().unwrap().len(), count);
                         assert_eq!(
                             list["files"][1]["name"],
@@ -607,7 +796,7 @@ fn archive_layout() {
     let root = tempfile::TempDir::new().unwrap();
     std::fs::create_dir(root.path().join("docs")).unwrap();
     std::fs::write(root.path().join("docs").join("report.txt"), "content").unwrap();
-    let file = zip_folder(root.path()).unwrap();
+    let file = zip_folder(root.path(), || true).unwrap();
     let mut zip = zip::ZipArchive::new(File::open(file.path()).unwrap()).unwrap();
     assert_eq!(zip.by_name("docs/report.txt").unwrap().size(), 7);
 }
