@@ -1,1 +1,9 @@
-{"show":"Open RuxHop","settings":"Settings","quit":"Quit RuxHop"}
+{
+  "show": "Open RuxHop",
+  "settings": "Settings",
+  "quit": "Quit RuxHop",
+  "notifyIncomingRequest": "{sender} wants to send {file}",
+  "notifyJoinRequest": "{sender} wants to connect",
+  "notifyFileReceived": "Received file: {name} ({size})",
+  "notifyFilesReceived": "Received {count} files ({size})"
+}
