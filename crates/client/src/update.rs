@@ -2,8 +2,10 @@ use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Client, redirect::Policy};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+#[cfg(windows)]
+use std::fs;
 use std::{
-    fs::{self, File},
+    fs::File,
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
