@@ -26,7 +26,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.6 预览版",
+    "previewBadge": "0.5.7 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -34,7 +34,7 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.6 预览版 · macOS DMG 与 Android APK",
+    "announcement": "v0.5.7 预览版 · Android 发布签名",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "在电脑、手机和 Linux 服务器之间直传文件、文件夹与剪贴板，不经网盘中转。由 Rust 与 Iroh QUIC 驱动。",
@@ -324,10 +324,12 @@
         "short": "Android",
         "arch": "Android 8.0+ (API 26)",
         "status": "调试构建",
+        "releaseStatus": "发布签名",
         "summary": "Kotlin 与 Jetpack Compose 原生客户端，共用 Rust 传输内核，支持设备中心登录、9 位连接码配对、剪贴板与系统分享。",
         "requirement": "当前通过源码构建调试 APK 试用",
         "action": "查看 Android 构建指南",
-        "apkRequirement": "ARM64 · 预览 APK 使用调试签名",
+        "apkRequirement": "需要支持 ARM64 的设备",
+        "debugApkRequirement": "ARM64 · 预览 APK 使用调试签名",
         "downloadApk": "下载 Android APK"
       },
       "ios": {
@@ -391,6 +393,15 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v057": {
+        "date": "2026-12-23",
+        "title": "Android 发布签名",
+        "summary": "可从官网下载由 RuxHop 签名的 Android ARM64 APK，支持 Android 8.0 及以上。",
+        "items": [
+          "GitHub Actions 在发版时生成签名 APK，并校验证书指纹。",
+          "后续发布包复用同一签名。v0.5.6 调试包签名不同，Android 会拒绝覆盖安装。"
+        ]
+      },
       "v056": {
         "date": "2026-12-22",
         "title": "macOS DMG 与 Android 预览包",

@@ -39,11 +39,13 @@
 | Windows x64 | 选择 NSIS 安装版（`setup.exe`）或绿色版（`portable.exe`）。系统需要 WebView2。 |
 | macOS | 按芯片选择 Apple（`arm64`）或 Intel（`x64`）的 DMG，打开后将 RuxHop 拖到「应用程序」。旧版本提供 ZIP。 |
 | Linux x86_64 或 ARM64 | 使用下方命令安装，或手动下载对应的 CLI 压缩包和 SHA-256 校验文件。 |
-| Android | 从发布页下载 ARM64 预览 APK，适用于 Android 8.0 及以上。源码构建见 [Android 指南](android/README.md)。 |
+| Android | 从发布页下载已签名的 ARM64 APK，适用于 Android 8.0 及以上。源码构建见 [Android 指南](android/README.md)。 |
 | iPhone | 使用 Xcode 构建并签名后安装到自己的设备。详见 [iPhone 指南](ios/README.md)。 |
 | 网页 / PWA | 打开[网页版](https://app.ruxhop.com)登录设备中心，或使用支持网页加入的邀请。 |
 
-Windows 预览包未做 Authenticode 签名。macOS 预览包使用 ad hoc 签名，Android 预览包使用 Gradle 的调试签名。
+Windows 预览包未做 Authenticode 签名。macOS 预览包使用 ad hoc 签名。
+
+自 v0.5.7 起，Android 发布包使用 RuxHop 的签名密钥。v0.5.6 调试包签名不同，Android 会拒绝覆盖安装。
 
 ### 安装 Linux CLI
 

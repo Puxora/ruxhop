@@ -8,9 +8,11 @@
 - `native` 提供 JNI 接口。设备身份、配对、授权、直连、中继和文件传输走仓库共用的 Rust 内核。
 - 中英文文案位于 Android 字符串资源中，视觉样式集中在 Compose 主题。
 
-## 内测构建
+## 下载发布包
 
-Android 客户端支持 Android 8.0（API 26）及以上。当前通过调试 APK 试用，按下方步骤从源码构建。
+ARM64 发布包支持 Android 8.0（API 26）及以上。从 v0.5.7 起，GitHub Actions 使用 RuxHop 的发布密钥签 APK。v0.5.6 调试包签名不同，Android 会拒绝覆盖安装。[RuxHop 发布页](https://github.com/Puxora/ruxhop/releases/latest)
+
+## 构建调试包
 
 准备 JDK 17、Android SDK 36、Build Tools 35.0.0、NDK 28.2.13676358 和 Rust 工具链。在 Windows PowerShell 中配置当前会话的构建环境后，从本目录运行以下命令。
 
