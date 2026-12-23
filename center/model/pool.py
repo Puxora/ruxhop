@@ -9,6 +9,9 @@ class RelayNode(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     url: Mapped[str] = mapped_column(String(255), unique=True)
     region: Mapped[str] = mapped_column(String(32))
+    label: Mapped[str] = mapped_column(String(64), default="")
+    contributor: Mapped[str] = mapped_column(String(64), default="")
+    contributor_url: Mapped[str] = mapped_column(String(255), default="")
     invitation: Mapped[str | None] = mapped_column(String(64), unique=True)
     invite_until: Mapped[int] = mapped_column(BigInteger)
     credential: Mapped[str | None] = mapped_column(String(64), unique=True)
@@ -30,6 +33,7 @@ class RelayPreference(Base):
     node_id: Mapped[str | None] = mapped_column(ForeignKey("relay_nodes.id"), index=True)
     until: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
     rate_override: Mapped[int | None] = mapped_column()
+    blocked: Mapped[bool] = mapped_column(default=False)
     busy_until: Mapped[int] = mapped_column(BigInteger, default=0)
     # A random alias specific to one assignment. No account name is disclosed.
     alias: Mapped[str] = mapped_column(String(32))

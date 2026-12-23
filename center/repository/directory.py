@@ -12,7 +12,7 @@ from core import shared
 from model.tables import Account, Base, Device, Grant, RegistrationReceipt, UsedNonce
 from repository.connection import ConnectionStore
 from repository.identity import IdentityStore, ensure_identity_columns, import_legacy_identities
-from repository.pool import PoolStore
+from repository.pool import PoolStore, ensure_pool_columns
 
 url = make_url(settings.database_url)
 engine = create_engine(
@@ -35,6 +35,7 @@ def initialize():
             connection.exec_driver_sql("SELECT pg_advisory_xact_lock(168522123)")
         Base.metadata.create_all(connection)
         ensure_identity_columns(connection)
+        ensure_pool_columns(connection)
         import_legacy_identities(connection)
 
 

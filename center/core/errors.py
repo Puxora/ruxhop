@@ -7,11 +7,14 @@ class Problem(Exception):
         self.code, self.message, self.data = code, message, data
 
 
-def response(code=0, message="", data=None):
+def response(code=0, message="", data=None, headers=None):
+    merged = {"Cache-Control": "no-store"}
+    if headers:
+        merged.update(headers)
     return JSONResponse(
         {"code": code, "message": message, "data": data or {}},
         status_code=code or 200,
-        headers={"Cache-Control": "no-store"},
+        headers=merged,
     )
 
 
