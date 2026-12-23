@@ -12,7 +12,7 @@ struct SettingsScreen: View {
     @State private var serverProbeOK: Bool?
 
     private var appVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.5.8"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.5.9"
     }
 
     var body: some View {

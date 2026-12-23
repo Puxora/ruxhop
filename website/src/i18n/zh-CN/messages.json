@@ -27,7 +27,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.8 预览版",
+    "previewBadge": "0.5.9 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -35,7 +35,7 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.8 预览版 · 桌面更新与中继池",
+    "announcement": "v0.5.9 预览版 · 弱网授权优化",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "在电脑、手机与 Linux 之间直传文件与剪贴板，由 Rust 与 Iroh QUIC 驱动。",
@@ -394,6 +394,15 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v059": {
+        "date": "2026-12-23",
+        "title": "弱网下的设备授权",
+        "summary": "原生端和 Web 版给连接码授权请求留出更多响应时间。",
+        "items": [
+          "原生端和 Web 版的单次设备授权请求最长等待 20 秒。",
+          "授权查询遵守连接码的有效期，CLI 超时时显示明确的设备中心连接提示。"
+        ]
+      },
       "v058": {
         "date": "2026-12-23",
         "title": "桌面更新与社区中继池",
