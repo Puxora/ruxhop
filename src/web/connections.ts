@@ -14,6 +14,8 @@ type ConnectionStart =
   | { request: string; verify: string; expires: number }
 
 const WAIT_MS = 1000
+const AUTHORIZATION_REQUEST_MS = 20_000
+const remainingMs = (expires: number) => Math.max(0, expires * 1000 - Date.now())
 
 export async function joinConnection<T>(
   signer: Signer,
@@ -21,7 +23,9 @@ export async function joinConnection<T>(
   onVerify?: (code: string) => void,
   active: () => boolean = () => true,
 ): Promise<T | string> {
-  const start = () => post<ConnectionStart>(signer, '/v1/connection/request', params, undefined, 5_000)
+  const start = () => post<ConnectionStart>(
+    signer, '/v1/connection/request', params, undefined, AUTHORIZATION_REQUEST_MS,
+  )
   let started: ConnectionStart
   try {
     started = await start()
@@ -29,20 +33,25 @@ export async function joinConnection<T>(
     if (!active() || !centerUnavailable(error)) throw error
     started = await start()
   }
+  if (!active()) throw 'cancelled'
   if ('ticket' in started) return started.ticket
   onVerify?.(started.verify)
   const end = Math.min(started.expires + 3, now() + 123)
   while (active()) {
+    const timeout = Math.min(AUTHORIZATION_REQUEST_MS, remainingMs(end))
+    if (!timeout) throw 'expired'
     try {
       const result = await post<T | { pending: true }>(signer, '/v1/connection/get', {
         request: started.request,
-      }, undefined, 4_000)
+      }, undefined, timeout)
+      if (!active()) throw 'cancelled'
       if (result && typeof result === 'object' && !('pending' in result)) return result
     } catch (error) {
       if (!centerUnavailable(error)) throw error
     }
-    if (now() >= end) throw 'expired'
-    await new Promise<void>(resolve => window.setTimeout(resolve, WAIT_MS))
+    const remaining = remainingMs(end)
+    if (!remaining) throw 'expired'
+    await new Promise<void>(resolve => window.setTimeout(resolve, Math.min(WAIT_MS, remaining)))
   }
   throw 'cancelled'
 }
@@ -67,17 +76,23 @@ export function useConnectionInvites(
 
   function poll(invite: ConnectionInvite, generation: number) {
     if (revision !== generation) return
-    if (now() >= invite.expires) {
+    const remaining = remainingMs(invite.expires)
+    if (!remaining) {
       clear()
       return
     }
     timer = window.setTimeout(async () => {
       const session = current()
       if (revision !== generation || !session) return
+      const timeout = Math.min(AUTHORIZATION_REQUEST_MS, remainingMs(invite.expires))
+      if (!timeout) {
+        clear()
+        return
+      }
       try {
         const result = await post<{ requests: ConnectionRequest[] }>(
           session.signer, '/v1/connection/pending/get',
-          { registration: session.registration, code: invite.code }, undefined, 4_000,
+          { registration: session.registration, code: invite.code }, undefined, timeout,
         )
         if (revision !== generation) return
         if (!answering) pending.value = result.requests[0]
@@ -89,7 +104,7 @@ export function useConnectionInvites(
         }
       }
       poll(invite, generation)
-    }, WAIT_MS)
+    }, Math.min(WAIT_MS, remaining))
   }
 
   function issue() {
@@ -101,6 +116,7 @@ export function useConnectionInvites(
     const generation = revision
     issuing = post<ConnectionInvite>(
       session.signer, '/v1/connection/create', { registration: session.registration },
+      undefined, AUTHORIZATION_REQUEST_MS,
     ).then(invite => {
       if (revision !== generation || current()?.registration !== session.registration) throw 'removed'
       if (!/^[0-9]{9}$/.test(invite.code) || invite.expires <= now()) throw 'invalid'
@@ -119,7 +135,7 @@ export function useConnectionInvites(
     try {
       await post(session.signer, '/v1/connection/answer', {
         registration: session.registration, request: request.request, accept,
-      })
+      }, undefined, AUTHORIZATION_REQUEST_MS)
       pending.value = undefined
       if (accept) {
         clear()

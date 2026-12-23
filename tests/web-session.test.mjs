@@ -34,6 +34,7 @@ const hooks = registerHooks({
   },
 })
 const { useDirectory } = await import(directoryUrl)
+const { joinConnection } = await import(connectionsUrl)
 test.after(() => hooks.deregister())
 
 function reply(code, data = {}) {
@@ -97,6 +98,47 @@ function fixture(t, request) {
 
 const credentials = { op: 'login', url: origin, name: 'Browser', username: 'fixture', password: 'fixture-password' }
 const grant = { op: 'redeem', url: origin, name: 'Browser', token: 'f'.repeat(64) }
+const signer = { id: 'fixture', sign: () => 'signature' }
+
+test('a browser authorization can receive its first response after twelve seconds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let signal
+  const { calls } = fixture(t, (entry, requestSignal) => {
+    assert.equal(entry.path, '/v1/connection/request')
+    signal = requestSignal
+    return new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      setTimeout(() => resolve(reply(0, { ticket: 'fixture-ticket' })), 12_000)
+    })
+  })
+  const joined = joinConnection(signer, { code: '123456789' })
+  t.mock.timers.tick(12_000)
+  assert.equal(signal.aborted, false)
+  assert.equal(await joined, 'fixture-ticket')
+  assert.equal(calls.length, 1)
+})
+
+test('a browser authorization poll ends at the authorization deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date('2026-01-01T00:00:00.750Z') })
+  let resolvePoll
+  const pollStarted = new Promise(resolve => { resolvePoll = resolve })
+  const { calls } = fixture(t, ({ path }, signal) => {
+    if (path === '/v1/connection/request') {
+      return reply(0, { request: 'fixture-request', verify: '123456', expires: Math.floor(Date.now() / 1000) + 1 })
+    }
+    assert.equal(path, '/v1/connection/get')
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      resolvePoll(signal)
+    })
+  })
+  const expired = assert.rejects(joinConnection(signer, { code: '123456789' }), error => error === 'expired')
+  const signal = await pollStarted
+  t.mock.timers.tick(3_250)
+  assert.equal(signal.aborted, true)
+  await expired
+  assert.deepEqual(calls.map(call => call.path), ['/v1/connection/request', '/v1/connection/get'])
+})
 
 test('a successful logout cannot be overwritten by an overlapping roster refresh', async t => {
   let completeList

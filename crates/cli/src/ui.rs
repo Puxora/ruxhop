@@ -126,6 +126,10 @@ pub fn problem(lang: Language, key: &str) -> &str {
         "loginGrant" | "invite" => ("邀请或授权格式无效", "Invalid invitation or grant"),
         "name" => ("设备名称无效", "Invalid device name"),
         "centerOffline" => ("设备中心暂时无法访问", "Device center unavailable"),
+        "centerTimeout" => (
+            "连接设备中心超时，请重试",
+            "The device center took too long to respond. Try again.",
+        ),
         "removed" => ("设备已被移除，请重新登录", "Device removed, sign in again"),
         "conflict" | "bound" => (
             "设备已绑定，请检查当前账号或设备组",

@@ -258,6 +258,71 @@ async fn remote_revocation_still_blocks_until_local_leave() {
 }
 
 #[tokio::test]
+async fn authorization_can_outlast_the_default_center_timeout() {
+    let (_root, engine, listener) = registered().await;
+    let service = async {
+        let (mut stream, _) = receive(&listener, "grant/create").await;
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        reply_with_roster(&mut stream, json!({"expires":now()+120})).await;
+    };
+    let (result, ()) = tokio::join!(engine.directory_action(json!({"op":"grant"})), service);
+    assert!(result.unwrap()["expires"].as_u64().unwrap() > now());
+    engine.close().await;
+}
+
+#[tokio::test]
+async fn heartbeat_still_times_out_before_a_four_second_response() {
+    let root = TempDir::new().unwrap();
+    let engine = app(root.path(), new_secret()).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let service = async {
+        let (_stream, path, _) = receive_signed(&listener).await;
+        assert_eq!(path, "device/heartbeat");
+        tokio::time::sleep(Duration::from_secs(4)).await;
+    };
+    let (result, ()) = tokio::join!(
+        engine.center_request("heartbeat", &url, "/v1/device/heartbeat", json!({})),
+        service
+    );
+    assert_eq!(Engine::public_error(&result.unwrap_err()), "centerTimeout");
+    engine.close().await;
+}
+
+#[tokio::test]
+async fn slow_connection_poll_expires_at_the_authorization_deadline() {
+    let root = TempDir::new().unwrap();
+    let engine = app(root.path(), new_secret()).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = async {
+        let (mut stream, path, _) = receive_signed(&listener).await;
+        assert_eq!(path, "connection/request");
+        reply_with_roster(
+            &mut stream,
+            json!({"request":"fixture-request","verify":"123456","expires":now()+1}),
+        )
+        .await;
+        let (_stream, path, _) = receive_signed(&listener).await;
+        assert_eq!(path, "connection/get");
+        timeout(Duration::from_secs(6), async {
+            while !engine.view()["joining"].is_null() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("a stalled poll must respect the authorization deadline");
+        assert_eq!(engine.view()["error"], "expired");
+    };
+    let args = json!({
+        "op":"connect", "url":format!("http://{}", listener.local_addr().unwrap()),
+        "code":"123456789", "name":"Test", "centerOnly":true,
+    });
+    let (result, ()) = tokio::join!(engine.connection_action(args), service);
+    result.unwrap();
+    engine.close().await;
+}
+
+#[tokio::test]
 async fn pending_grant_does_not_hold_up_roster_or_logout_and_cannot_cross_sessions() {
     let (_root, engine, listener) = registered().await;
     let service = async {
