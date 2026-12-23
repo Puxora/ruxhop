@@ -17,6 +17,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+const AUTHORIZATION_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+
 fn loopback_center(origin: &str) -> bool {
     Url::parse(origin).is_ok_and(|url| {
         url.host_str().is_some_and(|host| {
@@ -80,10 +82,8 @@ impl Pool {
         {
             return Ok(client.clone());
         }
-        let builder = route
-            .builder()?
-            .timeout(REQUEST_TIMEOUT)
-            .pool_idle_timeout(Duration::from_secs(30));
+        // center_request applies the deadline for each operation, including response reads.
+        let builder = route.builder()?.pool_idle_timeout(Duration::from_secs(30));
         #[cfg(test)]
         let builder = builder.no_proxy();
         let builder = if session_request {
@@ -207,7 +207,8 @@ impl Engine {
         let packet = json!({"id":self.id(),"body":body,"signature":hex::encode(proof.to_bytes())});
         let endpoint = format!("{url}{path}");
         let budget = match op {
-            "grant" | "heartbeat" => Duration::from_secs(3),
+            "grant" => AUTHORIZATION_REQUEST_TIMEOUT,
+            "heartbeat" => Duration::from_secs(3),
             "signout" => REMOVAL_REQUEST_TIMEOUT,
             "verify" | "verifyWatch" => REMOVAL_CHECK_TIMEOUT,
             "registrationStatus" => Duration::from_secs(2),

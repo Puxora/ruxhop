@@ -87,6 +87,7 @@ impl Engine {
             now() < expires && presenting && self.authorizer().as_ref() == Some(&session)
         };
         while active() {
+            let remaining = Duration::from_secs(expires.saturating_sub(now()));
             let next = self.connection_packet(
                 &url,
                 "/v1/connection/pending/get",
@@ -94,6 +95,7 @@ impl Engine {
             );
             let response = tokio::select! {
                 _ = self.closed() => return,
+                _ = tokio::time::sleep(remaining) => return,
                 response = next => response,
             };
             match response {
@@ -309,14 +311,16 @@ impl Engine {
     }
 
     async fn wait_for_connection(&self, url: &str, request: &str, expires: u64) -> Result<()> {
+        // Allow a short grace period to read a consent result accepted before expiry.
         let deadline = tokio::time::Instant::now()
             + Duration::from_secs(expires.saturating_sub(now()).clamp(1, 120) + 3);
         loop {
+            ensure!(tokio::time::Instant::now() < deadline, "expired");
             let packet =
                 self.connection_packet(url, "/v1/connection/get", json!({"request": request}));
             let next = tokio::select! {
                 _ = self.closed() => anyhow::bail!("cancelled"),
-                next = packet => next,
+                next = tokio::time::timeout_at(deadline, packet) => next.context("expired")?,
             };
             match next {
                 Ok(response) => {
@@ -343,10 +347,10 @@ impl Engine {
                     ) => {}
                 Err(error) => return Err(error),
             }
-            ensure!(tokio::time::Instant::now() < deadline, "expired");
+            let next_poll = (tokio::time::Instant::now() + TICK).min(deadline);
             tokio::select! {
                 _ = self.closed() => anyhow::bail!("cancelled"),
-                _ = tokio::time::sleep(TICK) => {},
+                _ = tokio::time::sleep_until(next_poll) => {},
             }
         }
     }
