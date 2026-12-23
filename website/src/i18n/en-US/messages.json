@@ -37,7 +37,7 @@
     "announcement": "v0.5.6 Preview · macOS DMGs and Android APK",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
-    "subtitle": "Send files, folders, and clipboard items directly between your computers, phones, and Linux servers — zero cloud upload detours. Powered by Rust and Iroh QUIC.",
+    "subtitle": "Direct file, folder, and clipboard transfer across devices, powered by Rust and Iroh QUIC.",
     "downloadFor": "Download for {platform}",
     "downloadGeneric": "Download RuxHop",
     "secondaryDocs": "Read Docs"

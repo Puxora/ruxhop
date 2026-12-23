@@ -37,6 +37,12 @@
   /* Ambient atmosphere */
   --ambient-glow: radial-gradient(62% 48% at 50% 0%, rgba(var(--brand-rgb), 0.11) 0%, rgba(var(--brand-rgb), 0.03) 48%, transparent 100%);
   --stage-halo: radial-gradient(circle, rgba(var(--brand-rgb), 0.18) 0%, rgba(var(--brand-rgb), 0.05) 55%, transparent 75%);
+  --particle-dot-rgb: 17, 19, 24;
+  --particle-dot-alpha: 0.22;
+  --particle-accent-alpha: 0.44;
+  --particle-line-alpha: 0.09;
+  --particle-accent-line-alpha: 0.2;
+  --particle-mouse-line-alpha: 0.28;
 
   /* High-contrast CTA */
   --cta-bg: #13151b;
@@ -131,6 +137,12 @@
 
   --ambient-glow: radial-gradient(62% 48% at 50% 0%, rgba(var(--brand-rgb), 0.16) 0%, rgba(var(--brand-rgb), 0.04) 48%, transparent 100%);
   --stage-halo: radial-gradient(circle, rgba(var(--brand-rgb), 0.24) 0%, rgba(var(--brand-rgb), 0.06) 55%, transparent 75%);
+  --particle-dot-rgb: 226, 232, 244;
+  --particle-dot-alpha: 0.28;
+  --particle-accent-alpha: 0.56;
+  --particle-line-alpha: 0.11;
+  --particle-accent-line-alpha: 0.26;
+  --particle-mouse-line-alpha: 0.34;
 
   --cta-bg: #f2f3f6;
   --cta-bg-hover: #ffffff;

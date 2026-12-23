@@ -61,13 +61,13 @@ const radarWaves = [1, 2, 3] as const
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 12px 0;
+  padding: 10px 0;
 }
 
 .brand-halo-wrap {
   position: relative;
-  width: 184px;
-  height: 184px;
+  width: 196px;
+  height: 196px;
   display: grid;
   place-items: center;
   user-select: none;
@@ -75,8 +75,8 @@ const radarWaves = [1, 2, 3] as const
 
 .halo-glow {
   position: absolute;
-  width: 172px;
-  height: 172px;
+  width: 184px;
+  height: 184px;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(var(--brand-rgb), 0.16) 0%, transparent 72%);
   pointer-events: none;
@@ -85,8 +85,8 @@ const radarWaves = [1, 2, 3] as const
 
 .halo-wave {
   position: absolute;
-  width: 180px;
-  height: 180px;
+  width: 192px;
+  height: 192px;
   border-radius: 50%;
   border: 1.25px solid rgba(var(--brand-rgb), 0.34);
   opacity: 0;
@@ -187,7 +187,7 @@ const radarWaves = [1, 2, 3] as const
 }
 
 .code-capsule {
-  margin-top: 20px;
+  margin-top: 18px;
   width: 100%;
   max-width: 390px;
   display: flex;
@@ -246,7 +246,7 @@ const radarWaves = [1, 2, 3] as const
 }
 
 .center-link {
-  margin-top: 18px;
+  margin-top: 16px;
   display: inline-flex;
   align-items: center;
   gap: 6px;

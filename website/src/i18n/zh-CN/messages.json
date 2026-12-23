@@ -37,7 +37,7 @@
     "announcement": "v0.5.6 预览版 · macOS DMG 与 Android APK",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
-    "subtitle": "在电脑、手机和 Linux 服务器之间直传文件、文件夹与剪贴板，不经网盘中转。由 Rust 与 Iroh QUIC 驱动。",
+    "subtitle": "在电脑、手机与 Linux 之间直传文件与剪贴板，由 Rust 与 Iroh QUIC 驱动。",
     "downloadFor": "下载 {platform} 版",
     "downloadGeneric": "下载 RuxHop",
     "secondaryDocs": "阅读文档"

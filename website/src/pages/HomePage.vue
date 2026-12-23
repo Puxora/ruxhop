@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowRight, Download, Github } from 'lucide-vue-next'
+import { Download, Github } from 'lucide-vue-next'
 import { SITE } from '@/data/site'
 import { usePlatform } from '@/composables/usePlatform'
+import HeroParticles from '@/components/HeroParticles.vue'
 import HeroStage from '@/components/HeroStage.vue'
 import HopComparison from '@/components/HopComparison.vue'
 import BentoGrid from '@/components/BentoGrid.vue'
@@ -26,14 +27,9 @@ const downloadCtaLabel = computed(() =>
     <!-- Centered Grand Hero Stage -->
     <section class="hero-stage-section bg-grid-surface">
       <div class="hero-ambient" aria-hidden="true" />
+      <HeroParticles />
       <div class="site-container hero-inner">
         <div class="hero-center animate-rise">
-          <RouterLink to="/changelog" class="announcement-pill">
-            <span class="pill-dot" />
-            <span>{{ t('hero.announcement') }}</span>
-            <ArrowRight class="h-3.5 w-3.5" />
-          </RouterLink>
-
           <h1 class="hero-title">
             {{ t('hero.titleLead') }}<span class="hero-accent">{{ t('hero.titleAccent') }}</span>
           </h1>
@@ -94,7 +90,11 @@ const downloadCtaLabel = computed(() =>
 <style scoped>
 .hero-stage-section {
   position: relative;
-  padding: clamp(46px, 6.5vw, 84px) 0 clamp(68px, 8vw, 108px);
+  min-height: calc(100svh - 58px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(18px, 2.8vh, 36px) 0 clamp(24px, 3.6vh, 44px);
   overflow: hidden;
 }
 
@@ -111,7 +111,7 @@ const downloadCtaLabel = computed(() =>
 }
 
 .hero-center {
-  max-width: 760px;
+  max-width: 880px;
   margin-inline: auto;
   text-align: center;
   display: flex;
@@ -119,42 +119,13 @@ const downloadCtaLabel = computed(() =>
   align-items: center;
 }
 
-.announcement-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--surface-elevated);
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-xs);
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ink-secondary);
-  text-decoration: none;
-  transition: border-color 160ms ease, color 160ms ease, transform 200ms var(--ease-out-expo);
-}
-
-.announcement-pill:hover {
-  border-color: var(--brand-line);
-  color: var(--ink);
-  transform: translateY(-1px);
-}
-
-.pill-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--brand);
-}
-
 .hero-title {
-  margin: 24px 0 0;
+  margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(2.85rem, 6.6vw, 4.9rem);
+  font-size: clamp(2.65rem, 5.4vw, 4.5rem);
   font-weight: 800;
   letter-spacing: -0.045em;
-  line-height: 1.02;
+  line-height: 1.03;
   color: var(--ink);
 }
 
@@ -163,15 +134,16 @@ const downloadCtaLabel = computed(() =>
 }
 
 .hero-subtitle {
-  margin: 20px 0 0;
-  max-width: 54ch;
-  font-size: clamp(1rem, 1.5vw, 1.16rem);
-  line-height: 1.66;
+  margin: 12px 0 0;
+  max-width: 100%;
+  text-wrap: balance;
+  font-size: clamp(0.95rem, 1.25vw, 1.06rem);
+  line-height: 1.55;
   color: var(--ink-secondary);
 }
 
 .hero-actions {
-  margin-top: 30px;
+  margin-top: 20px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
