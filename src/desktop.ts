@@ -105,8 +105,6 @@ export interface UpdateInfo {
   available: boolean
   url: string
   downloadUrl?: string
-  assetName?: string
-  checksumUrl?: string
   installMode?: 'nsis' | 'portable' | 'manual'
   canSelfUpdate?: boolean
   notes?: string
@@ -137,6 +135,7 @@ export function useDesktop(receive: (job: Job) => void) {
   const updateInfo = ref<UpdateInfo>()
   const updateProgress = ref<UpdateInstallProgress>({ stage: 'idle', downloaded: 0 })
   const updateNotice = ref<string>('')
+  let stagedUpdateVersion: string | undefined
   let coldStartUpdatePrompted = false
   let updateNoticeTimer = 0
   let offUpdateProgress: UnlistenFn | undefined
@@ -299,6 +298,9 @@ export function useDesktop(receive: (job: Job) => void) {
     updateState.value = 'checking'
     try {
       const info = await invoke<UpdateInfo>('device', { args: { op: 'checkUpdate' } })
+      if (updateProgress.value.stage === 'ready' && stagedUpdateVersion !== info.latest) {
+        updateProgress.value = { stage: 'idle', downloaded: 0 }
+      }
       updateInfo.value = info
       updateState.value = info.available ? 'available' : 'latest'
       if (silent && info.available && !coldStartUpdatePrompted) {
@@ -323,7 +325,7 @@ export function useDesktop(receive: (job: Job) => void) {
 
   async function downloadUpdate(): Promise<boolean> {
     const info = updateInfo.value
-    if (!info?.canSelfUpdate || !info.downloadUrl || !info.checksumUrl || !info.assetName) {
+    if (!info?.canSelfUpdate) {
       return false
     }
     if (
@@ -333,7 +335,7 @@ export function useDesktop(receive: (job: Job) => void) {
     ) {
       return false
     }
-    if (updateProgress.value.stage === 'ready') {
+    if (updateProgress.value.stage === 'ready' && stagedUpdateVersion === info.latest) {
       return true
     }
     dismissUpdateNotice()
@@ -343,12 +345,9 @@ export function useDesktop(receive: (job: Job) => void) {
         args: {
           op: 'downloadUpdate',
           version: info.latest,
-          downloadUrl: info.downloadUrl,
-          checksumUrl: info.checksumUrl,
-          assetName: info.assetName,
-          installMode: info.installMode || 'manual',
         },
       })
+      stagedUpdateVersion = info.latest
       updateProgress.value = {
         ...updateProgress.value,
         stage: 'ready',
@@ -372,7 +371,9 @@ export function useDesktop(receive: (job: Job) => void) {
   }
 
   async function applyUpdate(): Promise<boolean> {
-    if (updateProgress.value.stage === 'installing') return false
+    if (updateProgress.value.stage !== 'ready' || stagedUpdateVersion !== updateInfo.value?.latest) {
+      return false
+    }
     if (view.value?.jobs.length || sending.value) {
       updateProgress.value = {
         ...updateProgress.value,
@@ -388,7 +389,7 @@ export function useDesktop(receive: (job: Job) => void) {
       error: undefined,
     }
     try {
-      await invoke('device', { args: { op: 'applyUpdate' } })
+      await invoke('device', { args: { op: 'applyUpdate', version: stagedUpdateVersion } })
       return true
     } catch (e) {
       const code = typeof e === 'string' && te('error.' + e) ? e : 'updateInstallFailed'
@@ -435,7 +436,7 @@ export function useDesktop(receive: (job: Job) => void) {
 
   onMounted(async () => {
     offUpdateProgress = await listen<{
-      stage?: 'downloading' | 'verifying' | 'ready' | 'installing'
+      stage?: 'downloading' | 'verifying' | 'installing'
       downloaded?: number
       total?: number
       percent?: number

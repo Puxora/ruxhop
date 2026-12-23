@@ -54,10 +54,10 @@ pub struct UpdateProgress {
 #[derive(Debug, Clone)]
 pub struct InstallRequest {
     pub version: String,
-    pub download_url: String,
-    pub checksum_url: String,
-    pub asset_name: String,
-    pub install_mode: InstallMode,
+    download_url: String,
+    checksum_url: String,
+    asset_name: String,
+    install_mode: InstallMode,
 }
 
 #[derive(Debug, Clone)]
@@ -193,15 +193,10 @@ pub fn detect_install_mode() -> InstallMode {
 }
 
 fn is_dir_writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".ruxhop-write-probe-{}.tmp", std::process::id()));
-    match File::create(&probe) {
-        Ok(file) => {
-            drop(file);
-            let _ = fs::remove_file(&probe);
-            true
-        }
-        Err(_) => false,
-    }
+    tempfile::Builder::new()
+        .prefix(".ruxhop-write-probe-")
+        .tempfile_in(dir)
+        .is_ok()
 }
 
 fn pick_asset_for(
@@ -284,17 +279,16 @@ pub fn parse_sha256_manifest(manifest: &str, target_asset: &str) -> Option<Strin
             continue;
         }
         let mut parts = line.split_whitespace();
-        let hash = parts.next()?.trim();
-        let rest = parts.next()?.trim().trim_start_matches('*');
+        let (Some(hash), Some(file)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let rest = file.trim_start_matches('*');
         let file_name = Path::new(rest)
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or(rest)
             .to_ascii_lowercase();
-        if hash.len() == 64
-            && hash.bytes().all(|b| b.is_ascii_hexdigit())
-            && file_name == target
-        {
+        if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) && file_name == target {
             return Some(hash.to_ascii_lowercase());
         }
     }
@@ -321,6 +315,7 @@ fn build_http_client(timeout: Duration) -> Result<Client> {
 
     Client::builder()
         .redirect(Policy::limited(8))
+        .https_only(true)
         .timeout(timeout)
         .user_agent(format!("RuxHop/{CURRENT_VERSION}"))
         .build()
@@ -338,6 +333,10 @@ fn release_exists(status: u16, remaining: Option<&str>) -> Result<bool> {
 }
 
 pub async fn check_latest() -> Result<Value> {
+    check_latest_with_installer().await.map(|(info, _)| info)
+}
+
+pub async fn check_latest_with_installer() -> Result<(Value, Option<InstallRequest>)> {
     let client = build_http_client(Duration::from_secs(10))?;
 
     let response = client
@@ -352,14 +351,17 @@ pub async fn check_latest() -> Result<Value> {
         .get("x-ratelimit-remaining")
         .and_then(|value| value.to_str().ok());
     if !release_exists(response.status().as_u16(), remaining)? {
-        return Ok(json!({
-            "current": CURRENT_VERSION,
-            "latest": CURRENT_VERSION,
-            "available": false,
-            "url": REPO_URL,
-            "installMode": "manual",
-            "canSelfUpdate": false,
-        }));
+        return Ok((
+            json!({
+                "current": CURRENT_VERSION,
+                "latest": CURRENT_VERSION,
+                "available": false,
+                "url": REPO_URL,
+                "installMode": "manual",
+                "canSelfUpdate": false,
+            }),
+            None,
+        ));
     }
 
     let bytes = response
@@ -380,18 +382,29 @@ pub async fn check_latest() -> Result<Value> {
     let mode = detect_install_mode();
     let assets = data["assets"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let selected = pick_asset_for(assets, std::env::consts::OS, std::env::consts::ARCH, mode);
-    let checksum_url = pick_checksum_url(assets);
-    let can_self_update = cfg!(windows)
-        && mode != InstallMode::Manual
-        && selected.as_ref().is_some_and(|a| {
-            let lower = a.name.to_ascii_lowercase();
-            match mode {
-                InstallMode::Nsis => lower.ends_with("-setup.exe"),
-                InstallMode::Portable => lower.ends_with("-portable.exe"),
-                InstallMode::Manual => false,
-            }
+    let installer = selected
+        .as_ref()
+        .zip(pick_checksum_url(assets))
+        .filter(|(asset, checksum_url)| {
+            let package_kind = match mode {
+                InstallMode::Nsis => "setup",
+                InstallMode::Portable => "portable",
+                InstallMode::Manual => return false,
+            };
+            let prefix = format!("{REPO_URL}/releases/download/{tag}");
+            cfg!(windows)
+                && available
+                && asset.name == format!("RuxHop-{latest}-Windows-x64-{package_kind}.exe")
+                && asset.url == format!("{prefix}/{}", asset.name)
+                && checksum_url == &format!("{prefix}/RuxHop-{latest}-SHA256SUMS.txt")
         })
-        && checksum_url.is_some();
+        .map(|(asset, checksum_url)| InstallRequest {
+            version: latest.to_owned(),
+            download_url: asset.url.clone(),
+            checksum_url,
+            asset_name: asset.name.clone(),
+            install_mode: mode,
+        });
 
     let notes = data["body"]
         .as_str()
@@ -402,19 +415,18 @@ pub async fn check_latest() -> Result<Value> {
         .collect::<String>();
     let published_at = data["published_at"].as_str().unwrap_or_default();
 
-    Ok(json!({
+    let info = json!({
         "current": CURRENT_VERSION,
         "latest": latest,
         "available": available,
         "url": html_url,
         "downloadUrl": selected.as_ref().map(|a| a.url.as_str()),
-        "assetName": selected.as_ref().map(|a| a.name.as_str()),
-        "checksumUrl": checksum_url,
-        "installMode": if can_self_update { mode.as_str() } else { "manual" },
-        "canSelfUpdate": can_self_update,
+        "installMode": if installer.is_some() { mode.as_str() } else { "manual" },
+        "canSelfUpdate": installer.is_some(),
         "notes": notes,
         "publishedAt": published_at,
-    }))
+    });
+    Ok((info, installer))
 }
 
 fn sanitize_asset_name(name: &str) -> Result<&str> {
@@ -469,111 +481,95 @@ where
         .parent()
         .ok_or_else(|| anyhow::anyhow!("updateInstallFailed"))?;
 
-    let temp_path = match req.install_mode {
-        InstallMode::Portable => {
-            ensure!(is_dir_writable(exe_dir), "updateUnsupported");
-            exe_dir.join(format!(".ruxhop-update-{}.tmp", std::process::id()))
-        }
-        InstallMode::Nsis => std::env::temp_dir().join(format!(
-            "ruxhop-update-{}-{asset_name}",
-            std::process::id()
-        )),
+    let target_dir = match req.install_mode {
+        InstallMode::Portable => exe_dir.to_path_buf(),
+        InstallMode::Nsis => std::env::temp_dir(),
         InstallMode::Manual => bail!("updateUnsupported"),
     };
 
-    let result = async {
-        on_progress(UpdateProgress {
-            stage: "downloading",
-            downloaded: 0,
-            total: None,
-            percent: Some(0),
-        });
+    on_progress(UpdateProgress {
+        stage: "downloading",
+        downloaded: 0,
+        total: None,
+        percent: Some(0),
+    });
 
-        let client = build_http_client(Duration::from_secs(300))?;
-        let expected_sha = fetch_expected_sha256(&client, &req.checksum_url, asset_name).await?;
+    let client = build_http_client(Duration::from_secs(300))?;
+    let expected_sha = fetch_expected_sha256(&client, &req.checksum_url, asset_name).await?;
 
+    if cancel.load(Ordering::Relaxed) {
+        bail!("updateCancelled");
+    }
+
+    let mut response = client
+        .get(&req.download_url)
+        .send()
+        .await
+        .map_err(|_| anyhow::anyhow!("updateDownloadFailed"))?;
+    ensure!(response.status().is_success(), "updateDownloadFailed");
+
+    let total = response.content_length();
+    if let Some(len) = total {
+        ensure!(len > 0 && len <= MAX_DOWNLOAD_BYTES, "updateDownloadFailed");
+    }
+
+    let mut file = tempfile::Builder::new()
+        .prefix(".ruxhop-update-")
+        .suffix(".exe")
+        .tempfile_in(target_dir)
+        .context("updateDownloadFailed")?;
+    let mut hasher = Sha256::new();
+    let mut downloaded: u64 = 0;
+    let mut last_reported_pct: Option<u8> = Some(0);
+
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| anyhow::anyhow!("updateDownloadFailed"))?
+    {
         if cancel.load(Ordering::Relaxed) {
             bail!("updateCancelled");
         }
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        ensure!(downloaded <= MAX_DOWNLOAD_BYTES, "updateDownloadFailed");
+        file.write_all(&chunk).context("updateDownloadFailed")?;
+        hasher.update(&chunk);
 
-        let mut response = client
-            .get(&req.download_url)
-            .send()
-            .await
-            .map_err(|_| anyhow::anyhow!("updateDownloadFailed"))?;
-        ensure!(response.status().is_success(), "updateDownloadFailed");
-
-        let total = response.content_length();
-        if let Some(len) = total {
-            ensure!(len > 0 && len <= MAX_DOWNLOAD_BYTES, "updateDownloadFailed");
+        let percent = total.map(|t| ((downloaded.saturating_mul(100)) / t).min(100) as u8);
+        if percent != last_reported_pct || total.is_none() {
+            last_reported_pct = percent;
+            on_progress(UpdateProgress {
+                stage: "downloading",
+                downloaded,
+                total,
+                percent,
+            });
         }
-
-        let mut file = File::create(&temp_path).context("updateDownloadFailed")?;
-        let mut hasher = Sha256::new();
-        let mut downloaded: u64 = 0;
-        let mut last_reported_pct: Option<u8> = Some(0);
-
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| anyhow::anyhow!("updateDownloadFailed"))?
-        {
-            if cancel.load(Ordering::Relaxed) {
-                bail!("updateCancelled");
-            }
-            downloaded = downloaded.saturating_add(chunk.len() as u64);
-            ensure!(downloaded <= MAX_DOWNLOAD_BYTES, "updateDownloadFailed");
-            file.write_all(&chunk).context("updateDownloadFailed")?;
-            hasher.update(&chunk);
-
-            let percent = total.map(|t| ((downloaded.saturating_mul(100)) / t).min(100) as u8);
-            if percent != last_reported_pct || total.is_none() {
-                last_reported_pct = percent;
-                on_progress(UpdateProgress {
-                    stage: "downloading",
-                    downloaded,
-                    total,
-                    percent,
-                });
-            }
-        }
-        file.flush().context("updateDownloadFailed")?;
-        drop(file);
-
-        if cancel.load(Ordering::Relaxed) {
-            bail!("updateCancelled");
-        }
-
-        on_progress(UpdateProgress {
-            stage: "verifying",
-            downloaded,
-            total: total.or(Some(downloaded)),
-            percent: Some(100),
-        });
-
-        let actual_sha = hex::encode(hasher.finalize());
-        ensure!(actual_sha == expected_sha, "updateChecksum");
-
-        on_progress(UpdateProgress {
-            stage: "ready",
-            downloaded,
-            total: total.or(Some(downloaded)),
-            percent: Some(100),
-        });
-
-        Ok(StagedUpdate {
-            version: req.version,
-            install_mode: req.install_mode,
-            file_path: temp_path.clone(),
-            expected_sha256: expected_sha,
-        })
     }
-    .await;
+    file.flush().context("updateDownloadFailed")?;
 
-    if result.is_err() {
-        let _ = fs::remove_file(&temp_path);
+    if cancel.load(Ordering::Relaxed) {
+        bail!("updateCancelled");
     }
-    result
+
+    on_progress(UpdateProgress {
+        stage: "verifying",
+        downloaded,
+        total: total.or(Some(downloaded)),
+        percent: Some(100),
+    });
+
+    let actual_sha = hex::encode(hasher.finalize());
+    ensure!(actual_sha == expected_sha, "updateChecksum");
+
+    let (_, file_path) = file.keep().context("updateDownloadFailed")?;
+
+    Ok(StagedUpdate {
+        version: req.version,
+        install_mode: req.install_mode,
+        file_path,
+        expected_sha256: expected_sha,
+    })
 }
 
 pub fn apply_staged_update(staged: &StagedUpdate) -> Result<()> {
@@ -586,15 +582,24 @@ pub fn apply_staged_update(staged: &StagedUpdate) -> Result<()> {
     apply_windows_update(staged.install_mode, &current_exe, &staged.file_path)
 }
 
+#[cfg(any(windows, test))]
+fn portable_backup_path(executable: &Path, pid: u32) -> PathBuf {
+    executable.with_file_name(format!(".ruxhop-old-{pid}.exe"))
+}
+
+#[cfg(any(windows, test))]
+fn nsis_update_command(installer: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new(installer);
+    command.args(["/S", "/UPDATE", "/R"]);
+    command
+}
+
 #[cfg(windows)]
 fn apply_windows_update(mode: InstallMode, current_exe: &Path, downloaded: &Path) -> Result<()> {
     let pid = std::process::id();
     match mode {
         InstallMode::Portable => {
-            let exe_dir = current_exe
-                .parent()
-                .ok_or_else(|| anyhow::anyhow!("updateInstallFailed"))?;
-            let backup_path = exe_dir.join(format!(".ruxhop-old-{pid}.exe"));
+            let backup_path = portable_backup_path(current_exe, pid);
             let _ = fs::remove_file(&backup_path);
 
             fs::rename(current_exe, &backup_path).context("updateInstallFailed")?;
@@ -603,18 +608,19 @@ fn apply_windows_update(mode: InstallMode, current_exe: &Path, downloaded: &Path
                 return Err(err).context("updateInstallFailed");
             }
 
-            std::process::Command::new(current_exe)
+            if let Err(err) = std::process::Command::new(current_exe)
                 .arg("--wait-pid")
                 .arg(pid.to_string())
-                .arg("--cleanup-old")
-                .arg(&backup_path)
                 .spawn()
-                .context("updateInstallFailed")?;
+            {
+                fs::rename(current_exe, downloaded).context("updateInstallFailed")?;
+                fs::rename(&backup_path, current_exe).context("updateInstallFailed")?;
+                return Err(err).context("updateInstallFailed");
+            }
             Ok(())
         }
         InstallMode::Nsis => {
-            std::process::Command::new(downloaded)
-                .arg("/S")
+            nsis_update_command(downloaded)
                 .spawn()
                 .context("updateInstallFailed")?;
             Ok(())
@@ -628,35 +634,15 @@ fn apply_windows_update(_mode: InstallMode, _current_exe: &Path, _downloaded: &P
     bail!("updateUnsupported")
 }
 
-pub fn parse_wait_args<I, S>(args: I) -> (Option<u32>, Option<PathBuf>)
+#[cfg(any(windows, test))]
+fn parse_wait_pid<I, S>(args: I) -> Option<u32>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    let mut wait_pid = None;
-    let mut cleanup_old = None;
-    let mut iter = args.into_iter().skip(1);
-    while let Some(arg) = iter.next() {
-        let text = arg.as_ref();
-        if text == "--wait-pid"
-            && let Some(val) = iter.next()
-            && let Ok(pid) = val.as_ref().parse::<u32>()
-            && pid > 0
-        {
-            wait_pid = Some(pid);
-        } else if text == "--cleanup-old"
-            && let Some(val) = iter.next()
-        {
-            let p = PathBuf::from(val.as_ref());
-            if p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(".ruxhop-old-") && n.ends_with(".exe"))
-            {
-                cleanup_old = Some(p);
-            }
-        }
-    }
-    (wait_pid, cleanup_old)
+    let mut args = args.into_iter().skip(1);
+    args.find(|arg| arg.as_ref() == "--wait-pid")?;
+    args.next()?.as_ref().parse().ok().filter(|pid| *pid > 0)
 }
 
 #[cfg(windows)]
@@ -669,19 +655,19 @@ where
         Foundation::CloseHandle,
         System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
     };
-    let (wait_pid, cleanup_old) = parse_wait_args(args);
-    if let Some(pid) = wait_pid {
-        // SAFETY: OpenProcess/WaitForSingleObject/CloseHandle are standard Win32 calls with a checked handle.
-        unsafe {
-            let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
-            if !handle.is_null() {
-                let _ = WaitForSingleObject(handle, 15_000);
-                CloseHandle(handle);
-            }
+    let Some(pid) = parse_wait_pid(args) else {
+        return;
+    };
+    // SAFETY: OpenProcess/WaitForSingleObject/CloseHandle are standard Win32 calls with a checked handle.
+    unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if !handle.is_null() {
+            let _ = WaitForSingleObject(handle, 15_000);
+            CloseHandle(handle);
         }
-        std::thread::sleep(Duration::from_millis(180));
     }
-    if let Some(old_path) = cleanup_old {
+    if let Ok(exe) = std::env::current_exe() {
+        let old_path = portable_backup_path(&exe, pid);
         for _ in 0..8 {
             if !old_path.exists() || fs::remove_file(&old_path).is_ok() {
                 break;
@@ -774,26 +760,25 @@ mod tests {
     }
 
     #[test]
-    fn parses_wait_pid_and_only_accepts_safe_old_cleanup_names() {
-        let (pid, old) = parse_wait_args([
-            "ruxhop.exe",
-            "--wait-pid",
-            "4242",
-            "--cleanup-old",
-            "C:\\Tools\\.ruxhop-old-4242.exe",
-        ]);
-        assert_eq!(pid, Some(4242));
+    fn portable_relaunch_derives_the_backup_path_from_the_executable_and_pid() {
+        let pid = parse_wait_pid(["ruxhop.exe", "--wait-pid", "4242"]).unwrap();
+        let dir = Path::new("Tools");
         assert_eq!(
-            old.as_deref(),
-            Some(Path::new("C:\\Tools\\.ruxhop-old-4242.exe"))
+            portable_backup_path(&dir.join("ruxhop.exe"), pid),
+            dir.join(".ruxhop-old-4242.exe")
         );
+        assert_eq!(parse_wait_pid(["ruxhop.exe", "--wait-pid", "0"]), None);
+        assert_eq!(parse_wait_pid(["ruxhop.exe", "--wait-pid"]), None);
+    }
 
-        let (_, rejected) = parse_wait_args([
-            "ruxhop.exe",
-            "--cleanup-old",
-            "C:\\Windows\\System32\\notepad.exe",
-        ]);
-        assert!(rejected.is_none());
+    #[test]
+    fn nsis_updates_are_silent_and_relaunch_after_installing() {
+        let command = nsis_update_command(Path::new("RuxHop-setup.exe"));
+        assert_eq!(command.get_program(), "RuxHop-setup.exe");
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["/S", "/UPDATE", "/R"]
+        );
     }
 
     #[test]

@@ -30,7 +30,7 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_notification::NotificationExt;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex as AsyncMutex, RwLock};
 use window::{IncomingTransfers, focus};
 
 #[derive(Default)]
@@ -54,7 +54,8 @@ struct Host {
     settings: MenuItem<tauri::Wry>,
     shortcut: shortcut::ShortcutManager,
     pending_open_settings: AtomicBool,
-    updating: AtomicBool,
+    update_operation: AsyncMutex<()>,
+    update_offer: Mutex<Option<update::InstallRequest>>,
     update_cancel: Mutex<Option<Arc<AtomicBool>>>,
     staged_update: Mutex<Option<update::StagedUpdate>>,
 }
@@ -475,34 +476,30 @@ impl Host {
                 tokio::task::spawn_blocking(move || update::open_allowed_url(&url)).await??;
             }
             "checkUpdate" => {
-                return update::check_latest().await.context("updateCheckFailed");
+                let (info, offer) = update::check_latest_with_installer().await?;
+                if let Ok(mut slot) = self.update_offer.lock() {
+                    *slot = offer;
+                }
+                return Ok(info);
             }
             "downloadUpdate" => {
-                let version = a["version"].as_str().unwrap_or_default().trim().to_owned();
+                let version = a["version"].as_str().context("invalid")?;
+                let _operation = self.update_operation.try_lock().context("updateBusy")?;
+                let offer = self
+                    .update_offer
+                    .lock()
+                    .ok()
+                    .and_then(|slot| slot.clone())
+                    .filter(|offer| offer.version == version)
+                    .context("updateStagedMissing")?;
+
                 if let Ok(slot) = self.staged_update.lock()
                     && let Some(existing) = slot.as_ref()
-                    && !version.is_empty()
                     && existing.version == version
                     && existing.file_path.is_file()
                 {
                     return Ok(json!({ "ready": true, "version": existing.version }));
                 }
-                if self
-                    .updating
-                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                    .is_err()
-                {
-                    anyhow::bail!("updateBusy");
-                }
-
-                let download_url = a["downloadUrl"].as_str().context("invalid")?.to_owned();
-                let checksum_url = a["checksumUrl"].as_str().context("invalid")?.to_owned();
-                let asset_name = a["assetName"].as_str().context("invalid")?.to_owned();
-                let install_mode = match a["installMode"].as_str().unwrap_or("manual") {
-                    "nsis" => update::InstallMode::Nsis,
-                    "portable" => update::InstallMode::Portable,
-                    _ => update::InstallMode::Manual,
-                };
 
                 let cancel = Arc::new(AtomicBool::new(false));
                 if let Ok(mut slot) = self.update_cancel.lock() {
@@ -510,34 +507,23 @@ impl Host {
                 }
 
                 let progress_handle = app_handle.clone();
-                let res = update::download_and_verify(
-                    update::InstallRequest {
-                        version: version.clone(),
-                        download_url,
-                        checksum_url,
-                        asset_name,
-                        install_mode,
-                    },
-                    cancel,
-                    move |p| {
-                        let _ = progress_handle.emit_to(
-                            "main",
-                            "update-progress",
-                            json!({
-                                "stage": p.stage,
-                                "downloaded": p.downloaded,
-                                "total": p.total,
-                                "percent": p.percent,
-                            }),
-                        );
-                    },
-                )
+                let res = update::download_and_verify(offer, cancel, move |p| {
+                    let _ = progress_handle.emit_to(
+                        "main",
+                        "update-progress",
+                        json!({
+                            "stage": p.stage,
+                            "downloaded": p.downloaded,
+                            "total": p.total,
+                            "percent": p.percent,
+                        }),
+                    );
+                })
                 .await;
 
                 if let Ok(mut slot) = self.update_cancel.lock() {
                     *slot = None;
                 }
-                self.updating.store(false, Ordering::SeqCst);
 
                 let staged = res?;
                 if let Ok(mut slot) = self.staged_update.lock() {
@@ -551,17 +537,17 @@ impl Host {
                 return Ok(json!({ "ready": true, "version": version }));
             }
             "applyUpdate" => {
-                let active_jobs = app.view()["jobs"]
-                    .as_array()
-                    .is_some_and(|list| !list.is_empty());
-                ensure!(!active_jobs, "updateBusy");
+                let version = a["version"].as_str().context("invalid")?;
+                let _operation = self.update_operation.try_lock().context("updateBusy")?;
+                ensure!(!self.queue.running() && !app.busy(), "updateBusy");
 
                 let staged = self
                     .staged_update
                     .lock()
                     .ok()
                     .and_then(|slot| slot.clone())
-                    .ok_or_else(|| anyhow::anyhow!("updateStagedMissing"))?;
+                    .filter(|staged| staged.version == version)
+                    .context("updateStagedMissing")?;
 
                 let _ = app_handle.emit_to(
                     "main",
@@ -579,11 +565,7 @@ impl Host {
                 }
                 apply_res?;
 
-                let exit_handle = app_handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(260)).await;
-                    exit_handle.exit(0);
-                });
+                app_handle.exit(0);
                 return Ok(json!({ "restarting": true }));
             }
             "cancelUpdate" => {
@@ -890,7 +872,8 @@ fn main() {
                 settings,
                 shortcut: shortcut_mgr,
                 pending_open_settings: AtomicBool::new(false),
-                updating: AtomicBool::new(false),
+                update_operation: AsyncMutex::new(()),
+                update_offer: Mutex::new(None),
                 update_cancel: Mutex::new(None),
                 staged_update: Mutex::new(None),
             });
