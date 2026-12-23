@@ -3,6 +3,7 @@
 mod automation;
 mod clipboard;
 mod identity;
+mod notify;
 mod session;
 mod shortcut;
 mod system;
@@ -14,7 +15,6 @@ use directories::{ProjectDirs, UserDirs};
 use ruxhop_core::Engine;
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
     fs,
     path::PathBuf,
     sync::{
@@ -29,9 +29,8 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tauri_plugin_global_shortcut::ShortcutState;
-use tauri_plugin_notification::NotificationExt;
 use tokio::sync::RwLock;
-use window::{IncomingTransfers, focus};
+use window::focus;
 
 #[derive(Default)]
 struct PendingDrop {
@@ -52,6 +51,7 @@ struct Host {
     quit: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
     settings: MenuItem<tauri::Wry>,
+    notify_labels: Arc<notify::NotificationStore>,
     shortcut: shortcut::ShortcutManager,
     pending_open_settings: AtomicBool,
 }
@@ -126,21 +126,6 @@ fn detect_hostname() -> Option<String> {
         None
     }
 }
-fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
-    let mut val = bytes as f64;
-    let mut idx = 0usize;
-    while val >= 1024.0 && idx < UNITS.len() - 1 {
-        val /= 1024.0;
-        idx += 1;
-    }
-    if idx == 0 {
-        format!("{} {}", bytes, UNITS[idx])
-    } else {
-        format!("{:.1} {}", val, UNITS[idx])
-    }
-}
-
 fn reveal_in_file_manager(path: &std::path::Path) -> Result<()> {
     ensure!(path.exists(), "missing");
     #[cfg(windows)]
@@ -386,6 +371,7 @@ impl Host {
                     self.settings.set_text(settings_label)?;
                 }
                 self.quit.set_text(a["quit"].as_str().context("invalid")?)?;
+                self.notify_labels.update_from_json(&a);
                 if let Some(ctx_label) = a["contextMenuLabel"].as_str()
                     && !ctx_label.trim().is_empty()
                     && system::context_menu_enabled()
@@ -661,6 +647,8 @@ fn main() {
                 tauri::async_runtime::block_on(Engine::open(*seed, dir.clone(), inbox, internet))?;
             let labels: Value =
                 serde_json::from_str(include_str!("../../src/i18n/zh-CN/tray.json"))?;
+            let notify_labels = Arc::new(notify::NotificationStore::from_json(&labels));
+            notify::register_click_handler(app.handle());
             let show = MenuItem::with_id(
                 app,
                 "show",
@@ -767,75 +755,14 @@ fn main() {
                 quit,
                 show,
                 settings,
+                notify_labels: notify_labels.clone(),
                 shortcut: shortcut_mgr,
                 pending_open_settings: AtomicBool::new(false),
             });
             if !autostart_launch || has_cli_send {
                 focus(app.handle());
             }
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                let mut last_req = String::new();
-                let mut incoming = IncomingTransfers::default();
-                let mut seen_done_recent: HashSet<String> = {
-                    let initial = handle.state::<Host>().engine.read().await.view();
-                    initial["recent"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|j| j["id"].as_str().map(ToOwned::to_owned))
-                        .collect()
-                };
-                loop {
-                    tokio::time::sleep(Duration::from_millis(650)).await;
-                    let view = handle.state::<Host>().engine.read().await.view();
-
-                    // 1. Manual approval requests -> wake window + system notification
-                    let request = view["requests"][0]["id"].as_str().unwrap_or("");
-                    if !request.is_empty() && request != last_req {
-                        focus(&handle);
-                        let sender = view["requests"][0]["name"].as_str().unwrap_or("");
-                        let file = view["requests"][0]["file"].as_str().unwrap_or("");
-                        let body = if !file.is_empty() {
-                            format!("{sender} · {file}")
-                        } else {
-                            sender.to_owned()
-                        };
-                        if !body.is_empty() {
-                            let _ = handle
-                                .notification()
-                                .builder()
-                                .title(handle.package_info().name.clone())
-                                .body(body)
-                                .show();
-                        }
-                    }
-                    last_req = request.into();
-
-                    // 2. Restore a hidden or minimized window once per group of new transfers.
-                    incoming.wake_if_needed(&handle, &view["jobs"]);
-
-                    // 3. Newly completed incoming transfers -> native Windows system notification
-                    for job in view["recent"].as_array().into_iter().flatten() {
-                        if let Some(id) = job["id"].as_str()
-                            && seen_done_recent.insert(id.to_owned())
-                            && job["incoming"] == true
-                            && job["status"] == "done"
-                        {
-                            let name = job["name"].as_str().unwrap_or("");
-                            let bytes = job["size"].as_u64().unwrap_or(0);
-                            if !name.is_empty() {
-                                let _ = handle
-                                    .notification()
-                                    .builder()
-                                    .title(handle.package_info().name.clone())
-                                    .body(format!("已接收文件：{name}（{}）", format_bytes(bytes)))
-                                    .show();
-                            }
-                        }
-                    }
-                }
-            });
+            notify::spawn_notifier(app.handle().clone(), notify_labels);
             Ok(())
         })
         .on_window_event(|window, event| match event {
