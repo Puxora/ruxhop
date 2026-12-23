@@ -4,7 +4,7 @@ members = ["crates/core","crates/wire","crates/web","crates/client","crates/cli"
 default-members = ["crates/core","crates/wire","src-tauri"]
 
 [workspace.package]
-version = "0.5.5"
+version = "0.5.7"
 
 [workspace.dependencies]
 iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }

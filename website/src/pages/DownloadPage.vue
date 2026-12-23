@@ -38,8 +38,22 @@ const selectedItem = computed(
 
 const primaryHref = computed(() => {
   const item = selectedItem.value
-  if (item.assetKey) return release.value[item.assetKey]
-  return item.href
+  const asset = item.assetKey ? release.value[item.assetKey] : undefined
+  return asset || item.href
+})
+
+const androidApkAvailable = computed(() => selectedId.value === 'android' && Boolean(release.value.androidArm64))
+const androidApkIsDebug = computed(() => release.value.androidArm64?.endsWith('-debug.apk'))
+const statusKey = computed(() =>
+  androidApkAvailable.value && !androidApkIsDebug.value
+    ? 'download.platforms.android.releaseStatus'
+    : selectedItem.value.statusKey
+)
+const requirementKey = computed(() => {
+  if (!androidApkAvailable.value) return selectedItem.value.requirementKey
+  return androidApkIsDebug.value
+    ? 'download.platforms.android.debugApkRequirement'
+    : 'download.platforms.android.apkRequirement'
 })
 
 const secondaryHref = computed(() => {
@@ -113,7 +127,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
     <div class="spotlight-stage animate-rise">
       <div class="stage-main">
         <div class="stage-badges">
-          <span class="status-pill">{{ t(selectedItem.statusKey) }}</span>
+          <span class="status-pill">{{ t(statusKey) }}</span>
           <span v-if="platformLabel && selectedId === platform" class="detected-pill">
             {{ t('download.detectedOs', { platform: platformLabel }) }}
           </span>
@@ -122,7 +136,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
 
         <h2 class="stage-title">{{ t(selectedItem.nameKey) }}</h2>
         <p class="stage-summary">{{ t(selectedItem.summaryKey) }}</p>
-        <p class="stage-req">{{ t(selectedItem.requirementKey) }}</p>
+        <p class="stage-req">{{ t(requirementKey) }}</p>
 
         <div class="stage-actions">
           <a
@@ -133,7 +147,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
             class="btn-brand"
           >
             <Download class="h-4 w-4" />
-            <span>{{ t(selectedItem.actionKey) }}</span>
+            <span>{{ t(androidApkAvailable ? 'download.platforms.android.downloadApk' : selectedItem.actionKey) }}</span>
           </a>
           <RouterLink v-else-if="selectedItem.to" :to="selectedItem.to" class="btn-brand">
             <span>{{ t(selectedItem.actionKey) }}</span>
@@ -174,7 +188,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
         </a>
       </div>
 
-      <div class="stage-side">
+      <div v-if="!androidApkAvailable" class="stage-side">
         <CommandSnippet
           v-if="activeSnippet"
           :label="activeSnippet.label"
@@ -297,6 +311,10 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.stage-main:only-child {
+  grid-column: 1 / -1;
 }
 
 .status-pill {

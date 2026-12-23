@@ -12,7 +12,7 @@ export const SITE = {
   issuesUrl: `${repoUrl}/issues`,
   irohLicenseUrl: 'https://github.com/n0-computer/iroh#license',
   linuxInstallerUrl: `${webAppUrl}/install.sh`,
-  version: '0.5.5',
+  version: '0.5.7',
 } as const
 
 export interface NavItem {

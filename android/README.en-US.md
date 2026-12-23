@@ -8,9 +8,13 @@ The native Android app uses Kotlin and Jetpack Compose. Its home, devices, clipb
 - `native` provides the JNI bridge to the shared Rust core for device identity, pairing, permissions, networking, and file transfer.
 - The string resources contain the English and Simplified Chinese text. The Compose theme defines the visual styles.
 
+## Download the signed APK
+
+The ARM64 package supports Android 8.0 (API 26) and later. Starting with v0.5.7, GitHub Actions signs release APKs with the RuxHop signing key. Android blocks in-place upgrades from the v0.5.6 debug APK because its signing key differs. [RuxHop releases](https://github.com/Puxora/ruxhop/releases/latest)
+
 ## Build a debug APK
 
-The app runs on Android 8.0 (API 26) or later. Build an APK for preview testing using JDK 17, Android SDK 36, Build Tools 35.0.0, NDK 28.2.13676358, and Rust. In Windows PowerShell, run these commands from the `android` directory.
+Build a debug APK using JDK 17, Android SDK 36, Build Tools 35.0.0, NDK 28.2.13676358, and Rust. In Windows PowerShell, run these commands from the `android` directory.
 
 ```powershell
 # Replace this path with your Android SDK directory.

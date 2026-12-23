@@ -5,11 +5,21 @@
 | Endpoint | Capabilities | Requirements |
 | :--- | :--- | :--- |
 | **Windows desktop** | Persistent group, drag & drop, folders, tray, bundled CLI and Agent Skill | Windows x64 with WebView2. Installer and portable EXE on [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest). |
-| **macOS desktop** | Keychain storage, bundled `~/.local/bin/ruxhop` CLI and Agent Skill | Apple Silicon and Intel ZIP bundles on [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest). |
+| **macOS desktop** | Keychain storage, bundled `~/.local/bin/ruxhop` CLI and Agent Skill | Get the Apple Silicon or Intel DMG from [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) and drag RuxHop to Applications. |
 | **Linux CLI** | Device center, local group, foreground/daemon receive, interactive history, JSON output | Linux x86_64 or ARM64 |
 | **iPhone** | Center sign-in, QR grant, local pairing, clipboard, Photos & Files Share Extension | iOS 16+, Xcode self-sign |
-| **Android** | Center sign-in, local pairing, clipboard, and sharing from other apps | Android 8.0 or later. [Build a debug APK](https://github.com/Puxora/ruxhop/blob/main/android/README.en-US.md). |
+| **Android** | Center sign-in, local pairing, clipboard, and sharing from other apps | Android 8.0 or later. Download the signed ARM64 APK from [GitHub Releases](https://github.com/Puxora/ruxhop/releases/latest) or [build from source](https://github.com/Puxora/ruxhop/blob/main/android/README.en-US.md). |
 | **Web / PWA** | Center sign-in, QR sign-in, and supported temporary guest transfers | A modern browser with WebAssembly and internet access |
+
+## macOS Installation FAQ
+
+### How do I find RuxHop in Launchpad or the system app list?
+
+Choose the DMG for your processor on the [download page](https://ruxhop.com/download). Open the disk image and drag `RuxHop.app` to Applications. You can then find RuxHop in Launchpad or the system app list. For older ZIP downloads, extract the archive and move `RuxHop.app` to Applications.
+
+### Why does macOS say it cannot verify RuxHop?
+
+The macOS preview uses an ad hoc signature, so Gatekeeper may show a verification alert on first launch. Use the matching SHA-256 manifest on the [release page](https://github.com/Puxora/ruxhop/releases/latest) to verify the integrity of your download. Apple verifies the developer's identity and notarization status using Developer ID signing and notarization. [Apple's notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 
 ## Desktop Tray & Auto-Receive
 

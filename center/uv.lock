@@ -532,7 +532,7 @@ wheels = [
 
 [[package]]
 name = "ruxhop-center"
-version = "0.5.5"
+version = "0.5.7"
 source = { virtual = "." }
 dependencies = [
     { name = "argon2-cffi" },
