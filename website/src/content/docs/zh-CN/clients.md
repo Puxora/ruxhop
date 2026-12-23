@@ -8,7 +8,7 @@
 | **macOS 桌面** | 密钥存入钥匙串，内置 `~/.local/bin/ruxhop` CLI 与 Agent Skill | [发布页](https://github.com/Puxora/ruxhop/releases/latest)提供 Apple 芯片和 Intel 两种 DMG。打开后将 RuxHop 拖到「应用程序」。 |
 | **Linux CLI** | 设备中心、本地组、前台/后台收件、交互历史、JSON 自动化输出 | Linux x86_64 或 ARM64 |
 | **iPhone** | 账号登录、扫码授权、本地配对、剪贴板、系统「照片/文件」分享扩展 | iOS 16+，需 Xcode 自签构建 |
-| **Android** | 登录设备中心、本地配对、剪贴板与系统分享 | Android 8.0 及以上。[发布页](https://github.com/Puxora/ruxhop/releases/latest)提供 ARM64 预览 APK。也可以[从源码构建](https://github.com/Puxora/ruxhop/blob/main/android/README.md)。 |
+| **Android** | 登录设备中心、本地配对、剪贴板与系统分享 | Android 8.0 及以上。[发布页](https://github.com/Puxora/ruxhop/releases/latest)提供已签名的 ARM64 APK。也可以[从源码构建](https://github.com/Puxora/ruxhop/blob/main/android/README.md)。 |
 | **网页 / PWA** | 登录设备中心、扫码授权、使用受支持的临时访客邀请 | 支持 WebAssembly 且可联网的现代浏览器 |
 
 ## macOS 安装常见问题

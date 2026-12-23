@@ -43,6 +43,18 @@ const primaryHref = computed(() => {
 })
 
 const androidApkAvailable = computed(() => selectedId.value === 'android' && Boolean(release.value.androidArm64))
+const androidApkIsDebug = computed(() => release.value.androidArm64?.endsWith('-debug.apk'))
+const statusKey = computed(() =>
+  androidApkAvailable.value && !androidApkIsDebug.value
+    ? 'download.platforms.android.releaseStatus'
+    : selectedItem.value.statusKey
+)
+const requirementKey = computed(() => {
+  if (!androidApkAvailable.value) return selectedItem.value.requirementKey
+  return androidApkIsDebug.value
+    ? 'download.platforms.android.debugApkRequirement'
+    : 'download.platforms.android.apkRequirement'
+})
 
 const secondaryHref = computed(() => {
   const item = selectedItem.value
@@ -115,7 +127,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
     <div class="spotlight-stage animate-rise">
       <div class="stage-main">
         <div class="stage-badges">
-          <span class="status-pill">{{ t(selectedItem.statusKey) }}</span>
+          <span class="status-pill">{{ t(statusKey) }}</span>
           <span v-if="platformLabel && selectedId === platform" class="detected-pill">
             {{ t('download.detectedOs', { platform: platformLabel }) }}
           </span>
@@ -124,7 +136,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
 
         <h2 class="stage-title">{{ t(selectedItem.nameKey) }}</h2>
         <p class="stage-summary">{{ t(selectedItem.summaryKey) }}</p>
-        <p class="stage-req">{{ t(androidApkAvailable ? 'download.platforms.android.apkRequirement' : selectedItem.requirementKey) }}</p>
+        <p class="stage-req">{{ t(requirementKey) }}</p>
 
         <div class="stage-actions">
           <a

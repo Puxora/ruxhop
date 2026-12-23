@@ -27,7 +27,7 @@
   "common": {
     "copy": "Copy",
     "copied": "Copied",
-    "previewBadge": "0.5.6 Preview",
+    "previewBadge": "0.5.7 Preview",
     "releaseNotes": "Release Notes",
     "allPlatforms": "All Platforms",
     "openWeb": "Open Web App",
@@ -35,7 +35,7 @@
     "backHome": "Back Home"
   },
   "hero": {
-    "announcement": "v0.5.6 Preview · macOS DMGs and Android APK",
+    "announcement": "v0.5.7 Preview · Signed Android APK",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "Direct file, folder, and clipboard transfer across devices, powered by Rust and Iroh QUIC.",
@@ -325,10 +325,12 @@
         "short": "Android",
         "arch": "Android 8.0+ (API 26)",
         "status": "Debug Build",
+        "releaseStatus": "Release Signed",
         "summary": "Kotlin and Jetpack Compose client sharing the Rust core, with device-center sign-in, 9-digit local pairing, clipboard sync, and Android sharing.",
         "requirement": "Build a debug APK from source",
         "action": "Read Android Build Guide",
-        "apkRequirement": "ARM64 · Debug-signed preview APK",
+        "apkRequirement": "Requires an ARM64 device",
+        "debugApkRequirement": "ARM64 · Debug-signed preview APK",
         "downloadApk": "Download Android APK"
       },
       "ios": {
@@ -392,6 +394,15 @@
     },
     "viewRelease": "View release on GitHub",
     "entries": {
+      "v057": {
+        "date": "2026-12-23",
+        "title": "Signed Android APK",
+        "summary": "Download the RuxHop-signed ARM64 APK from the website for Android 8.0 and later.",
+        "items": [
+          "GitHub Actions signs the APK and verifies its certificate fingerprint before publishing.",
+          "Future releases use the same signing key. Android blocks in-place upgrades from the v0.5.6 debug APK because its signing key differs."
+        ]
+      },
       "v056": {
         "date": "2026-12-22",
         "title": "macOS DMGs and Android Preview",

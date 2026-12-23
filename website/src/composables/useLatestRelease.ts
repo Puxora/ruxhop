@@ -25,7 +25,7 @@ interface GitHubLatestResponse {
   assets?: GitHubAsset[]
 }
 
-const CACHE_KEY = 'ruxhop-latest-release-v2'
+const CACHE_KEY = 'ruxhop-latest-release-v3'
 const CACHE_TTL_MS = 10 * 60 * 1000
 
 export function buildStaticReleaseAssets(version: string = SITE.version): ReleaseAssets {
@@ -36,7 +36,7 @@ export function buildStaticReleaseAssets(version: string = SITE.version): Releas
     windowsPortable: `${base}/RuxHop-${version}-Windows-x64-portable.exe`,
     macosArm64: `${base}/RuxHop-${version}-macOS-arm64.dmg`,
     macosX64: `${base}/RuxHop-${version}-macOS-x64.dmg`,
-    androidArm64: `${base}/RuxHop-${version}-Android-arm64-debug.apk`,
+    androidArm64: `${base}/RuxHop-${version}-Android-arm64.apk`,
     linuxX64: `${base}/ruxhop-cli-${version}-linux-x86_64.tar.gz`,
     linuxArm64: `${base}/ruxhop-cli-${version}-linux-aarch64.tar.gz`,
     checksums: `${base}/RuxHop-${version}-SHA256SUMS.txt`,
@@ -109,7 +109,7 @@ async function hydrateLatestRelease() {
       windowsPortable: pickAssetUrl(assets, 'Windows-x64-portable.exe', defaults.windowsPortable),
       macosArm64: pickAssetUrl(assets, 'macOS-arm64.dmg') || pickAssetUrl(assets, 'macOS-arm64.zip', releasePageUrl),
       macosX64: pickAssetUrl(assets, 'macOS-x64.dmg') || pickAssetUrl(assets, 'macOS-x64.zip', releasePageUrl),
-      androidArm64: pickAssetUrl(assets, 'Android-arm64-debug.apk') || undefined,
+      androidArm64: pickAssetUrl(assets, 'Android-arm64.apk') || pickAssetUrl(assets, 'Android-arm64-debug.apk') || undefined,
       linuxX64: pickAssetUrl(assets, 'linux-x86_64.tar.gz', defaults.linuxX64),
       linuxArm64: pickAssetUrl(assets, 'linux-aarch64.tar.gz', defaults.linuxArm64),
       checksums: pickAssetUrl(assets, 'SHA256SUMS.txt', defaults.checksums),
