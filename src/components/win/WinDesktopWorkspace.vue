@@ -40,6 +40,7 @@ const props = defineProps<{
   sending: boolean
   clock: number
   message: string
+  updateNotice?: string
   preferredName: string
   dropped: string[]
   droppedSizeLabel: string
@@ -47,6 +48,7 @@ const props = defineProps<{
   dragging: boolean
   updateState: UpdateState
   updateInfo?: UpdateInfo
+  updateReady?: boolean
   hasUpdate: boolean
   settingsOpen: boolean
   stageDevice?: Device
@@ -372,9 +374,11 @@ async function handleBlockedLogout() {
     :account-label="accountLabel"
     :account-provider="accountProvider"
     :toast="message"
+    :update-toast="updateNotice"
     :mini-transfer="activeNav === 'history' || activeNav === 'devices' ? undefined : miniTransfer"
     @select="selectNav"
     @open-mini-transfer="emit('openMiniJob')"
+    @open-update-toast="emit('openUpdate')"
   >
     <div v-if="!view" class="win-center-stage">
       <span class="win-muted-copy">{{ t('loading') }}</span>
@@ -612,6 +616,7 @@ async function handleBlockedLogout() {
         :version="view.version"
         :update-state="updateState"
         :update-info="updateInfo"
+        :update-ready="updateReady"
         :inbox="view.inbox"
         :busy="sending"
         :can-leave-group="!view.center && Boolean(view.me) && devices.length > 0"

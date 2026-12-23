@@ -21,6 +21,7 @@ import {
 import AutomationSettings from './AutomationSettings.vue'
 import AccountPanel from '../AccountPanel.vue'
 import AppTooltip from './AppTooltip.vue'
+import HelpHint from './HelpHint.vue'
 import ProviderIcon from './ProviderIcon.vue'
 import ShortcutRecorder from './ShortcutRecorder.vue'
 import SmoothSwitch, { type SwitchOption } from './SmoothSwitch.vue'
@@ -51,6 +52,7 @@ const props = defineProps<{
   version?: string
   updateState?: UpdateState
   updateInfo?: UpdateInfo
+  updateReady?: boolean
   inbox?: string
   busy?: boolean
   desktop?: boolean
@@ -231,41 +233,47 @@ async function performLogout() {
         <span class="toggle-track" :class="{ 'is-on': autoAll }" />
       </button>
 
-      <AppTooltip v-if="desktop && clipboardSync !== undefined" :content="t('clipboardSyncInfo')" block>
-        <button
-          type="button"
-          class="group-row"
-          role="switch"
-          :aria-checked="clipboardSync"
-          @click="$emit('toggleClipboardSync')"
-        >
-          <span class="settings-icon-tile" aria-hidden="true">
-            <Clipboard />
-          </span>
-          <div class="info">
+      <button
+        v-if="desktop && clipboardSync !== undefined"
+        type="button"
+        class="group-row"
+        role="switch"
+        :aria-checked="clipboardSync"
+        :aria-description="t('clipboardSyncInfo')"
+        @click="$emit('toggleClipboardSync')"
+      >
+        <span class="settings-icon-tile" aria-hidden="true">
+          <Clipboard />
+        </span>
+        <div class="info">
+          <div class="title-line">
             <span class="info-title">{{ t('clipboardSync') }}</span>
+            <HelpHint :content="t('clipboardSyncInfo')" />
           </div>
-          <span class="toggle-track" :class="{ 'is-on': clipboardSync }" />
-        </button>
-      </AppTooltip>
+        </div>
+        <span class="toggle-track" :class="{ 'is-on': clipboardSync }" />
+      </button>
 
-      <AppTooltip v-if="desktop && internet !== undefined" :content="t('networkInfo')" block>
-        <button
-          type="button"
-          class="group-row"
-          role="switch"
-          :aria-checked="internet"
-          @click="$emit('toggleNetwork')"
-        >
-          <span class="settings-icon-tile" aria-hidden="true">
-            <Globe />
-          </span>
-          <div class="info">
+      <button
+        v-if="desktop && internet !== undefined"
+        type="button"
+        class="group-row"
+        role="switch"
+        :aria-checked="internet"
+        :aria-description="t('networkInfo')"
+        @click="$emit('toggleNetwork')"
+      >
+        <span class="settings-icon-tile" aria-hidden="true">
+          <Globe />
+        </span>
+        <div class="info">
+          <div class="title-line">
             <span class="info-title">{{ t('network') }}</span>
+            <HelpHint :content="t('networkInfo')" />
           </div>
-          <span class="toggle-track" :class="{ 'is-on': internet }" />
-        </button>
-      </AppTooltip>
+        </div>
+        <span class="toggle-track" :class="{ 'is-on': internet }" />
+      </button>
 
       <div class="group-row">
         <span class="settings-icon-tile" aria-hidden="true">
@@ -304,50 +312,57 @@ async function performLogout() {
       </div>
 
       <div class="group-card">
-        <AppTooltip v-if="autostart !== undefined" :content="t('autostartInfo')" block>
-          <button
-            type="button"
-            class="group-row"
-            role="switch"
-            :aria-checked="autostart"
-            @click="$emit('toggleAutostart')"
-          >
-            <span class="settings-icon-tile" aria-hidden="true">
-              <Power />
-            </span>
-            <div class="info">
+        <button
+          v-if="autostart !== undefined"
+          type="button"
+          class="group-row"
+          role="switch"
+          :aria-checked="autostart"
+          :aria-description="t('autostartInfo')"
+          @click="$emit('toggleAutostart')"
+        >
+          <span class="settings-icon-tile" aria-hidden="true">
+            <Power />
+          </span>
+          <div class="info">
+            <div class="title-line">
               <span class="info-title">{{ t('autostart') }}</span>
+              <HelpHint :content="t('autostartInfo')" />
             </div>
-            <span class="toggle-track" :class="{ 'is-on': autostart }" />
-          </button>
-        </AppTooltip>
+          </div>
+          <span class="toggle-track" :class="{ 'is-on': autostart }" />
+        </button>
 
-        <AppTooltip v-if="canContextMenu" :content="t('contextMenuInfo')" block>
-          <button
-            type="button"
-            class="group-row"
-            role="switch"
-            :aria-checked="Boolean(contextMenu)"
-            @click="$emit('toggleContextMenu')"
-          >
-            <span class="settings-icon-tile" aria-hidden="true">
-              <MousePointerClick />
-            </span>
-            <div class="info">
+        <button
+          v-if="canContextMenu"
+          type="button"
+          class="group-row"
+          role="switch"
+          :aria-checked="Boolean(contextMenu)"
+          :aria-description="t('contextMenuInfo')"
+          @click="$emit('toggleContextMenu')"
+        >
+          <span class="settings-icon-tile" aria-hidden="true">
+            <MousePointerClick />
+          </span>
+          <div class="info">
+            <div class="title-line">
               <span class="info-title">{{ t('contextMenu') }}</span>
+              <HelpHint :content="t('contextMenuInfo')" />
             </div>
-            <span class="toggle-track" :class="{ 'is-on': Boolean(contextMenu) }" />
-          </button>
-        </AppTooltip>
+          </div>
+          <span class="toggle-track" :class="{ 'is-on': Boolean(contextMenu) }" />
+        </button>
 
         <div v-if="wakeShortcut !== undefined" class="group-row">
           <span class="settings-icon-tile" aria-hidden="true">
             <Keyboard />
           </span>
           <div class="info">
-            <AppTooltip :content="t('wakeShortcutInfo')">
+            <div class="title-line">
               <span class="info-title">{{ t('wakeShortcut') }}</span>
-            </AppTooltip>
+              <HelpHint :content="t('wakeShortcutInfo')" />
+            </div>
           </div>
           <ShortcutRecorder
             :model-value="wakeShortcut"
@@ -367,18 +382,18 @@ async function performLogout() {
       </div>
 
       <div class="group-card">
-        <AppTooltip :content="inbox" only-when-truncated block>
-          <button type="button" class="group-row" @click="$emit('openInbox')">
-            <span class="settings-icon-tile" aria-hidden="true">
-              <FolderOpen />
-            </span>
-            <div class="info">
-              <span class="info-title">{{ t('inbox') }}</span>
+        <button type="button" class="group-row" @click="$emit('openInbox')">
+          <span class="settings-icon-tile" aria-hidden="true">
+            <FolderOpen />
+          </span>
+          <div class="info">
+            <span class="info-title">{{ t('inbox') }}</span>
+            <AppTooltip :content="inbox" only-when-truncated align="start" class="info-sub-tip">
               <span class="info-sub">{{ inbox }}</span>
-            </div>
-            <ChevronRight class="settings-chevron" />
-          </button>
-        </AppTooltip>
+            </AppTooltip>
+          </div>
+          <ChevronRight class="settings-chevron" />
+        </button>
       </div>
     </template>
 
@@ -387,19 +402,21 @@ async function performLogout() {
     </div>
 
     <div class="group-card">
-      <div class="group-row">
-        <span class="settings-icon-tile" aria-hidden="true">
+      <div class="group-row" :class="{ 'is-update-row': updateState === 'available' }">
+        <span
+          class="settings-icon-tile"
+          :class="{ 'is-update-tile': updateState === 'available' }"
+          aria-hidden="true"
+        >
           <Info />
+          <span v-if="updateState === 'available'" class="tile-update-dot" />
         </span>
         <div class="info">
           <div class="version-line">
             <span class="info-title">{{ t('versionLabel') }}</span>
             <span class="version-badge">{{ displayVersion }}</span>
           </div>
-          <span v-if="updateState === 'available' && updateInfo" class="info-sub is-update">
-            {{ t('updateAvailable', { v: updateInfo.latest }) }}
-          </span>
-          <span v-else-if="updateState === 'latest'" class="info-sub">
+          <span v-if="updateState === 'latest'" class="info-sub">
             {{ t('upToDate') }}
           </span>
         </div>
@@ -417,43 +434,45 @@ async function performLogout() {
             {{
               updateState === 'checking'
                 ? t('checkingUpdate')
-                : updateState === 'available'
-                  ? t('viewUpdate')
+                : updateState === 'available' && updateInfo
+                  ? t(updateReady ? 'updateReadyButton' : 'updateAvailable', { v: updateInfo.latest })
                   : t('checkUpdate')
             }}
           </span>
+          <ChevronRight v-if="updateState === 'available'" class="update-btn-chevron" />
         </button>
       </div>
 
-      <AppTooltip v-if="desktop && autoUpdate !== undefined" :content="t('autoUpdateInfo')" block>
-        <button
-          type="button"
-          class="group-row"
-          role="switch"
-          :aria-checked="autoUpdate"
-          @click="$emit('toggleAutoUpdate')"
-        >
-          <span class="settings-icon-tile" aria-hidden="true">
-            <RefreshCw />
-          </span>
-          <div class="info">
+      <button
+        v-if="desktop && autoUpdate !== undefined"
+        type="button"
+        class="group-row"
+        role="switch"
+        :aria-checked="autoUpdate"
+        :aria-description="t('autoUpdateInfo')"
+        @click="$emit('toggleAutoUpdate')"
+      >
+        <span class="settings-icon-tile" aria-hidden="true">
+          <RefreshCw />
+        </span>
+        <div class="info">
+          <div class="title-line">
             <span class="info-title">{{ t('autoUpdate') }}</span>
+            <HelpHint :content="t('autoUpdateInfo')" />
           </div>
-          <span class="toggle-track" :class="{ 'is-on': autoUpdate }" />
-        </button>
-      </AppTooltip>
+        </div>
+        <span class="toggle-track" :class="{ 'is-on': autoUpdate }" />
+      </button>
 
-      <AppTooltip :content="t('openGithub')" block>
-        <button type="button" class="group-row" @click="$emit('openRepo')">
-          <span class="settings-icon-tile" aria-hidden="true">
-            <ProviderIcon provider="github" :size="15" />
-          </span>
-          <div class="info">
-            <span class="info-title">{{ t('githubRepo') }}</span>
-          </div>
-          <ExternalLink class="settings-chevron" />
-        </button>
-      </AppTooltip>
+      <button type="button" class="group-row" @click="$emit('openRepo')">
+        <span class="settings-icon-tile" aria-hidden="true">
+          <ProviderIcon provider="github" :size="15" />
+        </span>
+        <div class="info">
+          <span class="info-title">{{ t('githubRepo') }}</span>
+        </div>
+        <ExternalLink class="settings-chevron" />
+      </button>
     </div>
 
     <div v-if="center && me && logout" class="group-card logout-card">
@@ -526,10 +545,27 @@ async function performLogout() {
   flex-shrink: 0;
 }
 
-.version-line {
+.version-line,
+.title-line {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.version-line {
   gap: 7px;
+}
+
+.info-sub-tip {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.info-sub-tip :deep(.info-sub) {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .version-badge {
@@ -545,29 +581,48 @@ async function performLogout() {
   line-height: 1.45;
 }
 
-.info-sub.is-update {
+.settings-icon-tile.is-update-tile {
+  position: relative;
+  background: var(--brand-soft);
   color: var(--brand-text);
-  font-weight: 540;
+}
+
+.tile-update-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--surface-elevated);
 }
 
 .update-action-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 11px;
+  height: 30px;
+  padding: 0 12px;
   border-radius: 999px;
   background: var(--surface-subtle);
   color: var(--ink-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 560;
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
   white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 }
 
 .update-action-btn .lucide {
   width: 13px;
   height: 13px;
+}
+
+.update-btn-chevron {
+  margin-right: -3px;
+  opacity: 0.85;
 }
 
 .update-action-btn:hover:not(:disabled) {
@@ -576,12 +631,15 @@ async function performLogout() {
 }
 
 .update-action-btn.is-available {
-  background: var(--brand-soft);
-  color: var(--brand-text);
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: var(--brand-shadow);
 }
 
 .update-action-btn.is-available:hover:not(:disabled) {
-  background: var(--brand-soft-hover);
+  background: var(--brand-hover);
+  box-shadow: var(--brand-shadow-hover);
+  transform: translateY(-0.5px);
 }
 
 .logout-card {
@@ -618,11 +676,5 @@ async function performLogout() {
   to {
     transform: rotate(360deg);
   }
-}
-
-.group-card > :deep(.tooltip-trigger + .group-row),
-.group-card > :deep(.group-row + .tooltip-trigger),
-.group-card > :deep(.tooltip-trigger + .tooltip-trigger) {
-  border-top: 1px solid var(--line);
 }
 </style>

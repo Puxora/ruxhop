@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
-import AppTooltip from './AppTooltip.vue'
+import HelpHint from './HelpHint.vue'
 import { Bot, ChevronRight, Download, ShieldCheck, SquareTerminal } from 'lucide-vue-next'
 
 type Permission = 'enabled' | 'read' | 'send' | 'cancel' | 'manage'
@@ -87,12 +87,17 @@ onMounted(() => perform('status'))
     <div class="group-card automation" :aria-busy="pending">
       <button
         type="button" class="group-row" role="switch" :aria-checked="state.policy.enabled"
-        :disabled="pending" :title="t('automationInfo')" @click="toggle('enabled')"
+        :disabled="pending" :aria-description="t('automationInfo')" @click="toggle('enabled')"
       >
         <span class="settings-icon-tile" aria-hidden="true">
           <ShieldCheck />
         </span>
-        <span class="info"><span class="info-title">{{ t('automationControl') }}</span></span>
+        <span class="info">
+          <span class="title-line">
+            <span class="info-title">{{ t('automationControl') }}</span>
+            <HelpHint :content="t('automationInfo')" />
+          </span>
+        </span>
         <span class="toggle-track" :class="{ 'is-on': state.policy.enabled }" />
       </button>
       <template v-if="state.policy.enabled">
@@ -105,18 +110,32 @@ onMounted(() => perform('status'))
           <span class="toggle-track" :class="{ 'is-on': state.policy[key] }" />
         </button>
       </template>
-      <AppTooltip v-if="state.cliIssue" :content="state.path" block break-all>
-        <button
-          type="button" class="group-row cli-warning" :aria-description="state.path"
-          :disabled="pending || state.cliIssue === 'unavailable'" @click="perform('retry')"
-        >
-          <span class="settings-icon-tile is-danger" aria-hidden="true">
-            <SquareTerminal />
+      <div
+        v-if="state.cliIssue"
+        class="group-row cli-warning"
+        :class="{ 'is-clickable': !pending && state.cliIssue !== 'unavailable' }"
+        :aria-description="state.path"
+        @click="!pending && state.cliIssue !== 'unavailable' && perform('retry')"
+      >
+        <span class="settings-icon-tile is-danger" aria-hidden="true">
+          <SquareTerminal />
+        </span>
+        <span class="info">
+          <span class="title-line">
+            <span class="failure" role="status">{{ t(cliIssues[state.cliIssue]) }}</span>
+            <HelpHint v-if="state.path" :content="state.path" break-all />
           </span>
-          <span class="info failure" role="status">{{ t(cliIssues[state.cliIssue]) }}</span>
-          <span v-if="state.cliIssue !== 'unavailable'" class="action">{{ t('retry') }}</span>
+        </span>
+        <button
+          v-if="state.cliIssue !== 'unavailable'"
+          type="button"
+          class="action action-btn"
+          :disabled="pending"
+          @click.stop="perform('retry')"
+        >
+          {{ t('retry') }}
         </button>
-      </AppTooltip>
+      </div>
       <button type="button" class="group-row" :aria-expanded="expanded" @click="expanded = !expanded">
         <span class="settings-icon-tile" aria-hidden="true">
           <Bot />
@@ -125,20 +144,31 @@ onMounted(() => perform('status'))
         <ChevronRight class="chevron" />
       </button>
       <template v-if="expanded">
-        <AppTooltip
-          v-for="[key, label] in agents" :key="key"
-          :content="state[key].path" block break-all
+        <div
+          v-for="[key, label] in agents"
+          :key="key"
+          class="group-row nested skill-row"
+          :class="{ 'is-clickable': !pending && ['missing', 'older'].includes(state[key].kind) }"
+          :aria-description="state[key].path"
+          @click="!pending && ['missing', 'older'].includes(state[key].kind) && perform(key)"
         >
+          <span class="info">
+            <span class="title-line">
+              <span class="skill-label">{{ t(label) }}</span>
+              <HelpHint v-if="state[key].path" :content="state[key].path" break-all />
+            </span>
+          </span>
           <button
-            type="button" class="group-row nested skill-row"
-            :aria-description="state[key].path"
-            :disabled="pending || !['missing', 'older'].includes(state[key].kind)"
-            @click="perform(key)"
+            v-if="['missing', 'older'].includes(state[key].kind)"
+            type="button"
+            class="action action-btn"
+            :disabled="pending"
+            @click.stop="perform(key)"
           >
-            <span class="info">{{ t(label) }}</span>
-            <span class="action">{{ t(installLabels[state[key].kind]) }}</span>
+            {{ t(installLabels[state[key].kind]) }}
           </button>
-        </AppTooltip>
+          <span v-else class="action is-muted">{{ t(installLabels[state[key].kind]) }}</span>
+        </div>
         <button type="button" class="group-row nested" :disabled="pending" @click="perform('export')">
           <span class="info">{{ t('automationExport') }}</span>
           <Download />
@@ -161,18 +191,27 @@ onMounted(() => perform('status'))
   height: 15px;
   color: var(--muted);
 }
-.automation > :deep(.tooltip-trigger),
-.automation > :deep(.tooltip-trigger + .group-row) {
-  border-top: 1px solid var(--line);
+.title-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
 }
-.cli-warning .info {
+.cli-warning .failure {
   white-space: normal;
 }
-.skill-row:disabled {
-  opacity: 1;
-  color: var(--muted);
-  cursor: default;
-  pointer-events: none;
+.is-clickable {
+  cursor: pointer;
+}
+.is-clickable:hover {
+  background: var(--surface-hover);
+}
+.skill-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .action, .notice {
   font-size: 12px;
@@ -182,8 +221,18 @@ onMounted(() => perform('status'))
 .action {
   max-width: 46%;
   text-align: right;
+  flex-shrink: 0;
 }
-button:disabled .action, .automation .chevron {
+.action-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.action.is-muted, button:disabled .action, .action-btn:disabled, .automation .chevron {
   color: var(--muted);
 }
 [aria-expanded="true"] .chevron {
