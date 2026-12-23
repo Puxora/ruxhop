@@ -8,6 +8,7 @@
     "home": "首页",
     "download": "下载",
     "docs": "文档",
+    "pool": "贡献池",
     "changelog": "更新日志",
     "webApp": "打开网页版",
     "github": "GitHub",
@@ -435,6 +436,7 @@
     },
     "links": {
       "download": "下载中心",
+      "pool": "社区贡献池",
       "changelog": "更新日志",
       "webApp": "网页版入口",
       "gettingStarted": "快速开始",
@@ -448,6 +450,57 @@
     },
     "irohAck": "基于 Iroh (MIT / Apache-2.0) 构建",
     "copyright": "© {year} RuxHop · ruxhop.com"
+  },
+  "poolPage": {
+    "title": "共享中继池",
+    "subtitle": "官方节点与社区贡献节点共同承载跨网端到端加密转发。为保护贡献者服务器安全，所有节点真实域名与账号信息均已脱敏。",
+    "refresh": "刷新状态",
+    "retry": "重新加载",
+    "demoNotice": "预览示例数据",
+    "updatedAt": "更新于 {time}",
+    "unavailable": "暂时无法连接公共设备中心，请稍后重试。",
+    "empty": "当前筛选下暂无公开节点。",
+    "officialTag": "官方节点",
+    "communityTag": "社区贡献",
+    "monthlyCap": "本月额度 {size}",
+    "unlimited": "不限月流量",
+    "contributedBy": "由 {name} 贡献",
+    "officialMaintainer": "由 RuxHop 官方维护",
+    "anonymousContributor": "社区匿名贡献者",
+    "status": {
+      "operational": "全部节点运行正常",
+      "degraded": "部分节点降级或维护中",
+      "offline": "当前暂无可用节点"
+    },
+    "metrics": {
+      "nodes": "在线节点",
+      "regions": "覆盖区域",
+      "bandwidth": "在线总带宽",
+      "traffic": "本月已转发"
+    },
+    "filters": {
+      "all": "全部节点",
+      "official": "官方节点",
+      "community": "社区贡献"
+    },
+    "nodeState": {
+      "online": "在线",
+      "draining": "停止分配",
+      "quota_full": "额度已满",
+      "maintenance": "维护中",
+      "offline": "离线"
+    },
+    "load": {
+      "low": "低负载",
+      "medium": "中等负载",
+      "high": "高负载"
+    },
+    "contribute": {
+      "title": "有闲置带宽？加入社区贡献池",
+      "body": "只需运行单个中继容器即可为社区提供加密转发能力，支持自由设定连接上限、速率上限与月流量硬额度，随时可暂停或退出。",
+      "primary": "查看贡献指南",
+      "secondary": "了解安全与隐私边界"
+    }
   },
   "notFound": {
     "code": "404",

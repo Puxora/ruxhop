@@ -3,6 +3,7 @@ import HomePage from '@/pages/HomePage.vue'
 import DownloadPage from '@/pages/DownloadPage.vue'
 import DocsPage from '@/pages/DocsPage.vue'
 import ChangelogPage from '@/pages/ChangelogPage.vue'
+import PoolPage from '@/pages/PoolPage.vue'
 import NotFoundPage from '@/pages/NotFoundPage.vue'
 
 export const router = createRouter({
@@ -12,6 +13,7 @@ export const router = createRouter({
     { path: '/download', name: 'download', component: DownloadPage },
     { path: '/docs', redirect: '/docs/getting-started' },
     { path: '/docs/:slug', name: 'docs', component: DocsPage },
+    { path: '/pool', name: 'pool', component: PoolPage },
     { path: '/changelog', name: 'changelog', component: ChangelogPage },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundPage },
   ],

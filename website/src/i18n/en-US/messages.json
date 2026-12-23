@@ -8,6 +8,7 @@
     "home": "Home",
     "download": "Download",
     "docs": "Docs",
+    "pool": "Relay Pool",
     "changelog": "Changelog",
     "webApp": "Open web app",
     "github": "GitHub",
@@ -435,6 +436,7 @@
     },
     "links": {
       "download": "Downloads",
+      "pool": "Relay Pool",
       "changelog": "Changelog",
       "webApp": "Web App",
       "gettingStarted": "Quick Start",
@@ -448,6 +450,57 @@
     },
     "irohAck": "Powered by Iroh (MIT / Apache-2.0)",
     "copyright": "© {year} RuxHop · ruxhop.com"
+  },
+  "poolPage": {
+    "title": "Community Relay Pool",
+    "subtitle": "Official relays and community-contributed nodes carry end-to-end encrypted cross-network transfers. Real node hostnames and account identifiers are omitted for privacy and operator safety.",
+    "refresh": "Refresh status",
+    "retry": "Retry",
+    "demoNotice": "Preview sample data",
+    "updatedAt": "Updated {time}",
+    "unavailable": "Unable to reach the public device center right now. Please try again shortly.",
+    "empty": "No public nodes match this filter yet.",
+    "officialTag": "Official",
+    "communityTag": "Community",
+    "monthlyCap": "Cap {size}",
+    "unlimited": "No monthly cap",
+    "contributedBy": "Contributed by {name}",
+    "officialMaintainer": "Maintained by RuxHop",
+    "anonymousContributor": "Community contributor",
+    "status": {
+      "operational": "All relays operational",
+      "degraded": "Partial degradation or maintenance",
+      "offline": "No active relays available"
+    },
+    "metrics": {
+      "nodes": "Online Relays",
+      "regions": "Regions",
+      "bandwidth": "Available Bandwidth",
+      "traffic": "Monthly Traffic"
+    },
+    "filters": {
+      "all": "All Relays",
+      "official": "Official",
+      "community": "Community"
+    },
+    "nodeState": {
+      "online": "Online",
+      "draining": "Draining",
+      "quota_full": "Quota reached",
+      "maintenance": "Maintenance",
+      "offline": "Offline"
+    },
+    "load": {
+      "low": "Low load",
+      "medium": "Moderate load",
+      "high": "High load"
+    },
+    "contribute": {
+      "title": "Have spare bandwidth? Contribute a relay",
+      "body": "Run a single relay container with strict connection, bandwidth, and monthly traffic caps. Pause or leave the pool at any time.",
+      "primary": "Contribution Guide",
+      "secondary": "Security & Trust Model"
+    }
   },
   "notFound": {
     "code": "404",
