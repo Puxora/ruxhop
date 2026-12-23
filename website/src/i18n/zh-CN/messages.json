@@ -27,7 +27,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.7 预览版",
+    "previewBadge": "0.5.8 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -35,7 +35,7 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.7 预览版 · Android 发布签名",
+    "announcement": "v0.5.8 预览版 · 桌面更新与中继池",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "在电脑、手机与 Linux 之间直传文件与剪贴板，由 Rust 与 Iroh QUIC 驱动。",
@@ -394,6 +394,16 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v058": {
+        "date": "2026-12-23",
+        "title": "桌面更新与社区中继池",
+        "summary": "Windows 支持在应用内更新，桌面收件通知显示完整文件信息，官网可查看中继池状态。",
+        "items": [
+          "Windows 安装版与便携版支持先下载校验，再确认安装更新。",
+          "桌面通知会合并已完成的收件，并保留发送者、文件名和大小。",
+          "官网新增公开中继池状态页，设备中心支持管理节点信息和账号中继权限。"
+        ]
+      },
       "v057": {
         "date": "2026-12-23",
         "title": "Android 发布签名",

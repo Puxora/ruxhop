@@ -1,4 +1,4 @@
-# RuxHop Device Center 0.5.7
+# RuxHop Device Center 0.5.8
 
 [简体中文](README.md) · [Preview terms](../LICENSE)
 
