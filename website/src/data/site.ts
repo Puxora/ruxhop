@@ -12,7 +12,7 @@ export const SITE = {
   issuesUrl: `${repoUrl}/issues`,
   irohLicenseUrl: 'https://github.com/n0-computer/iroh#license',
   linuxInstallerUrl: `${webAppUrl}/install.sh`,
-  version: '0.5.7',
+  version: '0.5.8',
 } as const
 
 export interface NavItem {
@@ -24,6 +24,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { key: 'nav.download', to: '/download', matchPrefix: '/download' },
   { key: 'nav.docs', to: '/docs/getting-started', matchPrefix: '/docs' },
+  { key: 'nav.pool', to: '/pool', matchPrefix: '/pool' },
   { key: 'nav.changelog', to: '/changelog', matchPrefix: '/changelog' },
 ]
 
@@ -32,6 +33,7 @@ export const FOOTER_COLUMNS = [
     titleKey: 'footer.columns.product',
     links: [
       { labelKey: 'footer.links.download', to: '/download' },
+      { labelKey: 'footer.links.pool', to: '/pool' },
       { labelKey: 'footer.links.changelog', to: '/changelog' },
       { labelKey: 'footer.links.webApp', href: SITE.webAppUrl },
     ],

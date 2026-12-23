@@ -1283,6 +1283,7 @@ button.group-row:active {
 }
 
 .modal-sheet {
+  position: relative;
   width: min(100%, 368px);
   max-height: 100%;
   display: flex;
@@ -1291,7 +1292,27 @@ button.group-row:active {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
+  outline: none;
   animation: modal-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.modal-sheet.is-wide {
+  width: min(100%, 488px);
+}
+
+.modal-sheet.is-headerless .modal-body {
+  padding: 20px 22px 14px;
+}
+
+.modal-sheet.is-headerless .modal-footer {
+  padding: 10px 22px 18px;
+}
+
+.modal-float-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
 }
 
 .modal-header {

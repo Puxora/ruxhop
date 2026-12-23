@@ -29,7 +29,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tauri_plugin_global_shortcut::ShortcutState;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex as AsyncMutex, RwLock};
 use window::focus;
 
 #[derive(Default)]
@@ -54,6 +54,10 @@ struct Host {
     notify_labels: Arc<notify::NotificationStore>,
     shortcut: shortcut::ShortcutManager,
     pending_open_settings: AtomicBool,
+    update_operation: AsyncMutex<()>,
+    update_offer: Mutex<Option<update::InstallRequest>>,
+    update_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    staged_update: Mutex<Option<update::StagedUpdate>>,
 }
 
 fn sanitize_hostname(raw: &str) -> Option<String> {
@@ -458,7 +462,105 @@ impl Host {
                 tokio::task::spawn_blocking(move || update::open_allowed_url(&url)).await??;
             }
             "checkUpdate" => {
-                return update::check_latest().await.context("updateCheckFailed");
+                let (info, offer) = update::check_latest_with_installer().await?;
+                if let Ok(mut slot) = self.update_offer.lock() {
+                    *slot = offer;
+                }
+                return Ok(info);
+            }
+            "downloadUpdate" => {
+                let version = a["version"].as_str().context("invalid")?;
+                let _operation = self.update_operation.try_lock().context("updateBusy")?;
+                let offer = self
+                    .update_offer
+                    .lock()
+                    .ok()
+                    .and_then(|slot| slot.clone())
+                    .filter(|offer| offer.version == version)
+                    .context("updateStagedMissing")?;
+
+                if let Ok(slot) = self.staged_update.lock()
+                    && let Some(existing) = slot.as_ref()
+                    && existing.version == version
+                    && existing.file_path.is_file()
+                {
+                    return Ok(json!({ "ready": true, "version": existing.version }));
+                }
+
+                let cancel = Arc::new(AtomicBool::new(false));
+                if let Ok(mut slot) = self.update_cancel.lock() {
+                    *slot = Some(cancel.clone());
+                }
+
+                let progress_handle = app_handle.clone();
+                let res = update::download_and_verify(offer, cancel, move |p| {
+                    let _ = progress_handle.emit_to(
+                        "main",
+                        "update-progress",
+                        json!({
+                            "stage": p.stage,
+                            "downloaded": p.downloaded,
+                            "total": p.total,
+                            "percent": p.percent,
+                        }),
+                    );
+                })
+                .await;
+
+                if let Ok(mut slot) = self.update_cancel.lock() {
+                    *slot = None;
+                }
+
+                let staged = res?;
+                if let Ok(mut slot) = self.staged_update.lock() {
+                    if let Some(prev) = slot.take()
+                        && prev.file_path != staged.file_path
+                    {
+                        let _ = fs::remove_file(&prev.file_path);
+                    }
+                    *slot = Some(staged);
+                }
+                return Ok(json!({ "ready": true, "version": version }));
+            }
+            "applyUpdate" => {
+                let version = a["version"].as_str().context("invalid")?;
+                let _operation = self.update_operation.try_lock().context("updateBusy")?;
+                ensure!(!self.queue.running() && !app.busy(), "updateBusy");
+
+                let staged = self
+                    .staged_update
+                    .lock()
+                    .ok()
+                    .and_then(|slot| slot.clone())
+                    .filter(|staged| staged.version == version)
+                    .context("updateStagedMissing")?;
+
+                let _ = app_handle.emit_to(
+                    "main",
+                    "update-progress",
+                    json!({ "stage": "installing", "downloaded": 0, "percent": 100 }),
+                );
+
+                let apply_res =
+                    tokio::task::spawn_blocking(move || update::apply_staged_update(&staged))
+                        .await?;
+                if apply_res.is_err()
+                    && let Ok(mut slot) = self.staged_update.lock()
+                {
+                    *slot = None;
+                }
+                apply_res?;
+
+                app_handle.exit(0);
+                return Ok(json!({ "restarting": true }));
+            }
+            "cancelUpdate" => {
+                if let Ok(slot) = self.update_cancel.lock()
+                    && let Some(token) = slot.as_ref()
+                {
+                    token.store(true, Ordering::SeqCst);
+                }
+                return Ok(Value::Null);
             }
             "clipboardSync" => {
                 self.clipboard.set_enabled(a["value"] == true)?;
@@ -605,6 +707,7 @@ async fn device(
     })
 }
 fn main() {
+    update::wait_for_previous_instance(std::env::args());
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(
@@ -758,6 +861,10 @@ fn main() {
                 notify_labels: notify_labels.clone(),
                 shortcut: shortcut_mgr,
                 pending_open_settings: AtomicBool::new(false),
+                update_operation: AsyncMutex::new(()),
+                update_offer: Mutex::new(None),
+                update_cancel: Mutex::new(None),
+                staged_update: Mutex::new(None),
             });
             if !autostart_launch || has_cli_send {
                 focus(app.handle());

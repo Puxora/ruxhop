@@ -106,8 +106,18 @@ export interface UpdateInfo {
   available: boolean
   url: string
   downloadUrl?: string
+  installMode?: 'nsis' | 'portable' | 'manual'
+  canSelfUpdate?: boolean
   notes?: string
   publishedAt?: string
+}
+
+export interface UpdateInstallProgress {
+  stage: 'idle' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'error'
+  downloaded: number
+  total?: number
+  percent?: number
+  error?: string
 }
 
 export type UpdateState = 'idle' | 'checking' | 'latest' | 'available' | 'error'
@@ -124,6 +134,12 @@ export function useDesktop(receive: (job: Job) => void) {
   const dragging = ref(false)
   const updateState = ref<UpdateState>('idle')
   const updateInfo = ref<UpdateInfo>()
+  const updateProgress = ref<UpdateInstallProgress>({ stage: 'idle', downloaded: 0 })
+  const updateNotice = ref<string>('')
+  let stagedUpdateVersion: string | undefined
+  let coldStartUpdatePrompted = false
+  let updateNoticeTimer = 0
+  let offUpdateProgress: UnlistenFn | undefined
   const clipboardImages = ref<Record<string, string>>({})
   const loadingClipboardIds = ref<Record<string, boolean>>({})
   const attemptedClipboardIds = new Set<string>()
@@ -267,14 +283,35 @@ export function useDesktop(receive: (job: Job) => void) {
     { immediate: true },
   )
 
+  function dismissUpdateNotice() {
+    clearTimeout(updateNoticeTimer)
+    updateNotice.value = ''
+  }
+
+  function resetUpdateProgress() {
+    if (updateProgress.value.stage === 'error') {
+      updateProgress.value = { stage: 'idle', downloaded: 0 }
+    }
+  }
+
   async function checkUpdate(silent = false): Promise<UpdateInfo | undefined> {
     if (updateState.value === 'checking') return updateInfo.value
     updateState.value = 'checking'
     try {
       const info = await invoke<UpdateInfo>('device', { args: { op: 'checkUpdate' } })
+      if (updateProgress.value.stage === 'ready' && stagedUpdateVersion !== info.latest) {
+        updateProgress.value = { stage: 'idle', downloaded: 0 }
+      }
       updateInfo.value = info
       updateState.value = info.available ? 'available' : 'latest'
-      if (!silent && !info.available) {
+      if (silent && info.available && !coldStartUpdatePrompted) {
+        coldStartUpdatePrompted = true
+        updateNotice.value = info.latest
+        clearTimeout(updateNoticeTimer)
+        updateNoticeTimer = window.setTimeout(() => {
+          updateNotice.value = ''
+        }, 6200)
+      } else if (!silent && !info.available) {
         notify(t('upToDate'))
       }
       return info
@@ -284,6 +321,94 @@ export function useDesktop(receive: (job: Job) => void) {
         notify(t(te('error.' + e) ? 'error.' + e : 'error.updateCheckFailed'))
       }
       return undefined
+    }
+  }
+
+  async function downloadUpdate(): Promise<boolean> {
+    const info = updateInfo.value
+    if (!info?.canSelfUpdate) {
+      return false
+    }
+    if (
+      updateProgress.value.stage === 'downloading' ||
+      updateProgress.value.stage === 'verifying' ||
+      updateProgress.value.stage === 'installing'
+    ) {
+      return false
+    }
+    if (updateProgress.value.stage === 'ready' && stagedUpdateVersion === info.latest) {
+      return true
+    }
+    dismissUpdateNotice()
+    updateProgress.value = { stage: 'downloading', downloaded: 0, percent: 0 }
+    try {
+      await invoke('device', {
+        args: {
+          op: 'downloadUpdate',
+          version: info.latest,
+        },
+      })
+      stagedUpdateVersion = info.latest
+      updateProgress.value = {
+        ...updateProgress.value,
+        stage: 'ready',
+        percent: 100,
+      }
+      return true
+    } catch (e) {
+      const code = typeof e === 'string' && te('error.' + e) ? e : 'updateDownloadFailed'
+      if (code === 'updateCancelled') {
+        updateProgress.value = { stage: 'idle', downloaded: 0 }
+      } else {
+        updateProgress.value = {
+          stage: 'error',
+          downloaded: updateProgress.value.downloaded,
+          total: updateProgress.value.total,
+          error: code,
+        }
+      }
+      return false
+    }
+  }
+
+  async function applyUpdate(): Promise<boolean> {
+    if (updateProgress.value.stage !== 'ready' || stagedUpdateVersion !== updateInfo.value?.latest) {
+      return false
+    }
+    if (view.value?.jobs.length || sending.value) {
+      updateProgress.value = {
+        ...updateProgress.value,
+        stage: 'error',
+        error: 'updateBusy',
+      }
+      return false
+    }
+    updateProgress.value = {
+      ...updateProgress.value,
+      stage: 'installing',
+      percent: 100,
+      error: undefined,
+    }
+    try {
+      await invoke('device', { args: { op: 'applyUpdate', version: stagedUpdateVersion } })
+      return true
+    } catch (e) {
+      const code = typeof e === 'string' && te('error.' + e) ? e : 'updateInstallFailed'
+      updateProgress.value = {
+        stage: 'error',
+        downloaded: updateProgress.value.downloaded,
+        total: updateProgress.value.total,
+        error: code,
+      }
+      return false
+    }
+  }
+
+  async function cancelUpdate() {
+    try {
+      await invoke('device', { args: { op: 'cancelUpdate' } })
+    } catch {
+      // Ignore cancel errors if download already finished.
     }
   }
 
@@ -312,6 +437,20 @@ export function useDesktop(receive: (job: Job) => void) {
   }
 
   onMounted(async () => {
+    offUpdateProgress = await listen<{
+      stage?: 'downloading' | 'verifying' | 'installing'
+      downloaded?: number
+      total?: number
+      percent?: number
+    }>('update-progress', ({ payload }) => {
+      if (!payload?.stage) return
+      updateProgress.value = {
+        stage: payload.stage,
+        downloaded: payload.downloaded ?? 0,
+        total: payload.total,
+        percent: payload.percent,
+      }
+    }).catch(() => undefined)
     offIncoming = await listen<Job | null>('transfer-incoming', ({ payload }) => {
       if (payload) receive(payload)
       if (refreshTimer) return
@@ -353,7 +492,9 @@ export function useDesktop(receive: (job: Job) => void) {
     clearTimeout(timer)
     clearTimeout(notice)
     clearTimeout(updateTimer)
+    clearTimeout(updateNoticeTimer)
     clearTimeout(refreshTimer)
+    offUpdateProgress?.()
     offIncoming?.()
     offReady?.()
     offHover?.()
@@ -375,6 +516,13 @@ export function useDesktop(receive: (job: Job) => void) {
     dragging,
     updateState,
     updateInfo,
+    updateProgress,
+    updateNotice,
+    dismissUpdateNotice,
+    resetUpdateProgress,
+    downloadUpdate,
+    applyUpdate,
+    cancelUpdate,
     clipboardImages,
     loadingClipboardIds,
     fetchClipboardImage,

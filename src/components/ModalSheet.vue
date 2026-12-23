@@ -7,6 +7,8 @@ import AppTooltip from './AppTooltip.vue'
 const props = defineProps<{
   title?: string
   dismissible?: boolean
+  size?: 'default' | 'wide'
+  hideHeader?: boolean
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -51,8 +53,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="veil" @click.self="dismissible !== false && emit('close')">
-    <section ref="sheet" class="modal-sheet" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1">
-      <div class="modal-header">
+    <section
+      ref="sheet"
+      class="modal-sheet"
+      :class="{ 'is-wide': size === 'wide', 'is-headerless': hideHeader }"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title"
+      tabindex="-1"
+    >
+      <div v-if="!hideHeader" class="modal-header">
         <h2 v-if="title" class="modal-title break">{{ title }}</h2>
         <div v-else class="modal-title-spacer" />
         <AppTooltip v-if="dismissible !== false" :content="t('close')">
@@ -66,6 +76,20 @@ onBeforeUnmount(() => {
           </button>
         </AppTooltip>
       </div>
+
+      <div v-else-if="dismissible !== false" class="modal-float-close">
+        <AppTooltip :content="t('close')">
+          <button
+            type="button"
+            class="icon-btn modal-close"
+            :aria-label="t('close')"
+            @click="emit('close')"
+          >
+            <X />
+          </button>
+        </AppTooltip>
+      </div>
+
       <div class="modal-body">
         <slot />
       </div>

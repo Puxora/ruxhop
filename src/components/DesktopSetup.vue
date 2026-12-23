@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ArrowLeft, ChevronRight, Globe, Monitor } from 'lucide-vue-next'
 import Artwork from '../Artwork.vue'
 import AppTooltip from './AppTooltip.vue'
+import HelpHint from './HelpHint.vue'
 
 const props = defineProps<{
   hostname?: string
@@ -88,19 +89,21 @@ function handleSubmit() {
             />
           </label>
 
-          <AppTooltip :content="t('networkInfo')" block>
-            <button
-              type="button"
-              class="setup-row setup-switch-row"
-              role="switch"
-              :aria-checked="internet"
-              @click="emit('toggleNetwork')"
-            >
-              <Globe class="setup-row-icon" />
+          <button
+            type="button"
+            class="setup-row setup-switch-row"
+            role="switch"
+            :aria-checked="internet"
+            :aria-description="t('networkInfo')"
+            @click="emit('toggleNetwork')"
+          >
+            <Globe class="setup-row-icon" />
+            <span class="setup-row-label-group">
               <span class="setup-row-label">{{ t('network') }}</span>
-              <span class="toggle-track" :class="{ 'is-on': internet }" />
-            </button>
-          </AppTooltip>
+              <HelpHint :content="t('networkInfo')" />
+            </span>
+            <span class="toggle-track" :class="{ 'is-on': internet }" />
+          </button>
 
           <label v-if="mode === 'join'" class="setup-ticket-row">
             <span class="setup-ticket-label">{{ t('invitation') }}</span>
@@ -225,6 +228,14 @@ function handleSubmit() {
   height: 16px;
   color: var(--ink-secondary);
   flex-shrink: 0;
+}
+
+.setup-row-label-group {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .setup-row-label {

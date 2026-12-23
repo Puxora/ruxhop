@@ -142,7 +142,7 @@ function isActive(prefix?: string): boolean {
 }
 
 .header-inner {
-  height: 64px;
+  height: 58px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -188,11 +188,7 @@ function isActive(prefix?: string): boolean {
 .desktop-nav {
   display: none;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  gap: 6px;
 }
 
 @media (min-width: 768px) {
@@ -202,7 +198,7 @@ function isActive(prefix?: string): boolean {
 }
 
 .nav-link {
-  padding: 6px 14px;
+  padding: 6px 13px;
   border-radius: 999px;
   font-size: 13.5px;
   font-weight: 500;
@@ -213,6 +209,7 @@ function isActive(prefix?: string): boolean {
 
 .nav-link:hover {
   color: var(--ink);
+  background: var(--surface-hover);
 }
 
 .nav-link.is-active {

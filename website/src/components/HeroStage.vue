@@ -98,8 +98,8 @@ const navSliderStyle = computed(() => {
 <style scoped>
 .stage-root {
   position: relative;
-  max-width: 960px;
-  margin: clamp(36px, 5vw, 56px) auto 0;
+  width: 100%;
+  margin: clamp(24px, 3.2vh, 38px) auto 0;
 }
 
 .stage-aura {
@@ -126,8 +126,8 @@ const navSliderStyle = computed(() => {
 
 @media (min-width: 760px) {
   .rux-window {
-    grid-template-columns: 204px minmax(0, 1fr);
-    min-height: 468px;
+    grid-template-columns: 224px minmax(0, 1fr);
+    min-height: clamp(490px, 58vh, 576px);
   }
 }
 
@@ -148,7 +148,7 @@ const navSliderStyle = computed(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 2px 10px 20px;
+  padding: 2px 10px 18px;
 }
 
 .rux-logo {
@@ -312,9 +312,9 @@ const navSliderStyle = computed(() => {
   border-radius: 16px;
   background: var(--stage-canvas);
   border: 1px solid var(--line);
-  padding: clamp(22px, 3.2vw, 30px);
+  padding: clamp(22px, 2.8vw, 32px);
   display: flex;
   flex-direction: column;
-  min-height: 420px;
+  min-height: clamp(468px, 55.5vh, 554px);
 }
 </style>

@@ -15,6 +15,7 @@ const props = withDefaults(
   defineProps<{
     content?: string
     placement?: 'top' | 'bottom'
+    align?: 'center' | 'start'
     delay?: number
     breakAll?: boolean
     onlyWhenTruncated?: boolean
@@ -24,6 +25,7 @@ const props = withDefaults(
   {
     content: '',
     placement: 'top',
+    align: 'center',
     delay: 240,
     breakAll: false,
     onlyWhenTruncated: false,
@@ -84,8 +86,11 @@ function updatePosition() {
       ? Math.max(pad, rect.top - tipRect.height - gap)
       : Math.min(vh - tipRect.height - pad, rect.bottom + gap)
 
-  const centeredLeft = rect.left + rect.width / 2 - tipRect.width / 2
-  const left = Math.min(Math.max(pad, centeredLeft), Math.max(pad, vw - tipRect.width - pad))
+  const rawLeft =
+    props.align === 'start'
+      ? rect.left - 8
+      : rect.left + rect.width / 2 - tipRect.width / 2
+  const left = Math.min(Math.max(pad, rawLeft), Math.max(pad, vw - tipRect.width - pad))
 
   coords.value = { top, left }
 }

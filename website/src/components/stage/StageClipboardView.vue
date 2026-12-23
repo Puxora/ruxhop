@@ -203,7 +203,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 15px;
 }
 
 .pane-title {
@@ -326,11 +326,11 @@ onBeforeUnmount(() => {
 
 /* Embedded screenshot thumbnail card */
 .clip-thumb {
-  margin-top: 8px;
+  margin-top: 7px;
   position: relative;
   width: 196px;
-  height: 82px;
-  padding: 8px;
+  height: 80px;
+  padding: 7px;
   border-radius: 10px;
   background: var(--stage-card);
   border: 1px solid var(--line);

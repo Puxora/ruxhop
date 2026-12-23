@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronRight, Copy, Loader2 } from 'lucide-vue-next'
+import { ArrowUpRight, Copy, Download, Loader2, RefreshCw, RotateCw } from 'lucide-vue-next'
 import type { ConnectionInvite } from '../account'
 import { formatConnectionCode } from '../utils/connectionCode'
-import type { Device, PendingRequest, UpdateInfo, View } from '../desktop'
+import type { Device, PendingRequest, UpdateInfo, UpdateInstallProgress, View } from '../desktop'
 import AccountPanel from '../AccountPanel.vue'
 import ConnectionDetails from './ConnectionDetails.vue'
 import DeviceIdChip from './DeviceIdChip.vue'
 import ModalSheet from './ModalSheet.vue'
+import UpdateModalContent from './UpdateModalContent.vue'
 import { size } from '../i18n'
 
 const props = defineProps<{
@@ -27,6 +29,7 @@ const props = defineProps<{
   qr: string
   clock: number
   updateInfo?: UpdateInfo
+  updateProgress?: UpdateInstallProgress
   issue: () => Promise<ConnectionInvite>
   rename: (name: string) => Promise<void>
   logout: () => Promise<void>
@@ -47,18 +50,31 @@ const emit = defineEmits<{
   confirmLogout: []
   confirmLeaveGroup: []
   openUpdateDownload: []
+  openUpdateRelease: []
+  downloadUpdate: []
+  applyUpdate: []
+  cancelUpdate: []
   notify: [msg: string]
 }>()
 
 const { t } = useI18n()
 const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
+const updateBusy = computed(
+  () =>
+    props.panel === 'update' &&
+    (props.updateProgress?.stage === 'downloading' ||
+      props.updateProgress?.stage === 'verifying' ||
+      props.updateProgress?.stage === 'installing'),
+)
 </script>
 
 <template>
   <ModalSheet
     v-if="req || panel"
     :title="modalTitle"
-    :dismissible="!req && !(panel === 'logout' && loggingOut)"
+    :size="!req && panel === 'update' && updateInfo ? 'wide' : 'default'"
+    :hide-header="!req && panel === 'update' && Boolean(updateInfo)"
+    :dismissible="!req && !(panel === 'logout' && loggingOut) && !updateBusy"
     @close="emit('close')"
   >
     <template v-if="req">
@@ -164,16 +180,7 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
     </template>
 
     <template v-else-if="panel === 'update' && updateInfo">
-      <div class="stack">
-        <div class="update-version-row">
-          <span class="pill">v{{ updateInfo.current }}</span>
-          <ChevronRight class="update-arrow" />
-          <span class="pill is-active">v{{ updateInfo.latest }}</span>
-        </div>
-        <div class="update-notes">
-          {{ updateInfo.notes || t('noReleaseNotes') }}
-        </div>
-      </div>
+      <UpdateModalContent :update-info="updateInfo" :progress="updateProgress" />
     </template>
 
     <template v-else-if="selected && panel === 'edit'">
@@ -315,13 +322,76 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
         </button>
       </div>
 
-      <div v-else-if="panel === 'update' && updateInfo" class="btn-row">
-        <button type="button" class="btn btn-secondary" @click="emit('close')">
-          {{ t('remindLater') }}
+      <div v-else-if="panel === 'update' && updateInfo" class="update-footer-bar">
+        <button
+          v-if="updateInfo.downloadUrl && !updateBusy"
+          type="button"
+          class="update-release-link"
+          @click="emit('openUpdateRelease')"
+        >
+          <span>{{ t('viewReleasePage') }}</span>
+          <ArrowUpRight class="update-link-ico" />
         </button>
-        <button type="button" class="btn btn-primary" @click="emit('openUpdateDownload')">
-          {{ t(updateInfo.downloadUrl ? 'downloadUpdate' : 'viewReleasePage') }}
-        </button>
+
+        <div class="update-footer-actions">
+          <template v-if="updateProgress?.stage === 'downloading'">
+            <button type="button" class="btn btn-secondary update-btn" @click="emit('cancelUpdate')">
+              {{ t('cancel') }}
+            </button>
+          </template>
+
+          <template v-else-if="updateProgress?.stage === 'verifying' || updateProgress?.stage === 'installing'">
+            <button type="button" class="btn btn-primary update-btn" disabled>
+              <Loader2 class="btn-spin" />
+              <span>{{ t(updateProgress.stage === 'verifying' ? 'updateVerifying' : 'updateInstalling') }}</span>
+            </button>
+          </template>
+
+          <template v-else-if="updateProgress?.stage === 'ready'">
+            <button type="button" class="btn btn-secondary update-btn" @click="emit('close')">
+              {{ t('restartLater') }}
+            </button>
+            <button type="button" class="btn btn-primary update-btn" @click="emit('applyUpdate')">
+              <RotateCw class="update-btn-ico" />
+              <span>{{ t('restartToUpdate') }}</span>
+            </button>
+          </template>
+
+          <template v-else-if="updateProgress?.stage === 'error' && updateInfo.canSelfUpdate">
+            <button type="button" class="btn btn-secondary update-btn" @click="emit('openUpdateDownload')">
+              {{ t('downloadInBrowser') }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary update-btn"
+              @click="updateProgress.error === 'updateBusy' ? emit('applyUpdate') : emit('downloadUpdate')"
+            >
+              <RefreshCw class="update-btn-ico" />
+              <span>{{ t(updateProgress.error === 'updateBusy' ? 'restartToUpdate' : 'retryUpdate') }}</span>
+            </button>
+          </template>
+
+          <template v-else-if="updateInfo.canSelfUpdate">
+            <button type="button" class="btn btn-secondary update-btn" @click="emit('close')">
+              {{ t('remindLater') }}
+            </button>
+            <button type="button" class="btn btn-primary update-btn" @click="emit('downloadUpdate')">
+              <Download class="update-btn-ico" />
+              <span>{{ t('updateNow') }}</span>
+            </button>
+          </template>
+
+          <template v-else>
+            <button type="button" class="btn btn-secondary update-btn" @click="emit('close')">
+              {{ t('remindLater') }}
+            </button>
+            <button type="button" class="btn btn-primary update-btn" @click="emit('openUpdateDownload')">
+              <Download v-if="updateInfo.downloadUrl" class="update-btn-ico" />
+              <ArrowUpRight v-else class="update-btn-ico" />
+              <span>{{ t(updateInfo.downloadUrl ? 'downloadUpdate' : 'viewReleasePage') }}</span>
+            </button>
+          </template>
+        </div>
       </div>
 
       <div v-else-if="selected && panel === 'edit'" class="btn-row">
@@ -371,30 +441,56 @@ const countdown = (end: number) => Math.max(0, Math.ceil(end - props.clock))
   text-align: center;
 }
 
-.update-version-row {
+.update-footer-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.update-release-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+.update-release-link:hover {
+  color: var(--ink);
+}
+
+.update-link-ico {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.update-footer-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
 }
 
-.update-arrow {
-  width: 14px;
-  height: 14px;
-  color: var(--muted);
+.update-btn {
+  flex: 0 0 auto;
+  padding-inline: 16px;
 }
 
-.update-notes {
-  padding: 11px 13px;
-  border-radius: 11px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-  color: var(--ink-secondary);
-  font-size: 12.5px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  max-height: 180px;
-  overflow-y: auto;
+.update-btn-ico {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
 .btn-spin {

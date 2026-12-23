@@ -44,6 +44,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - if: runner.os == 'Windows'
+        run: npm run test:web
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - if: runner.os == 'macOS'

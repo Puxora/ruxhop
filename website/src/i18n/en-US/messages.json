@@ -8,6 +8,7 @@
     "home": "Home",
     "download": "Download",
     "docs": "Docs",
+    "pool": "Relay Pool",
     "changelog": "Changelog",
     "webApp": "Open web app",
     "github": "GitHub",
@@ -26,7 +27,7 @@
   "common": {
     "copy": "Copy",
     "copied": "Copied",
-    "previewBadge": "0.5.7 Preview",
+    "previewBadge": "0.5.8 Preview",
     "releaseNotes": "Release Notes",
     "allPlatforms": "All Platforms",
     "openWeb": "Open Web App",
@@ -34,10 +35,10 @@
     "backHome": "Back Home"
   },
   "hero": {
-    "announcement": "v0.5.7 Preview · Signed Android APK",
+    "announcement": "v0.5.8 Preview · Desktop updates and relay pool",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
-    "subtitle": "Send files, folders, and clipboard items directly between your computers, phones, and Linux servers — zero cloud upload detours. Powered by Rust and Iroh QUIC.",
+    "subtitle": "Direct file, folder, and clipboard transfer across devices, powered by Rust and Iroh QUIC.",
     "downloadFor": "Download for {platform}",
     "downloadGeneric": "Download RuxHop",
     "secondaryDocs": "Read Docs"
@@ -393,6 +394,16 @@
     },
     "viewRelease": "View release on GitHub",
     "entries": {
+      "v058": {
+        "date": "2026-12-23",
+        "title": "Desktop updates and the community relay pool",
+        "summary": "Update from the Windows app, see complete transfer details in desktop notifications, and check relay pool status on the website.",
+        "items": [
+          "The Windows installer and portable builds can download and verify updates before installation.",
+          "Desktop notifications group completed incoming transfers and keep sender, file, and size details.",
+          "The website shows public relay pool status, and device-center admins can manage node information and account relay access."
+        ]
+      },
       "v057": {
         "date": "2026-12-23",
         "title": "Signed Android APK",
@@ -446,6 +457,7 @@
     },
     "links": {
       "download": "Downloads",
+      "pool": "Relay Pool",
       "changelog": "Changelog",
       "webApp": "Web App",
       "gettingStarted": "Quick Start",
@@ -459,6 +471,57 @@
     },
     "irohAck": "Powered by Iroh (MIT / Apache-2.0)",
     "copyright": "© {year} RuxHop · ruxhop.com"
+  },
+  "poolPage": {
+    "title": "Community Relay Pool",
+    "subtitle": "Official relays and community-contributed nodes carry end-to-end encrypted cross-network transfers. Real node hostnames and account identifiers are omitted for privacy and operator safety.",
+    "refresh": "Refresh status",
+    "retry": "Retry",
+    "demoNotice": "Preview sample data",
+    "updatedAt": "Updated {time}",
+    "unavailable": "Unable to reach the public device center right now. Please try again shortly.",
+    "empty": "No public nodes match this filter yet.",
+    "officialTag": "Official",
+    "communityTag": "Community",
+    "monthlyCap": "Cap {size}",
+    "unlimited": "No monthly cap",
+    "contributedBy": "Contributed by {name}",
+    "officialMaintainer": "Maintained by RuxHop",
+    "anonymousContributor": "Community contributor",
+    "status": {
+      "operational": "All relays operational",
+      "degraded": "Partial degradation or maintenance",
+      "offline": "No active relays available"
+    },
+    "metrics": {
+      "nodes": "Online Relays",
+      "regions": "Regions",
+      "bandwidth": "Available Bandwidth",
+      "traffic": "Monthly Traffic"
+    },
+    "filters": {
+      "all": "All Relays",
+      "official": "Official",
+      "community": "Community"
+    },
+    "nodeState": {
+      "online": "Online",
+      "draining": "Draining",
+      "quota_full": "Quota reached",
+      "maintenance": "Maintenance",
+      "offline": "Offline"
+    },
+    "load": {
+      "low": "Low load",
+      "medium": "Moderate load",
+      "high": "High load"
+    },
+    "contribute": {
+      "title": "Have spare bandwidth? Contribute a relay",
+      "body": "Run a single relay container with strict connection, bandwidth, and monthly traffic caps. Pause or leave the pool at any time.",
+      "primary": "Contribution Guide",
+      "secondary": "Security & Trust Model"
+    }
   },
   "notFound": {
     "code": "404",

@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
 .device-bento-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 14px;
+  gap: 16px;
 }
 
 @media (min-width: 560px) {
@@ -331,7 +331,8 @@ onBeforeUnmount(() => {
 .device-tile {
   display: flex;
   flex-direction: column;
-  padding: 16px 18px;
+  padding: 20px 22px;
+  min-height: 146px;
   border-radius: 16px;
   border: 1px solid var(--line);
   background: var(--stage-card);
@@ -385,8 +386,9 @@ onBeforeUnmount(() => {
 }
 
 .tile-name {
-  margin-top: 14px;
-  font-size: 14.5px;
+  margin-top: auto;
+  padding-top: 22px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink);
 }
@@ -497,14 +499,14 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 18px 0 4px;
+  padding: 16px 0 4px;
   text-align: center;
 }
 
 .ring-box {
   position: relative;
-  width: 140px;
-  height: 140px;
+  width: 138px;
+  height: 138px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -625,7 +627,7 @@ onBeforeUnmount(() => {
 }
 
 .transfer-file-card {
-  margin-top: 18px;
+  margin-top: 16px;
   width: 100%;
   max-width: 380px;
   padding: 13px 15px;

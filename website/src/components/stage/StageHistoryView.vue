@@ -191,7 +191,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .pane-title {
@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
 }
 
 .history-day-label {
-  margin: 18px 0 8px;
+  margin: 16px 0 8px;
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-muted);

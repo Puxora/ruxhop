@@ -157,7 +157,13 @@ def test_account_rate_and_busy_route(pool):
     pool.post("account/update", pool.admin, 422, username="test", mbps=0)
     pool.post("account/update", pool.admin, username="test", mbps=8)
     rows = pool.post("account/list", pool.admin)["items"]
-    assert rows[-1] == {"username": "test", "devices": 2, "mbps": 8, "community": True}
+    assert rows[-1]["username"] == "test"
+    assert rows[-1]["devices"] == 2
+    assert rows[-1]["mbps"] == 8
+    assert rows[-1]["community"] is True
+    assert rows[-1]["blocked"] is False
+    assert rows[-1]["providers"] == []
+    assert rows[-1]["last_active"] > 0
     assert pool.allow(token, a)["mbps"] == pool.allow(token, b)["mbps"] == 8
     pool.post("account/update", pool.admin, username="test", mbps=None)
     assert pool.allow(token, a)["mbps"] == settings.account_mbps
@@ -177,3 +183,91 @@ def test_shared_replay_and_login_limit(pool, monkeypatch):
     assert shared.login_allowed("client", 960)
     server.connected = False
     a.call(LIST, 503)
+
+
+def test_account_blocking_search_and_filters(pool):
+    _, official = pool.add("official")
+    a = Client(pool.hub)
+    b = Client(pool.hub)
+    a.login("A")
+    b.login("B", username="other")
+    pool.allow(official, a)
+    pool.allow(official, b)
+
+    res = pool.post("account/update", pool.admin, username="test", blocked=True)
+    assert res["blocked"] is True
+    pool.allow(official, a, 403)
+    assert a.call(LIST).relay is None
+    pool.allow(official, b)
+
+    blocked_rows = pool.post("account/list", pool.admin, filter="blocked")["items"]
+    assert [row["username"] for row in blocked_rows] == ["test"]
+
+    search_rows = pool.post("account/list", pool.admin, query="oth")["items"]
+    assert [row["username"] for row in search_rows] == ["other"]
+
+    pool.post("account/update", pool.admin, username="other", mbps=16)
+    custom_rows = pool.post("account/list", pool.admin, filter="custom_rate")["items"]
+    assert [row["username"] for row in custom_rows] == ["other"]
+
+    pool.post("account/update", pool.admin, username="test", blocked=False)
+    assert a.call(LIST).relay == OFFICIAL
+    assert pool.allow(official, a)["mbps"] == settings.account_mbps
+
+
+def test_node_meta_and_public_status_sanitization(pool):
+    official_id, official_token = pool.add("official", "us-west")
+    shared_id, shared_token = pool.add("secret-community-host", "jp-tokyo")
+    pool.post(
+        "node/meta/update",
+        pool.admin,
+        id=official_id,
+        region="us-west",
+        label="Official US-West",
+        contributor="RuxHop",
+        contributor_url="https://github.com/Puxora/ruxhop",
+    )
+    pool.post(
+        "node/meta/update",
+        pool.admin,
+        id=shared_id,
+        region="jp-tokyo",
+        label="Tokyo #1",
+        contributor="@alice",
+        contributor_url="https://github.com/alice",
+    )
+    pool.post(
+        "node/meta/update",
+        pool.admin,
+        status=422,
+        id=shared_id,
+        region="jp-tokyo",
+        label="Bad",
+        contributor="x",
+        contributor_url="javascript:alert(1)",
+    )
+    pool.beat(official_token, connections=4, capacity=20, mbps=100, used_bytes=50, quota_bytes=500)
+    pool.beat(shared_token, connections=6, capacity=12, mbps=50, used_bytes=80, quota_bytes=1000)
+
+    # Create a pending node that should never appear on public status
+    pool.post("invite/create", pool.admin, url="https://pending-secret.example/", region="sg")
+
+    res = pool.hub.get(BASE + "public/get")
+    assert res.status_code == 200
+    assert res.headers.get("access-control-allow-origin") == "*"
+    body = res.json()["data"]
+    serialized = str(body)
+    assert "secret-community-host" not in serialized
+    assert "pending-secret" not in serialized
+    assert "official.example" not in serialized
+    assert body["summary"]["status"] == "operational"
+    assert body["summary"]["healthy_nodes"] == 2
+    assert body["summary"]["community_nodes"] == 1
+    assert body["summary"]["regions"] == ["jp-tokyo", "us-west"]
+    assert len(body["nodes"]) == 2
+    community_item = next(item for item in body["nodes"] if not item["official"])
+    assert community_item["label"] == "Tokyo #1"
+    assert community_item["contributor"] == "@alice"
+    assert community_item["contributor_url"] == "https://github.com/alice"
+    assert community_item["load"] == "medium"
+    assert community_item["load_percent"] == 50

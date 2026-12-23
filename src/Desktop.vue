@@ -43,6 +43,13 @@ const {
   dragging,
   updateState,
   updateInfo,
+  updateProgress,
+  updateNotice,
+  dismissUpdateNotice,
+  resetUpdateProgress,
+  downloadUpdate,
+  applyUpdate,
+  cancelUpdate,
   clipboardImages,
   loadingClipboardIds,
   notify,
@@ -550,10 +557,21 @@ function openRepo() {
   void openExternal(v.value?.repoUrl || __REPO_URL__)
 }
 
+function openUpdateModal() {
+  dismissUpdateNotice()
+  resetUpdateProgress()
+  panel.value = 'update'
+}
+
 function openUpdateDownload() {
   const targetUrl = updateInfo.value?.downloadUrl || updateInfo.value?.url || v.value?.repoUrl
   if (targetUrl) void openExternal(targetUrl)
   close()
+}
+
+function openUpdateRelease() {
+  const targetUrl = updateInfo.value?.url || v.value?.repoUrl
+  if (targetUrl) void openExternal(targetUrl)
 }
 
 function deviceMeta(d: Device) {
@@ -941,6 +959,7 @@ watch(
     :sending="sending"
     :clock="clock"
     :message="message"
+    :update-notice="updateNotice"
     :preferred-name="preferredLoginName"
     :dropped="dropped"
     :dropped-size-label="droppedSizeLabel"
@@ -948,6 +967,7 @@ watch(
     :dragging="dragging"
     :update-state="updateState"
     :update-info="updateInfo"
+    :update-ready="updateProgress.stage === 'ready'"
     :has-update="Boolean(updateInfo?.available)"
     :settings-open="Boolean(settingsOpen)"
     :stage-device="stageDevice"
@@ -1012,7 +1032,7 @@ watch(
     @pause-shortcut="pauseShortcut"
     @toggle-auto-update="toggleAutoUpdate"
     @check-update="handleCheckUpdate"
-    @open-update="panel = 'update'"
+    @open-update="openUpdateModal"
     @open-repo="openRepo"
     @open-inbox="act('inbox')"
     @authorize="panel = 'grant'"
@@ -1044,6 +1064,7 @@ watch(
     :qr="qr"
     :clock="clock"
     :update-info="updateInfo"
+    :update-progress="updateProgress"
     :issue="issue"
     :rename="rename"
     :logout="logout"
@@ -1062,6 +1083,10 @@ watch(
     @confirm-logout="confirmLogout"
     @confirm-leave-group="confirmLeaveGroup"
     @open-update-download="openUpdateDownload"
+    @open-update-release="openUpdateRelease"
+    @download-update="downloadUpdate"
+    @apply-update="applyUpdate"
+    @cancel-update="cancelUpdate"
     @notify="notify"
   />
 </template>

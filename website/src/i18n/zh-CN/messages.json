@@ -8,6 +8,7 @@
     "home": "首页",
     "download": "下载",
     "docs": "文档",
+    "pool": "贡献池",
     "changelog": "更新日志",
     "webApp": "打开网页版",
     "github": "GitHub",
@@ -26,7 +27,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.7 预览版",
+    "previewBadge": "0.5.8 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -34,10 +35,10 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.7 预览版 · Android 发布签名",
+    "announcement": "v0.5.8 预览版 · 桌面更新与中继池",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
-    "subtitle": "在电脑、手机和 Linux 服务器之间直传文件、文件夹与剪贴板，不经网盘中转。由 Rust 与 Iroh QUIC 驱动。",
+    "subtitle": "在电脑、手机与 Linux 之间直传文件与剪贴板，由 Rust 与 Iroh QUIC 驱动。",
     "downloadFor": "下载 {platform} 版",
     "downloadGeneric": "下载 RuxHop",
     "secondaryDocs": "阅读文档"
@@ -393,6 +394,16 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v058": {
+        "date": "2026-12-23",
+        "title": "桌面更新与社区中继池",
+        "summary": "Windows 支持在应用内更新，桌面收件通知显示完整文件信息，官网可查看中继池状态。",
+        "items": [
+          "Windows 安装版与便携版支持先下载校验，再确认安装更新。",
+          "桌面通知会合并已完成的收件，并保留发送者、文件名和大小。",
+          "官网新增公开中继池状态页，设备中心支持管理节点信息和账号中继权限。"
+        ]
+      },
       "v057": {
         "date": "2026-12-23",
         "title": "Android 发布签名",
@@ -446,6 +457,7 @@
     },
     "links": {
       "download": "下载中心",
+      "pool": "社区贡献池",
       "changelog": "更新日志",
       "webApp": "网页版入口",
       "gettingStarted": "快速开始",
@@ -459,6 +471,57 @@
     },
     "irohAck": "基于 Iroh (MIT / Apache-2.0) 构建",
     "copyright": "© {year} RuxHop · ruxhop.com"
+  },
+  "poolPage": {
+    "title": "共享中继池",
+    "subtitle": "官方节点与社区贡献节点共同承载跨网端到端加密转发。为保护贡献者服务器安全，所有节点真实域名与账号信息均已脱敏。",
+    "refresh": "刷新状态",
+    "retry": "重新加载",
+    "demoNotice": "预览示例数据",
+    "updatedAt": "更新于 {time}",
+    "unavailable": "暂时无法连接公共设备中心，请稍后重试。",
+    "empty": "当前筛选下暂无公开节点。",
+    "officialTag": "官方节点",
+    "communityTag": "社区贡献",
+    "monthlyCap": "本月额度 {size}",
+    "unlimited": "不限月流量",
+    "contributedBy": "由 {name} 贡献",
+    "officialMaintainer": "由 RuxHop 官方维护",
+    "anonymousContributor": "社区匿名贡献者",
+    "status": {
+      "operational": "全部节点运行正常",
+      "degraded": "部分节点降级或维护中",
+      "offline": "当前暂无可用节点"
+    },
+    "metrics": {
+      "nodes": "在线节点",
+      "regions": "覆盖区域",
+      "bandwidth": "在线总带宽",
+      "traffic": "本月已转发"
+    },
+    "filters": {
+      "all": "全部节点",
+      "official": "官方节点",
+      "community": "社区贡献"
+    },
+    "nodeState": {
+      "online": "在线",
+      "draining": "停止分配",
+      "quota_full": "额度已满",
+      "maintenance": "维护中",
+      "offline": "离线"
+    },
+    "load": {
+      "low": "低负载",
+      "medium": "中等负载",
+      "high": "高负载"
+    },
+    "contribute": {
+      "title": "有闲置带宽？加入社区贡献池",
+      "body": "只需运行单个中继容器即可为社区提供加密转发能力，支持自由设定连接上限、速率上限与月流量硬额度，随时可暂停或退出。",
+      "primary": "查看贡献指南",
+      "secondary": "了解安全与隐私边界"
+    }
   },
   "notFound": {
     "code": "404",

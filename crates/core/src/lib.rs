@@ -276,6 +276,14 @@ impl Engine {
             | "oauthCollectTimeout"
             | "oauthIncomplete"
             | "updateCheckFailed"
+            | "updateRate"
+            | "updateBusy"
+            | "updateDownloadFailed"
+            | "updateChecksum"
+            | "updateCancelled"
+            | "updateStagedMissing"
+            | "updateInstallFailed"
+            | "updateUnsupported"
             | "shortcutConflict"
             | "shortcutInvalid" => code,
             _ => "failed".into(),

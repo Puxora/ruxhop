@@ -35,12 +35,14 @@ const props = defineProps<{
   accountLabel?: string
   accountProvider?: Provider
   toast?: string
+  updateToast?: string
   miniTransfer?: { label: string; percent: number }
 }>()
 
 const emit = defineEmits<{
   select: [key: WinNavKey]
   openMiniTransfer: []
+  openUpdateToast: []
 }>()
 
 const { t } = useI18n()
@@ -194,6 +196,17 @@ async function handleWindowAction(action: 'minimize' | 'close') {
       </button>
 
       <div v-if="toast" class="win-toast" role="status">{{ toast }}</div>
+      <button
+        v-else-if="updateToast"
+        type="button"
+        class="win-toast is-update"
+        role="status"
+        @click="emit('openUpdateToast')"
+      >
+        <span class="win-toast-dot" aria-hidden="true" />
+        <span>{{ t('updateNoticeToast', { v: updateToast }) }}</span>
+        <span class="win-toast-action">{{ t('updateNoticeAction') }}</span>
+      </button>
     </section>
   </div>
 </template>
