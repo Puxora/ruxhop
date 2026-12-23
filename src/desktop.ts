@@ -1,5 +1,6 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { notificationLabels } from './utils/notificationLabels'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { Batch, BatchInfo, Center } from './account'
@@ -292,10 +293,7 @@ export function useDesktop(receive: (job: Job) => void) {
       settings: t('tray.settings'),
       quit: t('tray.quit'),
       contextMenuLabel: t('contextMenuLabel'),
-      notifyIncomingRequest: t('tray.notifyIncomingRequest'),
-      notifyJoinRequest: t('tray.notifyJoinRequest'),
-      notifyFileReceived: t('tray.notifyFileReceived'),
-      notifyFilesReceived: t('tray.notifyFilesReceived'),
+      ...notificationLabels(t),
     })
   watch(locale, labels)
 

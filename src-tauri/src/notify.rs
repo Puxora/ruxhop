@@ -245,7 +245,22 @@ impl CompletedBatch {
     }
 }
 
+fn supports_native_notifications() -> bool {
+    #[cfg(windows)]
+    {
+        // Windows registers the notification identity through the NSIS installer.
+        tauri::is_dev()
+            || std::env::current_exe()
+                .is_ok_and(|exe| exe.with_file_name("uninstall.exe").is_file())
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 pub fn spawn_notifier(handle: AppHandle, store: Arc<NotificationStore>) {
+    let native_notifications = supports_native_notifications();
     tauri::async_runtime::spawn(async move {
         let mut seen_requests: HashSet<String> = HashSet::new();
         let mut seen_done_recent: HashSet<String> = {
@@ -303,6 +318,19 @@ pub fn spawn_notifier(handle: AppHandle, store: Arc<NotificationStore>) {
 
             // Only emit OS notifications when the main window is hidden, minimized, or unfocused.
             if !is_window_backgrounded(&handle).await {
+                if batch_ready {
+                    completed_batch.clear();
+                }
+                continue;
+            }
+
+            if !native_notifications {
+                // A portable Windows copy still needs to surface approvals and received files.
+                if !new_requests.is_empty() {
+                    window::focus(&handle);
+                } else if batch_ready {
+                    window::restore_hidden(&handle);
+                }
                 if batch_ready {
                     completed_batch.clear();
                 }

@@ -1,12 +1,24 @@
 use tauri::{AppHandle, Manager};
 
 pub fn focus(app: &AppHandle) {
+    show_main_window(app, false);
+}
+
+pub fn restore_hidden(app: &AppHandle) {
+    show_main_window(app, true);
+}
+
+fn show_main_window(app: &AppHandle, only_if_hidden: bool) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(w) = handle.get_webview_window("main") else {
             return;
         };
-        if w.is_minimized().unwrap_or(false) {
+        let minimized = w.is_minimized().unwrap_or(false);
+        if only_if_hidden && w.is_visible().unwrap_or(false) && !minimized {
+            return;
+        }
+        if minimized {
             let _ = w.unminimize();
         }
         let _ = w.show();
