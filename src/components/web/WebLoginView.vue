@@ -11,7 +11,7 @@ import { Eye, EyeOff, Loader2, Lock, User } from 'lucide-vue-next'
 import type { Credentials } from '../../account'
 import { isOfficialCenterUrl } from '../../composables/useServiceConfig'
 import { loginOptions, startLogin } from '../../pool/oauth'
-import { legacyProviders } from '../../pool/providers'
+import { providers } from '../../pool/providers'
 import ProviderIcon from '../ProviderIcon.vue'
 
 const props = defineProps<{
@@ -31,7 +31,7 @@ const showPassword = ref(false)
 const pending = ref(false)
 const problem = ref('')
 const availableProviders = ref<Provider[]>(
-  cachedWebProviders ?? (isOfficial.value ? [...legacyProviders] : []),
+  cachedWebProviders ?? (isOfficial.value ? [...providers] : []),
 )
 
 const canSubmitPassword = computed(

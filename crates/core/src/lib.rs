@@ -176,6 +176,7 @@ impl Engine {
             "preference" => self.preference(id, name, args["auto"] == true)?,
             "autoAll" => self.set_auto_all(args["value"] == true)?,
             "refresh" => self.refresh_routes(),
+            "refreshPresence" => self.refresh_presence(),
             "resume" => self.resume(),
             "refreshDirectory" => self.directory_wake.notify_one(),
             "dismiss" => self.lock().error = None,

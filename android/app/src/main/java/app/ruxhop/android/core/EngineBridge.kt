@@ -53,7 +53,11 @@ internal class EngineBridge(private val context: Context) {
     suspend fun open(key: ByteArray, config: EngineConfig) = withContext(Dispatchers.IO) {
         lock.write {
             if (handle == 0L) {
-                handle = NativeBridge.open(context, key, wireJson.encodeToString(EngineConfig.serializer(), config))
+                handle = NativeBridge.open(
+                    context.applicationContext,
+                    key,
+                    wireJson.encodeToString(EngineConfig.serializer(), config),
+                )
                 if (handle == 0L) throw RuxHopFailure("openFailed")
             }
         }

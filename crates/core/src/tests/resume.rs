@@ -1,5 +1,74 @@
 use super::*;
 
+async fn heartbeat_fixture(engine: &Arc<Engine>) -> (tokio::net::TcpListener, Value) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let roster = json!({
+        "account":"test",
+        "url":format!("http://{}", listener.local_addr().unwrap()),
+        "registration":"fixture-registration",
+        "expires":now()+600,
+        "members":[{"id":engine.id(),"kind":"desktop","name":"Local","last":now(),"until":0}]
+    });
+    engine
+        .update_directory(serde_json::from_value(roster.clone()).unwrap())
+        .unwrap();
+    engine.action(json!({"op":"refreshDirectory"})).unwrap();
+    (listener, roster)
+}
+
+#[tokio::test]
+async fn slow_heartbeat_keeps_the_center_connected_and_applies_the_roster() {
+    let root = TempDir::new().unwrap();
+    let engine = app(root.path(), new_secret()).await;
+    let (listener, mut roster) = heartbeat_fixture(&engine).await;
+    let (mut socket, _) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let (line, _) = read_center_request(&mut socket).await;
+    assert_eq!(line, "POST /v1/device/list HTTP/1.1\r\n");
+    sleep(Duration::from_millis(3500)).await;
+    assert_eq!(engine.view()["center"]["disconnected"], false);
+    let peer = SecretKey::from_bytes(&new_secret()).public().to_string();
+    roster["members"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":peer,"kind":"desktop","name":"Remote","last":now(),"until":0}));
+    reply_with_roster(&mut socket, roster).await;
+    let view = timeout(
+        Duration::from_secs(2),
+        wait(&engine, |v| v["devices"][0]["id"] == peer),
+    )
+    .await
+    .unwrap();
+    assert_eq!(view["devices"][0]["centerOnline"], true);
+    assert_eq!(view["center"]["disconnected"], false);
+    engine.close().await;
+}
+
+#[tokio::test]
+async fn resume_restarts_a_heartbeat_waiting_on_the_previous_connection() {
+    let root = TempDir::new().unwrap();
+    let engine = app(root.path(), new_secret()).await;
+    let (listener, roster) = heartbeat_fixture(&engine).await;
+    let (mut previous, _) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let (line, old_request) = read_center_request(&mut previous).await;
+    assert_eq!(line, "POST /v1/device/list HTTP/1.1\r\n");
+    engine.action(json!({"op":"resume"})).unwrap();
+    let (mut current, _) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let (line, new_request) = read_center_request(&mut current).await;
+    assert_eq!(line, "POST /v1/device/list HTTP/1.1\r\n");
+    assert_ne!(old_request["body"], new_request["body"]);
+    reply_with_roster(&mut current, roster).await;
+    engine.close().await;
+}
+
 #[tokio::test]
 async fn signed_watch_updates_membership_without_waiting_for_a_heartbeat() {
     let root = TempDir::new().unwrap();
@@ -93,6 +162,9 @@ async fn new_address_supersedes_a_pending_attempt_and_last_only_wakes_peers() {
             (SocketAddr::from(([127, 0, 0, 1], b.port())), now()),
         );
         if stale {
+            let prior_probe = a.lock().probing[&b.id()].0;
+            a.action(json!({"op":"refreshPresence"})).unwrap();
+            assert_eq!(a.lock().probing[&b.id()].0, prior_probe);
             a.action(json!({"op":"refresh"})).unwrap();
         } else {
             roster(&a, &b, now());

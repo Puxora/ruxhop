@@ -74,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ruxhop.android.R
 import app.ruxhop.android.core.ServiceMode
+import app.ruxhop.android.core.normalizeOriginOrNull
+import app.ruxhop.android.core.resolveLoginProviders
 import app.ruxhop.android.ui.GroupedCard
 import app.ruxhop.android.ui.InlineTopBar
 import app.ruxhop.android.ui.InsetDivider
@@ -87,7 +89,7 @@ import kotlinx.coroutines.launch
 internal fun LoginScreen(
     serviceMode: ServiceMode,
     activeCenterUrl: String,
-    providers: List<String>,
+    providersByOrigin: Map<String, List<String>>,
     busy: Boolean,
     oauthLoadingProvider: String?,
     errorRes: Int?,
@@ -120,6 +122,9 @@ internal fun LoginScreen(
     }
 
     val isOfficial = serviceMode == ServiceMode.Official
+    val origin = normalizeOriginOrNull(activeCenterUrl)
+    val providers = resolveLoginProviders(origin, isOfficial, providersByOrigin)
+    val loginError = errorRes ?: R.string.oauth_not_enabled.takeIf { isOfficial && providers.isEmpty() }
     val hasCustomServer = activeCenterUrl.isNotEmpty()
     val canSubmitPassword = !busy && hasCustomServer && user.trim().isNotEmpty() && password.isNotEmpty()
 
@@ -194,7 +199,7 @@ internal fun LoginScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (isOfficial) {
-                        providers.ifEmpty { listOf("linuxdo", "github") }.forEach { provider ->
+                        providers.forEach { provider ->
                             val labelRes = providerLabel(provider, login = true)
                             Surface(
                                 onClick = { onOAuth(activeCenterUrl, provider) },
@@ -442,7 +447,7 @@ internal fun LoginScreen(
                         }
                     }
 
-                    if (errorRes != null) {
+                    if (loginError != null) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -459,7 +464,7 @@ internal fun LoginScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = stringResource(errorRes),
+                                text = stringResource(loginError),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.red,
                             )

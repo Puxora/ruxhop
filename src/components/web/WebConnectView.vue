@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import type { Center, ConnectionInvite } from '../../account'
 import { encodeConnectionCode, formatConnectionCode } from '../../utils/connectionCode'
 import { useCameraAvailability } from '../../composables/useCameraAvailability'
+import { grantRetryDelay } from '../../composables/useDesktopGrants'
 import Scanner from '../../Scanner.vue'
 
 const props = defineProps<{
@@ -37,6 +38,7 @@ const grantExpires = ref(0)
 let copyTimer = 0
 let grantRefreshTimer = 0
 let grantRequestSeq = 0
+let failures = 0
 let unmounted = false
 
 const isLoggedIn = computed(() => Boolean(props.center))
@@ -51,20 +53,15 @@ const isNumericCode = computed(() => {
 const haloRings = [1, 2, 3] as const
 
 async function renderQr(payload: string) {
-  if (!payload) {
-    qrUrl.value = ''
-    return
-  }
   const style = getComputedStyle(document.documentElement)
   const dark = style.getPropertyValue('--qr-dark').trim() || '#0f1115'
   const light = style.getPropertyValue('--qr-light').trim() || '#ffffff'
-  const url = await QRCode.toDataURL(payload, {
+  return QRCode.toDataURL(payload, {
     width: 360,
     margin: 1,
     errorCorrectionLevel: 'H',
     color: { dark, light },
   })
-  if (!unmounted) qrUrl.value = url
 }
 
 function clearGrantTimer() {
@@ -72,20 +69,17 @@ function clearGrantTimer() {
   grantRefreshTimer = 0
 }
 
-function scheduleGrantRefresh(expires: number) {
+function scheduleGrantRefresh(delayMs: number) {
   clearGrantTimer()
-  if (!expires || !isLoggedIn.value || isTemporary.value) return
-  const nowSec = Math.floor(Date.now() / 1000)
-  const delayMs = Math.max(5_000, (expires - nowSec - 10) * 1000)
   grantRefreshTimer = window.setTimeout(() => {
     if (unmounted || !isLoggedIn.value || isTemporary.value) return
     if (document.visibilityState === 'hidden') return
-    void generateCode({ silent: true })
+    void generateCode()
   }, delayMs)
 }
 
-async function generateCode(options: { silent?: boolean } = {}) {
-  const silent = options.silent ?? false
+async function generateCode() {
+  if (loading.value || unmounted) return
   clearGrantTimer()
   if (!isLoggedIn.value || isTemporary.value || !props.center) {
     code.value = ''
@@ -95,30 +89,31 @@ async function generateCode(options: { silent?: boolean } = {}) {
     return
   }
   const seq = ++grantRequestSeq
-  if (!silent) {
-    errorText.value = ''
-    loading.value = true
-  }
+  errorText.value = ''
+  loading.value = true
   try {
     const g = await props.issueGrant()
     if (unmounted || seq !== grantRequestSeq) return
     const encoded = encodeConnectionCode(props.center.url, g.code)
+    const qr = await renderQr(encoded)
+    if (unmounted || seq !== grantRequestSeq) return
+    if (g.expires * 1000 <= Date.now()) throw 'expired'
+    failures = 0
+    qrUrl.value = qr
     code.value = g.code
     grantExpires.value = g.expires
     errorText.value = ''
-    await renderQr(encoded)
-    scheduleGrantRefresh(g.expires)
+    scheduleGrantRefresh(Math.max(5_000, g.expires * 1000 - Date.now() - 10_000))
   } catch (e) {
     if (unmounted || seq !== grantRequestSeq) return
-    const expiredNow = !grantExpires.value || grantExpires.value <= Math.floor(Date.now() / 1000)
-    if (!silent || expiredNow) {
-      if (expiredNow) {
-        code.value = ''
-        grantExpires.value = 0
-        qrUrl.value = ''
-      }
-      errorText.value = t(typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'error.failed')
-    }
+    code.value = ''
+    grantExpires.value = 0
+    qrUrl.value = ''
+    const delay = grantRetryDelay(e, failures++)
+    errorText.value = delay === undefined
+      ? t(typeof e === 'string' && te('error.' + e) ? 'error.' + e : 'error.failed')
+      : t('codeRefreshRetrying')
+    if (delay !== undefined) scheduleGrantRefresh(delay)
   } finally {
     if (seq === grantRequestSeq) loading.value = false
   }
@@ -128,7 +123,7 @@ function handleVisibilityChange() {
   if (document.visibilityState !== 'visible' || !isLoggedIn.value || isTemporary.value) return
   const nowSec = Math.floor(Date.now() / 1000)
   if (!code.value || grantExpires.value <= nowSec + 10) {
-    void generateCode({ silent: Boolean(code.value) })
+    void generateCode()
   }
 }
 
@@ -139,15 +134,22 @@ watch(cameraAvailable, (ok) => {
 watch(
   [() => props.center?.url, () => props.center?.account, () => props.center?.temporary],
   () => {
-    void generateCode({ silent: false })
+    ++grantRequestSeq
+    failures = 0
+    loading.value = false
+    code.value = ''
+    qrUrl.value = ''
+    grantExpires.value = 0
+    void generateCode()
   },
 )
 
 onMounted(() => {
   if (isLoggedIn.value) {
-    void generateCode({ silent: false })
+    void generateCode()
   }
   document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('online', handleVisibilityChange)
 })
 
 onBeforeUnmount(() => {
@@ -155,6 +157,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(copyTimer)
   clearGrantTimer()
   document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('online', handleVisibilityChange)
 })
 
 async function handleCopy() {
@@ -200,7 +203,7 @@ function onScanned(value: string) {
           :title="t('refreshCode')"
           :aria-label="t('refreshCode')"
           :disabled="loading"
-          @click="generateCode({ silent: false })"
+          @click="generateCode()"
         >
           <RefreshCw :class="{ 'win-spin': loading }" />
         </button>

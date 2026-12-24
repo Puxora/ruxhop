@@ -2,7 +2,9 @@ package app.ruxhop.android.data
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.util.Base64
+import android.util.Log
 import androidx.core.content.edit
 import app.ruxhop.android.core.Center
 import app.ruxhop.android.core.DeviceState
@@ -78,6 +80,12 @@ internal class DeviceRepository(context: Context) {
     var showOfflineDevices: Boolean
         get() = prefs.getBoolean("show_offline_devices", false)
         set(value) { prefs.edit { putBoolean("show_offline_devices", value) } }
+
+    fun claimIncomingNotificationPrompt(): Boolean {
+        if (prefs.getBoolean("incoming_notification_prompted", false)) return false
+        prefs.edit { putBoolean("incoming_notification_prompted", true) }
+        return true
+    }
 
     fun readDeviceOrder(key: String): List<String> {
         val raw = prefs.getString(key, null) ?: return emptyList()
@@ -166,13 +174,34 @@ internal class DeviceRepository(context: Context) {
 
     suspend fun snapshot(): DeviceState = wireJson.decodeFromJsonElement(action("view"))
 
-    suspend fun center(op: String, fields: JsonObjectBuilder.() -> Unit = {}): JsonElement =
-        action("center") {
-            put("request", buildJsonObject {
-                put("op", op)
-                fields()
-            })
+    suspend fun center(op: String, fields: JsonObjectBuilder.() -> Unit = {}): JsonElement {
+        val start = SystemClock.elapsedRealtime()
+        var outcome = "interrupted"
+        try {
+            val response = action("center") {
+                put("request", buildJsonObject {
+                    put("op", op)
+                    fields()
+                })
+            }
+            outcome = "ok"
+            return response
+        } catch (failure: RuxHopFailure) {
+            outcome = when (failure.key) {
+                "centerTimeout", "centerConnect", "centerOffline", "busy", "rate" -> failure.key
+                else -> "failed"
+            }
+            throw failure
+        } finally {
+            val elapsed = SystemClock.elapsedRealtime() - start
+            // Never log an origin, identity, request body, code or exception.
+            if ((op == "connection" || op == "connectionPeer" || op == "list") &&
+                (outcome != "ok" || elapsed > 3_000)
+            ) {
+                Log.w("RuxHopCenter", "op=$op elapsed_ms=$elapsed result=$outcome")
+            }
         }
+    }
 
     suspend fun login(address: String, username: String, password: String) {
         val origin = centerOrigin(address)

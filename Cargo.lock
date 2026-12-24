@@ -4804,6 +4804,7 @@ name = "ruxhop-android"
 version = "0.5.9"
 dependencies = [
  "anyhow",
+ "iroh",
  "jni 0.22.4",
  "rustls-platform-verifier",
  "ruxhop-client",

@@ -45,7 +45,7 @@ impl Engine {
 
     async fn issue_connection(self: &Arc<Self>) -> Result<Value> {
         let (_, registration) = self.authorizer().context("removed")?;
-        let _guard = self.http.issuing.lock().await;
+        let _guard = self.issuance_guard().await?;
         let session = self.authorizer().context("removed")?;
         ensure!(session.1 == registration, "removed");
         ensure!(
@@ -69,6 +69,11 @@ impl Engine {
         let data = response["data"].clone();
         let code = data["code"].as_str().context("invalid")?.to_owned();
         let expires = data["expires"].as_u64().context("invalid")?;
+        ensure!(
+            code.len() == CONNECTION_CODE_LENGTH && code.bytes().all(|c| c.is_ascii_digit()),
+            "invalid"
+        );
+        ensure!(expires > now(), "expired");
         self.lock().connection_invite = Some(code.clone());
         let app = self.clone();
         tokio::spawn(async move { app.watch_connection(session, url, code, expires).await });

@@ -31,6 +31,7 @@ import app.ruxhop.android.core.normalizeOriginOrNull
 import app.ruxhop.android.core.oauthProviderIds
 import app.ruxhop.android.core.parseConnectionCode
 import app.ruxhop.android.platform.DeviceFiles
+import app.ruxhop.android.platform.IncomingTransferNotifications
 import app.ruxhop.android.platform.TransferService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -52,11 +54,9 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.put
 import java.io.File
 import java.security.SecureRandom
-import java.util.concurrent.ConcurrentHashMap
 
 internal enum class MainTab {
     Home,
@@ -71,6 +71,7 @@ internal class DeviceController(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository = DeviceRepository(context)
+    private val incomingNotifications = IncomingTransferNotifications(context)
     private val files = DeviceFiles(context, repository.inbox)
     private val refreshLock = Mutex()
     private val lifecycleLock = Mutex()
@@ -80,16 +81,22 @@ internal class DeviceController(private val context: Context) {
     private val foreground = MutableStateFlow(false)
     private val outgoing = MutableStateFlow<Map<String, SendProgress>>(emptyMap())
     private val changing = MutableStateFlow(false)
-    private val providers = MutableStateFlow<List<String>>(emptyList())
+    private val providersByOrigin = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     private val incomingShare = MutableStateFlow<List<Uri>>(emptyList())
     private val invitation = MutableStateFlow<Invite?>(null)
-    private val heroGrant = MutableStateFlow<Invite?>(null)
-    private val heroCodeLoading = MutableStateFlow(false)
-    private val heroCodeError = MutableStateFlow<Int?>(null)
+    private val currentTab = MutableStateFlow(MainTab.Home)
+    private val codes = HomeCodeLoader(
+        scope = scope,
+        request = ::loadHomeCode,
+        errorMessage = { errorStringRes(it) ?: R.string.error_generic },
+        canRetry = {
+            foreground.value && currentTab.value == MainTab.Home &&
+                snapshot.value?.center?.blocked == false
+        },
+    )
     private val name = MutableStateFlow(repository.deviceName)
     private val starting = MutableStateFlow(false)
     private val startError = MutableStateFlow<Int?>(null)
-    private val currentTab = MutableStateFlow(MainTab.Home)
     private val unreadClips = MutableStateFlow(0)
     private val mode = MutableStateFlow(repository.serviceMode)
     private val customUrl = MutableStateFlow(repository.customCenterUrl)
@@ -105,14 +112,12 @@ internal class DeviceController(private val context: Context) {
 
     private val speedTracker = TransferSpeedTracker()
     private val deviceOrder = DeviceOrderTracker(repository::readDeviceOrder, repository::writeDeviceOrder)
-    private val providerCache = ConcurrentHashMap<String, List<String>>()
 
     private var initializedLanding = false
     private var lastClipboardSeq: Long? = null
     private var seenIncomingJobIds = emptySet<String>()
     private var initializedJobs = false
     private var lastSilentRefreshMs = 0L
-    private var requestingCode = false
 
     private var poll: Job? = null
     private var idleClose: Job? = null
@@ -132,12 +137,12 @@ internal class DeviceController(private val context: Context) {
     val startupError = startError.asStateFlow()
     val activeTab = currentTab.asStateFlow()
     val clipboardUnread = unreadClips.asStateFlow()
-    val loginProviders = providers.asStateFlow()
+    val loginProviders = providersByOrigin.asStateFlow()
     val shared = incomingShare.asStateFlow()
     val grant = invitation.asStateFlow()
-    val grantInvite = heroGrant.asStateFlow()
-    val loadingCode = heroCodeLoading.asStateFlow()
-    val codeError = heroCodeError.asStateFlow()
+    val grantInvite = codes.invite
+    val loadingCode = codes.loading
+    val codeError = codes.error
     val deviceName = name.asStateFlow()
     val serviceMode = mode.asStateFlow()
     val customCenterUrl = customUrl.asStateFlow()
@@ -159,6 +164,13 @@ internal class DeviceController(private val context: Context) {
         } else if (tab == MainTab.Devices) {
             scope.launch { silentRefresh() }
         }
+    }
+
+    fun claimIncomingNotificationPrompt(): Boolean = repository.claimIncomingNotificationPrompt()
+
+    fun openTransfersFromNotification() {
+        initializedLanding = true
+        selectTab(MainTab.Transfers)
     }
 
     fun setServiceMode(next: ServiceMode) {
@@ -202,10 +214,18 @@ internal class DeviceController(private val context: Context) {
         foreground.value = value
         if (value) {
             idleClose?.cancel()
-            if (opened && poll?.isActive == true) scope.launch { silentRefresh(force = true) }
+            incomingNotifications.clearActivity()
+            if (opened && poll?.isActive == true) onNetworkChanged()
             else start()
         } else {
             closeWhenIdle()
+        }
+    }
+
+    fun onNetworkChanged() {
+        if (foreground.value) scope.launch {
+            silentRefresh(resume = true)
+            codes.recover()
         }
     }
 
@@ -216,7 +236,12 @@ internal class DeviceController(private val context: Context) {
         scope.launch {
             try {
                 ensureStarted()
+                // Opening the engine already starts discovery and the initial heartbeat.
+                // An immediate resume would cancel that first request.
                 refreshSnapshot()
+                if (foreground.value && currentTab.value == MainTab.Home && snapshot.value?.center?.blocked == false) {
+                    ensureCodeReady()
+                }
             } catch (failure: Exception) {
                 if (snapshot.value == null) {
                     startError.value = errorStringRes(failure, R.string.start_failed)
@@ -289,10 +314,12 @@ internal class DeviceController(private val context: Context) {
                     poll?.cancel()
                     poll = null
                     opened = false
+                    codes.reset()
                     withContext(NonCancellable) {
                         repository.close()
                         multicast?.release()
                         multicast = null
+                        incomingNotifications.clearActivity()
                         stopNotifications()
                     }
                 }
@@ -311,8 +338,16 @@ internal class DeviceController(private val context: Context) {
     }
 
     private fun applyState(next: DeviceState) {
-        val prevCount = snapshot.value?.devices?.size ?: 0
-        val hadCenter = snapshot.value?.center != null
+        val previous = snapshot.value
+        val prevCount = previous?.devices?.size ?: 0
+        val hadCenter = previous?.center != null
+        val previousCenter = previous?.center
+        val sessionChanged = previous?.internet != next.internet || previousCenter?.url != next.center?.url ||
+            previousCenter?.account != next.center?.account || previousCenter?.blocked != next.center?.blocked
+        if (sessionChanged || (hadCenter && next.devices.size > prevCount)) {
+            codes.reset()
+            invitation.value = null
+        }
 
         if (!initializedLanding) {
             initializedLanding = true
@@ -332,8 +367,6 @@ internal class DeviceController(private val context: Context) {
             repository.syncFromActiveCenter(centerUrl)
             mode.value = repository.serviceMode
             customUrl.value = repository.customCenterUrl
-        } else {
-            heroGrant.value = null
         }
 
         val seq = next.clipboardSeq
@@ -360,6 +393,9 @@ internal class DeviceController(private val context: Context) {
         transferSpeeds.value = speedTracker.updateAll(next.jobs)
         val ordered = deviceOrder.apply(next.devices, deviceOrderScope(next.center, next.owner))
         snapshot.value = next.copy(devices = ordered)
+        if (previousCenter?.disconnected == true && next.center?.disconnected == false) codes.recover()
+        val hasIncomingProgress = notifying && next.jobs.firstOrNull { it.status in activeStatuses }?.incoming == true
+        incomingNotifications.update(next, background = !foreground.value, hasIncomingProgress = hasIncomingProgress)
     }
 
     private suspend fun refreshSnapshot(): DeviceState = refreshLock.withLock {
@@ -367,42 +403,45 @@ internal class DeviceController(private val context: Context) {
     }
 
     suspend fun manualRefresh() {
-        runCatching {
-            ensureStarted()
-            repository.action("resume")
-            delay(850)
-            refreshSnapshot()
-        }.onFailure { failure ->
-            if (failure !is CancellationException && failure is Exception) {
-                report(failure)
+        try {
+            scope.awaitNative(14_000) {
+                ensureStarted()
+                try {
+                    if (snapshot.value?.center?.blocked == false) repository.center("list")
+                } finally {
+                    // Probe local routes even when the signed list request failed.
+                    repository.action("refresh")
+                    refreshSnapshot()
+                }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            report(failure)
         }
     }
 
-    private suspend fun silentRefresh(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && now - lastSilentRefreshMs < 1_000) return
+    private suspend fun silentRefresh(resume: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!resume && now - lastSilentRefreshMs < 1_000) return
         lastSilentRefreshMs = now
         runCatching {
             ensureStarted()
-            repository.action("resume")
+            repository.action(if (resume) "resume" else "refreshPresence")
             refreshSnapshot()
         }
     }
 
     fun refresh() = task {
-        repository.action("resume")
+        repository.action("refreshPresence")
     }
 
     suspend fun ensureCodeReady() {
         val current = snapshot.value ?: return
         if (current.center != null) {
-            if (heroGrant.value == null && heroCodeError.value == null) {
-                regenerateHeroCode(fresh = true, silent = false)
-            }
+            if (codeError.value != null) codes.recover() else refreshCodeOnReturn()
         } else {
-            heroGrant.value = null
-            if (current.invite == null && heroCodeError.value == null) {
+            if (current.invite == null && codeError.value == null) {
                 regenerateHeroCode(fresh = false, silent = false)
             }
         }
@@ -412,79 +451,47 @@ internal class DeviceController(private val context: Context) {
         val current = snapshot.value ?: return
         if (current.center != null) {
             val nowSec = System.currentTimeMillis() / 1000L
-            val until = heroGrant.value?.until ?: 0L
+            val until = grantInvite.value?.until ?: 0L
             if (until > nowSec + 10L) return
-            regenerateHeroCode(fresh = true, silent = heroGrant.value != null)
+            regenerateHeroCode(fresh = true, silent = until > nowSec)
         } else {
             regenerateHeroCode(fresh = false, silent = current.invite != null)
         }
     }
 
     suspend fun regenerateHeroCode(fresh: Boolean, silent: Boolean) {
-        if (requestingCode) return
-        val current = snapshot.value ?: return
-        requestingCode = true
-        if (!silent) {
-            heroCodeLoading.value = true
-            heroCodeError.value = null
-        }
-        try {
-            ensureStarted()
-            val center = current.center
-            if (center != null) {
-                try {
-                    val next = repository.grant(center)
-                    heroGrant.value = next
-                    heroCodeError.value = null
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    val nowSec = System.currentTimeMillis() / 1000L
-                    val expired = (heroGrant.value?.until ?: 0L) <= nowSec
-                    if (!silent || expired) {
-                        if (expired) heroGrant.value = null
-                        heroCodeError.value = errorStringRes(failure)
-                    }
-                }
-            } else {
-                try {
-                    if (snapshot.value?.me == null) {
-                        repository.action("create") {
-                            put("name", repository.deviceName)
-                            put("kind", "phone")
-                        }
-                    }
-                    val url = normalizeOriginOrNull(activeCenterUrl)
-                    var published = false
-                    if (snapshot.value?.internet == true && url != null) {
-                        try {
-                            repository.center("connectionPeer") {
-                                put("url", url)
-                                put("fresh", fresh)
-                            }
-                            published = true
-                        } catch (failure: Exception) {
-                            if (failure is CancellationException) throw failure
-                            refreshSnapshot()
-                            published = snapshot.value?.invite?.guest == false
-                        }
-                    }
-                    if (!published) repository.action(if (fresh) "invite" else "keepInvite")
-                    refreshSnapshot()
-                    heroCodeError.value = null
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    if (!silent || snapshot.value?.invite == null) {
-                        heroCodeError.value = errorStringRes(failure)
-                    }
-                }
+        if (!foreground.value || currentTab.value != MainTab.Home) return
+        codes.load(fresh, silent)
+    }
+
+    private suspend fun loadHomeCode(fresh: Boolean): Invite? {
+        ensureStarted()
+        val current = snapshot.value ?: throw RuxHopFailure("openFailed")
+        current.center?.let { return repository.grant(it) }
+        if (current.me == null) {
+            repository.action("create") {
+                put("name", repository.deviceName)
+                put("kind", "phone")
             }
-        } catch (failure: Exception) {
-            if (failure is CancellationException) throw failure
-            if (!silent) heroCodeError.value = errorStringRes(failure)
-        } finally {
-            requestingCode = false
-            if (!silent) heroCodeLoading.value = false
         }
+        val url = normalizeOriginOrNull(activeCenterUrl)
+        var published = false
+        if (current.internet && url != null) {
+            try {
+                repository.center("connectionPeer") {
+                    put("url", url)
+                    put("fresh", fresh)
+                }
+                published = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                published = refreshSnapshot().invite?.guest == false
+            }
+        }
+        if (!published) repository.action(if (fresh) "invite" else "keepInvite")
+        refreshSnapshot()
+        return null
     }
 
     suspend fun submitConnectionCode(raw: String): Boolean {
@@ -626,20 +633,13 @@ internal class DeviceController(private val context: Context) {
         providersLookup?.cancel()
         loginError.value = null
         val origin = normalizeOriginOrNull(address)
-        if (origin == null || !origin.startsWith("https://", ignoreCase = true)) {
-            providers.value = emptyList()
-            return
-        }
-        providers.value = providerCache[origin].orEmpty()
+        if (origin == null || !origin.startsWith("https://", ignoreCase = true)) return
         providersLookup = scope.launch {
             val available = runCatching {
                 ensureStarted()
                 enabledProviders(origin)
-            }.getOrDefault(providerCache[origin].orEmpty())
-            if (isActive) {
-                providerCache[origin] = available
-                providers.value = available
-            }
+            }.getOrNull() ?: return@launch
+            if (isActive) providersByOrigin.update { it + (origin to available) }
         }
     }
 
@@ -717,8 +717,7 @@ internal class DeviceController(private val context: Context) {
 
     private suspend fun requestBrowserGrant(origin: String, provider: String, id: String): BrowserGrant? {
         val enabled = enabledProviders(origin)
-        providerCache[origin] = enabled
-        providers.value = enabled
+        providersByOrigin.update { it + (origin to enabled) }
         if (provider !in enabled) return null
 
         val begin = repository.authorize("begin") {
@@ -764,6 +763,8 @@ internal class DeviceController(private val context: Context) {
 
     fun requestGrantInvite() = task {
         val current = snapshot.value?.center ?: throw RuxHopFailure("notpaired")
+        // A settings invite replaces the home code on the server.
+        codes.reset()
         invitation.value = repository.grant(current)
     }
 
@@ -1065,7 +1066,8 @@ internal class DeviceController(private val context: Context) {
             "address" -> R.string.error_address
             "invalid", "name", "invite", "expired", "clock" -> R.string.error_pairing
             "credentials", "oauthFailed" -> R.string.error_login
-            "centerOffline", "centerConnect", "centerTimeout" -> R.string.error_center
+            "centerTimeout" -> R.string.error_center_timeout
+            "centerOffline", "centerConnect" -> R.string.error_center
             "registrationPending" -> R.string.registration_pending
             "offline" -> R.string.error_offline
             "denied", "removed" -> R.string.error_denied

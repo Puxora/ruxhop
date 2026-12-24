@@ -5,6 +5,12 @@ import java.net.URI
 
 internal val oauthProviderIds = listOf("linuxdo", "github", "google")
 
+internal fun resolveLoginProviders(
+    origin: String?,
+    official: Boolean,
+    confirmed: Map<String, List<String>>,
+): List<String> = origin?.let(confirmed::get) ?: if (official) oauthProviderIds else emptyList()
+
 @Serializable
 internal data class DeviceState(
     val id: String,

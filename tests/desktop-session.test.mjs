@@ -103,6 +103,14 @@ test('a new device can have consumed the grant, but a route update does not inva
   assert.equal(await issue(), next)
 })
 
+test('switching the desktop network engine invalidates the code watched by the old engine', async t => {
+  const { issue, view } = fixture(t)
+  view.value.internet = true
+  const original = await issue()
+  view.value.internet = false
+  assert.notEqual(await issue(), original)
+})
+
 test('late grants cannot return after logout, re-login, revocation or account switch', async t => {
   const { issue, clear, view } = fixture(t)
   const original = issue()
@@ -144,6 +152,22 @@ test('grant retries are fast initially and bounded, with no loop on permanent er
   for (const error of ['removed', 'credentials', 'clock', 'invalid', 'expired']) {
     assert.equal(grantRetryDelay(error, 0), undefined)
   }
+})
+
+test('an unresponsive desktop bridge releases the next code request and ignores a late reply', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let finish
+  const { issue, calls } = fixture(t, attempt => attempt === 1
+    ? new Promise(resolve => { finish = resolve })
+    : Promise.resolve(code(attempt)))
+  const overdue = assert.rejects(issue(), error => error === 'centerTimeout')
+  t.mock.timers.tick(24_000)
+  await overdue
+  const fresh = await issue()
+  finish(code(1))
+  assert.equal(await issue(), fresh)
+  assert.equal(fresh.code, '000000002')
+  assert.equal(calls(), 2)
 })
 
 test('only the active SSO is shown in settings and the sidebar clears on revocation', () => {

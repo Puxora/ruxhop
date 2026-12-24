@@ -42,6 +42,7 @@ export function useDirectory(
   let seed: Uint8Array | undefined,
     key: CryptoKey | undefined,
     refreshing = false,
+    refreshQueued = false,
     reconnecting: Promise<boolean> | null = null,
     signingOut: Promise<void> | undefined,
     signingIn = false,
@@ -102,6 +103,7 @@ export function useDirectory(
   }
   async function clear() {
     revision++
+    refreshQueued = false
     connections.clear()
     const ep = endpoint.value,
       remembered = !!key
@@ -226,32 +228,43 @@ export function useDirectory(
     try {
       await command('list', directory.value.pool && transferring() ? { transferring: true } : {})
     } catch (e) {
-      if (!centerUnavailable(e)) notify(e)
+      if (centerUnavailable(e)) refreshAt = now() + 3
+      else notify(e)
     } finally {
       refreshing = false
+      if (refreshQueued) {
+        refreshQueued = false
+        void sync()
+      }
     }
   }
   // Notifications are hints only. Membership always comes from an authenticated list.
   let announced: Guest | undefined
   let lastResume = -1
-  watch([endpoint, () => directory.value?.presence, resumedAt], ([ep, cursor, wake], _, cleanup) => {
+  // Using the shallowRef directly forces the watch to restart on every roster
+  // assignment, even when its cursor is unchanged. Preserve the poll backoff.
+  watch([() => endpoint.value, () => directory.value?.presence, resumedAt], ([ep, cursor, wake], _, cleanup) => {
     const registration = directory.value?.registration
     if (!ep || !registration || !cursor) return
-    const controller = new AbortController()
+    let stopped = false
+    let controller: AbortController | undefined
     let timer: number | undefined
     let backoff = 1000
     cleanup(() => {
-      controller.abort()
+      stopped = true
+      controller?.abort()
       clearTimeout(timer)
     })
     async function poll() {
-      if (!ep || controller.signal.aborted) return
+      if (!ep || stopped) return
+      // A request timeout aborts that request only. Keep the subscription alive.
+      controller = new AbortController()
       let delay = 0
       try {
         const announce = announced !== ep || lastResume !== wake
         const response = await post<{ changed: boolean }>(ep, '/v1/device/watch',
           { registration, cursor, announce }, controller)
-        if (controller.signal.aborted) return
+        if (stopped) return
         announced = ep
         lastResume = wake
         backoff = 1000
@@ -260,12 +273,12 @@ export function useDirectory(
           delay = 1000
         }
       } catch (error) {
-        if (controller.signal.aborted) return
+        if (stopped) return
         if (error === 'removed') await sync()
         delay = backoff
         backoff = Math.min(15000, backoff * 2)
       }
-      if (!controller.signal.aborted) timer = window.setTimeout(poll, delay)
+      if (!stopped) timer = window.setTimeout(poll, delay)
     }
     void poll()
   })
@@ -321,7 +334,8 @@ export function useDirectory(
   }
   const handleResumeEvent = () => {
     if (document.visibilityState !== 'hidden') {
-      void sync()
+      if (refreshing) refreshQueued = true
+      else void sync()
       resumedAt.value = Date.now()
     }
   }

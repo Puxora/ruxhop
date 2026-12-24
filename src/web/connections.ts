@@ -64,11 +64,15 @@ export function useConnectionInvites(
   let timer: number | undefined
   let revision = 0
   let issuing: Promise<ConnectionInvite> | undefined
+  let creation: AbortController | undefined
   let active: ConnectionInvite | undefined
   let answering = false
 
   function clear() {
     revision++
+    creation?.abort()
+    creation = undefined
+    issuing = undefined
     clearTimeout(timer)
     active = undefined
     pending.value = undefined
@@ -114,16 +118,22 @@ export function useConnectionInvites(
     if (pending.value) return Promise.reject('busy')
     clear()
     const generation = revision
+    creation = new AbortController()
     issuing = post<ConnectionInvite>(
       session.signer, '/v1/connection/create', { registration: session.registration },
-      undefined, AUTHORIZATION_REQUEST_MS,
+      creation, AUTHORIZATION_REQUEST_MS,
     ).then(invite => {
       if (revision !== generation || current()?.registration !== session.registration) throw 'removed'
       if (!/^[0-9]{9}$/.test(invite.code) || invite.expires <= now()) throw 'invalid'
       active = invite
       poll(invite, generation)
       return invite
-    }).finally(() => { issuing = undefined })
+    }).finally(() => {
+      if (generation === revision) {
+        issuing = undefined
+        creation = undefined
+      }
+    })
     return issuing
   }
 

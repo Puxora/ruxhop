@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const AUTHORIZATION_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const AUTHORIZATION_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn loopback_center(origin: &str) -> bool {
     Url::parse(origin).is_ok_and(|url| {
@@ -72,16 +72,56 @@ impl CenterRoute {
 }
 
 #[derive(Default)]
-struct Pool(Mutex<Option<(CenterRoute, Client)>>);
+struct CachedClient {
+    generation: u64,
+    entry: Option<(CenterRoute, Client)>,
+}
+
+#[derive(Default)]
+struct Pool(Mutex<CachedClient>);
 
 impl Pool {
-    fn client(&self, route: CenterRoute, session_request: bool) -> Result<Client> {
-        let mut saved = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((saved_route, client)) = saved.as_ref()
-            && *saved_route == route
+    fn generation(&self) -> u64 {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).generation
+    }
+
+    async fn client(
+        &self,
+        origin: &str,
+        proxy: Option<&CenterProxy>,
+        session_request: bool,
+        generation: u64,
+    ) -> Result<Client> {
+        // System proxy callbacks can enter the JVM or CFNetwork synchronously.
+        // Keep them off both the runtime's I/O workers and the caller's JNI stack.
+        let route = if let Some(proxy) = proxy {
+            let proxy = proxy.clone();
+            let origin = origin.to_owned();
+            tokio::task::spawn_blocking(move || CenterRoute::new(&origin, Some(&proxy))).await?
+        } else {
+            CenterRoute::new(origin, None)
+        };
         {
-            return Ok(client.clone());
+            let saved = self.0.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some((saved_route, client)) = saved.entry.as_ref()
+                && *saved_route == route
+            {
+                return Ok(client.clone());
+            }
         }
+        // Platform TLS setup can block. A reset must never wait behind it.
+        let (route, client) = tokio::task::spawn_blocking(move || {
+            Self::build(&route, session_request).map(|client| (route, client))
+        })
+        .await??;
+        let mut saved = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if saved.generation == generation {
+            saved.entry = Some((route, client.clone()));
+        }
+        Ok(client)
+    }
+
+    fn build(route: &CenterRoute, session_request: bool) -> Result<Client> {
         // center_request applies the deadline for each operation, including response reads.
         let builder = route.builder()?.pool_idle_timeout(Duration::from_secs(30));
         #[cfg(test)]
@@ -91,18 +131,19 @@ impl Pool {
         } else {
             builder
         };
-        let client = builder.build()?;
-        *saved = Some((route, client.clone()));
-        Ok(client)
+        Ok(builder.build()?)
     }
 
-    fn reset(&self, origin: &str) {
+    fn reset(&self, origin: &str, generation: Option<u64>) {
         let mut saved = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        if saved
-            .as_ref()
-            .is_some_and(|(route, _)| route.origin == origin)
+        if generation.is_none_or(|g| g == saved.generation)
+            && saved
+                .entry
+                .as_ref()
+                .is_none_or(|(route, _)| route.origin == origin)
         {
-            saved.take();
+            saved.generation = saved.generation.wrapping_add(1);
+            saved.entry.take();
         }
     }
 }
@@ -140,6 +181,12 @@ impl Http {
             "verify" | "registrationStatus" => &self.verification,
             _ => &self.actions,
         }
+    }
+
+    pub(crate) fn reset_network(&self, origin: &str) {
+        self.watch.reset(origin, None);
+        self.roster.reset(origin, None);
+        self.grants.reset(origin, None);
     }
 }
 
@@ -208,16 +255,26 @@ impl Engine {
         let endpoint = format!("{url}{path}");
         let budget = match op {
             "grant" => AUTHORIZATION_REQUEST_TIMEOUT,
-            "heartbeat" => Duration::from_secs(3),
             "signout" => REMOVAL_REQUEST_TIMEOUT,
             "verify" | "verifyWatch" => REMOVAL_CHECK_TIMEOUT,
             "registrationStatus" => Duration::from_secs(2),
             _ => REQUEST_TIMEOUT,
         };
         let pool = self.http.pool(op);
+        if op == "list" {
+            // A user explicitly requested a new roster, possibly after a network change.
+            pool.reset(url, None);
+        }
+        let generation = pool.generation();
         let result = tokio::time::timeout(budget, async {
-            let route = CenterRoute::new(url, self.http.proxy.as_ref());
-            let client = pool.client(route, matches!(op, "login" | "redeem" | "signout"))?;
+            let client = pool
+                .client(
+                    url,
+                    self.http.proxy.as_ref(),
+                    matches!(op, "login" | "redeem" | "signout"),
+                    generation,
+                )
+                .await?;
             if op == "redeem" {
                 redeem(&client, &endpoint, &packet).await
             } else {
@@ -229,7 +286,7 @@ impl Engine {
         .and_then(|result| result);
         if result.is_err() {
             // A retry must get a new connection, without disturbing other pools.
-            pool.reset(url);
+            pool.reset(url, Some(generation));
         }
         let outcome = match &result {
             Ok(reply) => reply["code"].as_u64().unwrap_or(999).to_string(),
@@ -262,6 +319,47 @@ fn only_literal_loopback_centers_skip_proxy_selection() {
     ] {
         assert!(!loopback_center(url), "{url}");
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn slow_platform_proxy_does_not_freeze_timers_or_publish_a_late_client() {
+    let pool = Pool::default();
+    let proxy: CenterProxy = Arc::new(|_| {
+        std::thread::sleep(Duration::from_millis(300));
+        None
+    });
+    let generation = pool.generation();
+    let pending = pool.client("https://center.invalid", Some(&proxy), false, generation);
+    let result = tokio::time::timeout(Duration::from_millis(60), pending).await;
+    assert!(
+        result.is_err(),
+        "a synchronous proxy callback stalled the timer"
+    );
+    let _ = pool
+        .client("http://localhost", None, false, generation)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(320)).await;
+    let cached = pool.0.lock().unwrap();
+    assert_eq!(cached.entry.as_ref().unwrap().0.origin, "http://localhost");
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn network_reset_also_forgets_grant_connections_and_ignores_late_errors() {
+    let http = Http::default();
+    let pool = http.pool("grant");
+    let url = "http://127.0.0.1";
+    let old = pool.generation();
+    pool.client(url, None, false, old).await.unwrap();
+    http.reset_network(url);
+    assert!(pool.0.lock().unwrap().entry.is_none());
+    pool.client(url, None, false, pool.generation())
+        .await
+        .unwrap();
+    pool.reset(url, Some(old));
+    assert!(pool.0.lock().unwrap().entry.is_some());
 }
 
 #[cfg(test)]

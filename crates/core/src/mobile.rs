@@ -9,7 +9,8 @@ use std::{
     ffi::{CStr, CString, c_char},
     path::{Path, PathBuf},
     ptr,
-    sync::Arc,
+    sync::{Arc, mpsc},
+    time::Duration,
 };
 use tokio::runtime::Runtime;
 use zeroize::Zeroizing;
@@ -91,19 +92,44 @@ impl Mobile {
             send_slots: tokio::sync::Semaphore::new(3),
         })
     }
+    // JNI and Swift both wait synchronously for this bridge. Use a wall-clock
+    // deadline independent of Tokio's timer driver, including dispatch and locks.
+    fn bounded_request(
+        &self,
+        budget: Duration,
+        request: impl Future<Output = Result<Value>> + Send + 'static,
+    ) -> Result<Value> {
+        let (send, receive) = mpsc::sync_channel(1);
+        let task = self.runtime.spawn(async move {
+            let _ = send.send(request.await);
+        });
+        match receive.recv_timeout(budget) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                task.abort();
+                anyhow::bail!("centerTimeout")
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => anyhow::bail!("failed"),
+        }
+    }
+
     fn call(&self, input: &[u8]) -> Result<Value> {
         let args: Value = serde_json::from_slice(input)?;
         match args["op"].as_str() {
             Some("center") => {
                 let request = args["request"].clone();
-                if matches!(
-                    request["op"].as_str(),
-                    Some("connection" | "connectionPeer" | "connect")
-                ) {
-                    self.runtime
-                        .block_on(self.engine.connection_action(request))
-                } else {
-                    self.runtime.block_on(self.engine.directory_action(request))
+                let engine = self.engine.clone();
+                match request["op"].as_str() {
+                    Some("connection" | "connectionPeer") => self.bounded_request(
+                        crate::center::ISSUE_TIMEOUT + Duration::from_secs(1),
+                        async move { engine.connection_action(request).await },
+                    ),
+                    Some("list") => self.bounded_request(
+                        crate::center::REQUEST_TIMEOUT + Duration::from_secs(2),
+                        async move { engine.directory_action(request).await },
+                    ),
+                    Some("connect") => self.runtime.block_on(engine.connection_action(request)),
+                    _ => self.runtime.block_on(engine.directory_action(request)),
                 }
             }
             Some("clipboardSend") => {
@@ -256,6 +282,8 @@ pub unsafe extern "C" fn ruxhop_close(handle: *mut Mobile) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let app = unsafe { Box::from_raw(handle) };
         app.runtime.block_on(app.engine.close());
+        // A timed-out platform resolver may still be inside an OS callback.
+        app.runtime.shutdown_background();
     }));
 }
 #[test]
@@ -288,6 +316,30 @@ fn bridge_roundtrip() {
 mod tests {
     use super::*;
     use crate::state::{now, token};
+
+    #[test]
+    fn a_stalled_bridge_request_times_out_and_releases_its_slot() {
+        let root = tempfile::tempdir().unwrap();
+        let options = json!({"dir":root.path(),"inbox":root.path().join("files"),"internet":false});
+        let phone =
+            Mobile::open(crate::new_secret(), options.to_string().as_bytes(), None).unwrap();
+        let engine = phone.engine.clone();
+        let error = phone
+            .bounded_request(Duration::from_millis(80), async move {
+                let _guard = engine.management.lock().await;
+                std::future::pending().await
+            })
+            .unwrap_err();
+        assert_eq!(Engine::public_error(&error), "centerTimeout");
+        let engine = phone.engine.clone();
+        phone
+            .bounded_request(Duration::from_secs(2), async move {
+                let _guard = engine.management.lock().await;
+                Ok(engine.view())
+            })
+            .unwrap();
+        phone.runtime.block_on(phone.engine.close());
+    }
 
     #[test]
     fn account_share_snapshot_and_local_sign_out_do_not_mix() {

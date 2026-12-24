@@ -34,7 +34,7 @@ const hooks = registerHooks({
   },
 })
 const { useDirectory } = await import(directoryUrl)
-const { joinConnection } = await import(connectionsUrl)
+const { joinConnection, useConnectionInvites } = await import(connectionsUrl)
 test.after(() => hooks.deregister())
 
 function reply(code, data = {}) {
@@ -99,6 +99,56 @@ function fixture(t, request) {
 const credentials = { op: 'login', url: origin, name: 'Browser', username: 'fixture', password: 'fixture-password' }
 const grant = { op: 'redeem', url: origin, name: 'Browser', token: 'f'.repeat(64) }
 const signer = { id: 'fixture', sign: () => 'signature' }
+
+test('an expired device watch retries with its own controller and a change fetches the roster', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const cursor = 'x'.repeat(32)
+  const signals = []
+  const { session, calls } = fixture(t, ({ path, id }, signal) => {
+    if (path === '/v1/device/watch') {
+      signals.push(signal)
+      if (signals.length === 1) {
+        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+      }
+      return reply(0, { changed: signals.length === 2 })
+    }
+    return reply(0, { ...roster(id), presence: cursor })
+  })
+  await session.login(credentials)
+  await new Promise(setImmediate)
+  assert.equal(signals.length, 1)
+  t.mock.timers.tick(12_000)
+  await new Promise(setImmediate)
+  assert.equal(signals[0].aborted, true)
+  t.mock.timers.tick(1_000)
+  await new Promise(setImmediate)
+  assert.equal(signals.length, 2)
+  assert.equal(signals[1].aborted, false)
+  assert.equal(calls.at(-1).path, '/v1/device/list')
+})
+
+test('clearing a web session aborts issuance without clearing a later in-flight code', async t => {
+  let firstSignal
+  let finish
+  const { calls } = fixture(t, (_, signal) => new Promise((resolve, reject) => {
+    if (!firstSignal) {
+      firstSignal = signal
+      signal.addEventListener('abort', () => reject(signal.reason))
+    } else finish = resolve
+  }))
+  const codes = useConnectionInvites(() => ({ signer, registration: 'r' }), async () => {})
+  t.after(codes.clear)
+  const stale = assert.rejects(codes.issue(), error => error === 'centerOffline')
+  codes.clear()
+  assert.equal(firstSignal.aborted, true)
+  const next = codes.issue()
+  await stale
+  assert.equal(codes.issue(), next)
+  finish(reply(0, { code: '123456789', expires: Math.floor(Date.now() / 1000) + 60 }))
+  assert.equal((await next).code, '123456789')
+  assert.equal(calls.length, 2)
+  codes.clear()
+})
 
 test('a browser authorization can receive its first response after twelve seconds', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

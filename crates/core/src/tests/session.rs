@@ -271,18 +271,53 @@ async fn authorization_can_outlast_the_default_center_timeout() {
 }
 
 #[tokio::test]
-async fn heartbeat_still_times_out_before_a_four_second_response() {
+async fn manual_roster_refresh_supersedes_a_stalled_heartbeat_while_issuing_a_code() {
+    let (_root, engine, listener) = registered().await;
+    engine.directory_wake.notify_one();
+    let (_stalled, _) = receive(&listener, "device/list").await;
+    let (ready, started) = tokio::sync::oneshot::channel();
+    let service = async {
+        let (mut code, _) = receive(&listener, "connection/create").await;
+        ready.send(()).unwrap();
+        let mut roster = engine.lock().disk.center.clone().unwrap();
+        roster.expires = now() + 750;
+        let (mut list, _) = receive(&listener, "device/list").await;
+        reply_with_roster(&mut list, json!(roster)).await;
+        reply_with_roster(&mut code, json!({"code":"012345678","expires":now()+90})).await;
+    };
+    let user = async {
+        let refresh = async {
+            started.await.unwrap();
+            engine.directory_action(json!({"op":"list"})).await.unwrap();
+        };
+        let (code, ()) = tokio::join!(
+            engine.connection_action(json!({"op":"connection"})),
+            refresh
+        );
+        assert_eq!(code.unwrap()["code"], "012345678");
+        assert!(engine.view()["center"]["expires"].as_u64().unwrap() > now() + 700);
+    };
+    timeout(Duration::from_secs(3), async {
+        tokio::join!(user, service);
+    })
+    .await
+    .unwrap();
+    engine.close().await;
+}
+
+#[tokio::test]
+async fn unanswered_heartbeat_still_times_out() {
     let root = TempDir::new().unwrap();
     let engine = app(root.path(), new_secret()).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let service = async {
         let (_stream, path, _) = receive_signed(&listener).await;
-        assert_eq!(path, "device/heartbeat");
-        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert_eq!(path, "device/list");
+        tokio::time::sleep(Duration::from_secs(11)).await;
     };
     let (result, ()) = tokio::join!(
-        engine.center_request("heartbeat", &url, "/v1/device/heartbeat", json!({})),
+        engine.center_request("heartbeat", &url, "/v1/device/list", json!({})),
         service
     );
     assert_eq!(Engine::public_error(&result.unwrap_err()), "centerTimeout");

@@ -137,6 +137,8 @@
     <string name="select_recipient">Select a recipient</string>
     <string name="send_options">Send to %1$s</string>
     <string name="send_photos">Photos &amp; Videos</string>
+    <string name="send_photos_only">Photos</string>
+    <string name="send_videos_only">Videos</string>
     <string name="send_files">Files</string>
     <string name="send">Send</string>
     <string name="shared_file">Shared file</string>
@@ -157,6 +159,16 @@
     <string name="preparing">Preparing files…</string>
     <string name="other_inbox_files">Local files</string>
     <string name="received">Received</string>
+    <string name="incoming_notifications">Incoming files</string>
+    <string name="incoming_results">File receipt results</string>
+    <plurals name="incoming_received_files">
+        <item quantity="one">%d file received</item>
+        <item quantity="other">%d files received</item>
+    </plurals>
+    <plurals name="incoming_unfinished_files">
+        <item quantity="one">%d file unfinished</item>
+        <item quantity="other">%d files unfinished</item>
+    </plurals>
     <string name="cancelled">Cancelled</string>
     <string name="status_denied">Declined</string>
     <string name="sent_count">Sent %1$d/%2$d</string>
@@ -222,4 +234,5 @@
     <string name="copy_image">Copy image</string>
     <string name="image_copied">Image copied</string>
     <string name="more_actions">More actions</string>
+    <string name="error_center_timeout">The device center timed out. Please try again.</string>
 </resources>

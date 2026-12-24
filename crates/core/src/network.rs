@@ -132,7 +132,23 @@ impl Engine {
         self.wake.notify_one();
     }
 
+    pub(crate) fn refresh_presence(&self) {
+        self.directory_wake.notify_one();
+        self.wake.notify_one();
+    }
+
     pub(crate) fn resume(&self) {
+        let origin = self
+            .lock()
+            .disk
+            .center
+            .as_ref()
+            .map(|center| center.url.clone());
+        if let Some(origin) = origin {
+            self.http.reset_network(&origin);
+            self.heartbeat_cancel
+                .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
+        }
         self.rediscover.send_modify(|n| *n = n.wrapping_add(1));
         self.directory_wake.notify_one();
         self.refresh_routes();

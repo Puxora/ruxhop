@@ -137,7 +137,7 @@ pub struct Login {
     #[arg(
         long,
         conflicts_with = "grant_stdin",
-        help = "粘贴授权码，支持 LINUX DO / Sign in with a grant or LINUX DO"
+        help = "粘贴连接码或浏览器授权码 / Sign in with a connection code or browser grant"
     )]
     pub grant: bool,
     #[arg(long, help = "从标准输入读取授权 / Read grant from stdin")]

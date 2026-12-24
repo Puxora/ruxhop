@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 @MainActor
-private enum ProviderCache {
-    static var entries: [String: [OAuthProvider]] = [:]
+private final class ProviderCache: ObservableObject {
+    static let shared = ProviderCache()
+    @Published var entries: [String: [OAuthProvider]] = [:]
 }
 
 struct CenterLogin: View {
@@ -19,6 +20,7 @@ struct CenterLogin: View {
 
     @ObservedObject var model: DeviceModel
     @ObservedObject private var service = ServiceConfig.shared
+    @ObservedObject private var providerCache = ProviderCache.shared
     var isRootPage: Bool = false
 
     @Environment(\.dismiss) private var dismiss
@@ -31,11 +33,16 @@ struct CenterLogin: View {
     @State private var pending = false
     @State private var oauthLoadingProvider: OAuthProvider?
     @State private var pendingGrant: BrowserGrant?
-    @State private var availableProviders: [OAuthProvider] = []
     @State private var error: String?
 
     private var isOfficial: Bool {
         service.mode == .official
+    }
+
+    private var availableProviders: [OAuthProvider] {
+        guard let origin = OAuthSession.normalizeOrigin(service.activeCenterURL),
+              origin.hasPrefix("https://") else { return [] }
+        return providerCache.entries[origin] ?? (isOfficial ? OAuthProvider.allCases : [])
     }
 
     private var hasCustomServer: Bool {
@@ -85,6 +92,8 @@ struct CenterLogin: View {
                             if let error {
                                 errorBanner(error)
                                     .transition(.opacity)
+                            } else if isOfficial && availableProviders.isEmpty {
+                                errorBanner(t("oauthNotEnabled"))
                             }
                         }
 
@@ -358,16 +367,11 @@ struct CenterLogin: View {
 
     private func probeProviders() async {
         error = nil
-        guard let origin = OAuthSession.normalizeOrigin(service.activeCenterURL) else {
-            availableProviders = []
-            return
-        }
-        availableProviders = ProviderCache.entries[origin] ?? (isOfficial ? [.linuxdo, .github] : [])
-        guard origin.lowercased().hasPrefix("https://") else { return }
-        guard let enabled = await OAuthSession.fetchOptions(origin: origin), !Task.isCancelled else { return }
-        ProviderCache.entries[origin] = enabled
-        availableProviders = enabled
-        if isOfficial && enabled.isEmpty { error = t("oauthNotEnabled") }
+        guard let origin = OAuthSession.normalizeOrigin(service.activeCenterURL),
+              origin.hasPrefix("https://"),
+              let enabled = await OAuthSession.fetchOptions(origin: origin),
+              !Task.isCancelled else { return }
+        providerCache.entries[origin] = enabled
     }
 
     private func loginWithProvider(_ provider: OAuthProvider) {
@@ -420,8 +424,7 @@ struct CenterLogin: View {
         guard let enabled = await OAuthSession.fetchOptions(origin: origin) else {
             throw ClientFailure("centerOffline")
         }
-        ProviderCache.entries[origin] = enabled
-        availableProviders = enabled
+        providerCache.entries[origin] = enabled
         guard enabled.contains(provider) else { return nil }
         let token = try await OAuthSession.authorize(origin: origin, provider: provider)
         return BrowserGrant(origin: origin, provider: provider, token: token, expires: Date().addingTimeInterval(120))

@@ -1,5 +1,6 @@
 package app.ruxhop.android.ui.screen
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,9 +61,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -79,6 +82,8 @@ import app.ruxhop.android.core.Center
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.DeviceState
 import app.ruxhop.android.core.shortDeviceId
+import app.ruxhop.android.platform.TransferMedia
+import app.ruxhop.android.platform.availableTransferMedia
 import app.ruxhop.android.ui.ConfirmDialog
 import app.ruxhop.android.ui.DeviceRowView
 import app.ruxhop.android.ui.EmptyStateCard
@@ -127,7 +132,7 @@ internal fun DevicesScreen(
     onManualRefresh: suspend () -> Unit,
     onGoHome: () -> Unit,
     onGoTransfers: () -> Unit,
-    onSendMedia: (Device) -> Unit,
+    onSendMedia: (Device, TransferMedia) -> Unit,
     onSendFiles: (Device) -> Unit,
     onOpenDetails: (Device) -> Unit,
     onReorderDevice: (fromIndex: Int, toIndex: Int) -> Unit,
@@ -472,6 +477,8 @@ internal fun DevicesScreen(
     }
 
     sendTarget?.let { target ->
+        val context = LocalContext.current
+        val mediaOptions = remember(context) { availableTransferMedia(context) }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { sendTarget = null },
@@ -496,77 +503,19 @@ internal fun DevicesScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     )
-                    InsetDivider(0.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                sendTarget = null
-                                onSendMedia(target)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.send_photos),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                    mediaOptions.forEach { media ->
+                        DeviceSheetAction(Icons.Rounded.PhotoLibrary, media.label) {
+                            sendTarget = null
+                            onSendMedia(target, media)
+                        }
                     }
-                    InsetDivider(0.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                sendTarget = null
-                                onSendFiles(target)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Description,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.send_files),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                    DeviceSheetAction(Icons.Rounded.Description, R.string.send_files) {
+                        sendTarget = null
+                        onSendFiles(target)
                     }
-                    InsetDivider(0.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                sendTarget = null
-                                onOpenDetails(target)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.device_info),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                    DeviceSheetAction(Icons.Outlined.Info, R.string.device_info) {
+                        sendTarget = null
+                        onOpenDetails(target)
                     }
                 }
 
@@ -587,6 +536,31 @@ internal fun DevicesScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DeviceSheetAction(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit) {
+    InsetDivider(0.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = stringResource(label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

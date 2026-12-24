@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 import UIKit
 
@@ -42,6 +43,9 @@ final class DeviceModel: ObservableObject {
     private var backgroundCloseTask: Task<Void, Never>?
     private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
     private var lastSilentRefreshAt: Date = .distantPast
+    private var pathMonitor: NWPathMonitor?
+    private var previousPath: NWPath?
+    private(set) var codeSession = 0
 
     func show(_ error: Error) {
         let description = (error as? ClientFailure)?.localizedDescription ?? t("failed")
@@ -59,6 +63,11 @@ final class DeviceModel: ObservableObject {
     private func apply(_ next: DeviceState) {
         let prevCount = state?.devices.count ?? 0
         let hadCenter = state?.center != nil
+        if state?.internet != next.internet || state?.center?.url != next.center?.url ||
+            state?.center?.account != next.center?.account ||
+            (hadCenter && next.devices.count > prevCount) {
+            codeSession &+= 1
+        }
 
         if !initializedLanding {
             initializedLanding = true
@@ -192,15 +201,13 @@ final class DeviceModel: ObservableObject {
     }
 
     func manualRefresh() async {
-        if state?.center != nil {
+        if state?.center?.blocked == false {
             do { apply(try await client.account(["op": "list"])) }
             catch { show(error) }
         }
+        guard !Task.isCancelled else { return }
         do {
-            apply(try await client.call("resume"))
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            guard !Task.isCancelled else { return }
-            apply(try await client.call("view"))
+            apply(try await client.call("refresh"))
         } catch {
             show(error)
         }
@@ -210,7 +217,7 @@ final class DeviceModel: ObservableObject {
         let now = Date()
         guard now.timeIntervalSince(lastSilentRefreshAt) >= 3 else { return }
         lastSilentRefreshAt = now
-        if let refreshed = try? await client.call("resume") {
+        if let refreshed = try? await client.call("refreshPresence") {
             apply(refreshed)
         }
     }
@@ -220,6 +227,20 @@ final class DeviceModel: ObservableObject {
         backgroundCloseTask = nil
         endBackgroundTask()
         guard pollTask == nil else { return }
+        if pathMonitor == nil {
+            let monitor = NWPathMonitor()
+            pathMonitor = monitor
+            monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+                Task { @MainActor [weak self] in
+                    guard let self, let monitor, self.pathMonitor === monitor else { return }
+                    let old = self.previousPath
+                    self.previousPath = path
+                    guard let old, old != path, path.status == .satisfied, self.client.isOpen else { return }
+                    _ = try? await self.client.call("resume")
+                }
+            }
+            monitor.start(queue: .main)
+        }
         startupError = nil
         pollTask = Task { [weak self] in
             await self?.runForegroundLoop()
@@ -227,6 +248,9 @@ final class DeviceModel: ObservableObject {
     }
 
     func handleBackground() {
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        previousPath = nil
         pollTask?.cancel()
         pollTask = nil
         reconnecting = false
@@ -253,6 +277,7 @@ final class DeviceModel: ObservableObject {
     private func performBackgroundClose() async {
         backgroundCloseTask?.cancel()
         backgroundCloseTask = nil
+        codeSession &+= 1
         await client.close()
         endBackgroundTask()
     }
@@ -273,7 +298,8 @@ final class DeviceModel: ObservableObject {
         }
         do {
             let previousOnline = state?.devices.filter(\.online).count ?? 0
-            let coldResume = !client.isOpen && state != nil
+            let alreadyOpen = client.isOpen
+            let coldResume = !alreadyOpen && state != nil
             if coldResume {
                 reconnecting = true
             }
@@ -281,7 +307,6 @@ final class DeviceModel: ObservableObject {
             guard !Task.isCancelled else { return }
 
             if coldResume && previousOnline > 0 {
-                _ = try? await client.call("resume")
                 var resolved = initial
                 for _ in 0..<4 {
                     if resolved.devices.filter(\.online).count >= previousOnline { break }
@@ -294,7 +319,7 @@ final class DeviceModel: ObservableObject {
             } else {
                 reconnecting = false
                 apply(initial)
-                _ = try? await client.call("resume")
+                if alreadyOpen { _ = try? await client.call("resume") }
             }
 
             while !Task.isCancelled {
@@ -444,6 +469,7 @@ struct DeviceHome: View {
     private func mainTabs(_ s: DeviceState) -> some View {
         TabView(selection: $model.activeTab) {
             ConnectScreen(model: model, state: s)
+                .id(model.codeSession)
                 .tabItem {
                     Label(t("tabConnect"), systemImage: "house")
                 }

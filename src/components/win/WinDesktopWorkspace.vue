@@ -426,6 +426,7 @@ async function handleBlockedLogout() {
     <!-- Primary Views -->
     <WinCodeView
       v-else-if="activeNav === 'home'"
+      :key="Number(view.internet)"
       :center="view.center"
       :invite="view.invite"
       :clock="clock"

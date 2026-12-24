@@ -471,7 +471,14 @@ function problem(e: unknown) {
 }
 
 async function refresh() {
-  await act('resume')
+  if (v.value?.center && !v.value.center.blocked) {
+    try {
+      await center({ op: 'list' })
+    } catch (error) {
+      problem(error)
+    }
+  }
+  await act('refresh')
 }
 
 async function rename(nextName: string) {

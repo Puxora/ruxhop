@@ -97,6 +97,29 @@ fn response(env: &mut Env<'_>, result: Result<String>) -> JniResult<jstring> {
     env.new_string(reply).map(JString::into_raw)
 }
 
+#[cfg(target_os = "android")]
+fn initialize_android_dns(env: &Env<'_>, context: &JObject<'_>) -> JniResult<()> {
+    use jni::refs::Global;
+    use std::sync::OnceLock;
+
+    static DNS_CONTEXT: OnceLock<Global<JObject<'static>>> = OnceLock::new();
+    if DNS_CONTEXT.get().is_none() {
+        let vm = env.get_java_vm()?;
+        let context = env.new_global_ref(context)?;
+        DNS_CONTEXT.get_or_init(|| {
+            // SAFETY: The JVM and the retained application context live for the entire process.
+            unsafe {
+                iroh::dns::install_android_jni_context(
+                    vm.get_raw().cast(),
+                    context.as_raw().cast(),
+                );
+            }
+            context
+        });
+    }
+    Ok(())
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_ruxhop_android_core_NativeBridge_open<'local>(
     mut unowned: EnvUnowned<'local>,
@@ -108,7 +131,10 @@ pub extern "system" fn Java_app_ruxhop_android_core_NativeBridge_open<'local>(
     unowned
         .with_env(|env| -> JniResult<jlong> {
             #[cfg(target_os = "android")]
-            rustls_platform_verifier::android::init_with_env(env, _context)?;
+            {
+                initialize_android_dns(env, &_context)?;
+                rustls_platform_verifier::android::init_with_env(env, _context)?;
+            }
 
             let handle = (|| -> Result<jlong> {
                 let secret = Zeroizing::new(env.convert_byte_array(&key)?);

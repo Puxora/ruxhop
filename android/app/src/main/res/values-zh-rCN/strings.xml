@@ -137,6 +137,8 @@
     <string name="select_recipient">选择接收设备</string>
     <string name="send_options">发送到 %1$s</string>
     <string name="send_photos">照片与视频</string>
+    <string name="send_photos_only">照片</string>
+    <string name="send_videos_only">视频</string>
     <string name="send_files">文件</string>
     <string name="send">发送</string>
     <string name="shared_file">分享的文件</string>
@@ -157,6 +159,14 @@
     <string name="preparing">正在准备…</string>
     <string name="other_inbox_files">本地文件</string>
     <string name="received">已接收</string>
+    <string name="incoming_notifications">收件通知</string>
+    <string name="incoming_results">收件结果</string>
+    <plurals name="incoming_received_files">
+        <item quantity="other">已接收 %d 个文件</item>
+    </plurals>
+    <plurals name="incoming_unfinished_files">
+        <item quantity="other">%d 个文件未完成</item>
+    </plurals>
     <string name="cancelled">已取消</string>
     <string name="status_denied">已拒绝</string>
     <string name="sent_count">已发 %1$d/%2$d</string>
@@ -205,6 +215,7 @@
     <string name="error_pairing">请核对邀请码或使用新的连接码。</string>
     <string name="error_login">账号、密码或授权码无效。</string>
     <string name="error_center">设备中心暂时无法连接。</string>
+    <string name="error_center_timeout">连接设备中心超时，请重试。</string>
     <string name="error_offline">无法连接对端设备。</string>
     <string name="error_denied">已拒绝或邀请已过期。</string>
     <string name="error_busy">请等待当前任务完成。</string>

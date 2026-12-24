@@ -7,6 +7,31 @@ import org.junit.Test
 
 class WireStateTest {
     @Test
+    fun officialLoginShowsGoogleUntilTheCenterConfirmsItsOptions() {
+        val official = "https://official.example"
+        assertEquals(
+            listOf("linuxdo", "github", "google"),
+            resolveLoginProviders(official, official = true, confirmed = emptyMap()),
+        )
+        assertEquals(
+            emptyList<String>(),
+            resolveLoginProviders(official, official = true, confirmed = mapOf(official to emptyList())),
+        )
+    }
+
+    @Test
+    fun selfHostedLoginOnlyUsesOptionsFromItsOwnCenter() {
+        val official = "https://official.example"
+        val custom = "https://custom.example"
+        val confirmed = mapOf(official to listOf("linuxdo", "github", "google"))
+        assertEquals(emptyList<String>(), resolveLoginProviders(custom, official = false, confirmed = confirmed))
+        assertEquals(
+            listOf("github"),
+            resolveLoginProviders(custom, official = false, confirmed = confirmed + (custom to listOf("github"))),
+        )
+    }
+
+    @Test
     fun recognizesLinkedGoogleAccountsAndIgnoresUnknownProviders() {
         val center = wireJson.decodeFromString<Center>(
             """{"url":"https://example.test","account":"a","providers":{"google":true,"github":false,"unknown":true}}""",

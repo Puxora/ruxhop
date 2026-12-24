@@ -136,7 +136,7 @@ internal fun ConnectScreen(
     val canSubmit = partnerCode.trim().isNotEmpty() && !connecting && !busy
     val glowAlpha = if (darkTheme) 0.09f else 0.045f
 
-    LaunchedEffect(state.center?.url, state.center?.account, state.invite?.ticket) {
+    LaunchedEffect(state.center?.url, state.center?.account, state.internet, state.invite?.ticket) {
         onEnsureReady()
     }
 

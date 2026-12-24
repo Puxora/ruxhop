@@ -17,6 +17,8 @@ struct ConnectScreen: View {
     @State private var copied = false
     @State private var grantInvite: Invite?
     @State private var codeError: String?
+    @State private var retryAttempt = 0
+    @State private var retryDelay: UInt64 = 0
     @State private var cachedQRTicket = ""
     @State private var cachedQRImage: UIImage?
 
@@ -91,6 +93,16 @@ struct ConnectScreen: View {
             .task(id: "\(isLoggedIn)|\(grantInvite?.until ?? 0)|\(scenePhase == .active)") {
                 guard scenePhase == .active else { return }
                 await runKeepAliveLoop()
+            }
+            .task(id: "\(retryAttempt)|\(scenePhase == .active)|\(model.activeTab == .home)") {
+                guard retryAttempt > 0, scenePhase == .active, model.activeTab == .home else { return }
+                try? await Task.sleep(nanoseconds: retryDelay * 1_000_000)
+                guard !Task.isCancelled, retryAttempt > 0 else { return }
+                await regenerateCode(fresh: true, silent: false)
+            }
+            .onChange(of: state.center?.disconnected) { disconnected in
+                guard disconnected == false, retryAttempt > 0, model.activeTab == .home, scenePhase == .active else { return }
+                Task { await refreshOnReturn() }
             }
             .onChange(of: grantInvite?.ticket ?? "") { ticket in
                 updateCachedQR(for: ticket.isEmpty ? activeInvite?.ticket : ticket)
@@ -369,7 +381,7 @@ struct ConnectScreen: View {
 
     private func ensureCodeReady() async {
         if isLoggedIn {
-            if grantInvite == nil {
+            if grantInvite == nil && retryAttempt == 0 {
                 await regenerateCode(fresh: true, silent: false)
             }
         } else {
@@ -423,20 +435,29 @@ struct ConnectScreen: View {
         }
 
         if isLoggedIn {
+            let session = model.codeSession
             do {
                 let next = try await model.client.grant()
+                guard model.codeSession == session else { return }
                 grantInvite = next
+                retryAttempt = 0
                 codeError = nil
                 updateCachedQR(for: next.ticket)
             } catch {
-                let nowSec = UInt64(Date().timeIntervalSince1970)
-                let expiredNow = (grantInvite?.until ?? 0) <= nowSec
-                if !silent || expiredNow {
-                    if expiredNow {
-                        grantInvite = nil
-                        updateCachedQR(for: nil)
-                    }
-                    codeError = (error as? ClientFailure)?.localizedDescription ?? t("failed")
+                guard model.codeSession == session else { return }
+                grantInvite = nil
+                updateCachedQR(for: nil)
+                let failure = error as? ClientFailure
+                codeError = failure?.localizedDescription ?? t("failed")
+                switch failure?.code {
+                case "centerOffline", "centerConnect", "centerTimeout", "busy":
+                    retryDelay = 1_500 << min(retryAttempt, 3)
+                    retryAttempt += 1
+                case "rate":
+                    retryDelay = 30_000
+                    retryAttempt += 1
+                default:
+                    retryAttempt = 0
                 }
             }
         } else {

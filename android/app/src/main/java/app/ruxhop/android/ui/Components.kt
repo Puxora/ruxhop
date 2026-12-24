@@ -627,7 +627,7 @@ internal fun deviceRouteSubtitle(device: Device, center: Center?): String {
 
 @Composable
 internal fun deviceConnectionLabel(device: Device, center: Center?): String {
-    if (!device.online) return stringResource(R.string.status_offline)
+    if (!device.online && !device.centerOnline) return stringResource(R.string.status_offline)
     val label = deviceRouteLabel(device, center)
     val rtt = device.link?.rttMs
     return if (rtt != null) stringResource(R.string.route_latency, label, rtt) else label

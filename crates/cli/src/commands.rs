@@ -95,12 +95,8 @@ pub async fn login(
     let prompt = ui::interactive() && !machine && !args.grant_stdin && !args.password_stdin;
     let credentials = if args.grant || args.grant_stdin {
         ensure!(!machine || args.grant_stdin, "terminal");
-        if prompt
-            && let Some(base) = args
-                .server
-                .as_deref()
-                .or(option_env!("VITE_RUXHOP_PUBLIC_URL"))
-        {
+        if prompt {
+            let base = center_address(args.server.as_deref());
             println!(
                 "{}  {}/?login",
                 lang.t("浏览器授权", "Browser login"),

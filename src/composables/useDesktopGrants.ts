@@ -4,6 +4,19 @@ import type { Center, ConnectionInvite } from '../account'
 export const GRANT_REFRESH_LEAD = 20
 const RETRY_DELAYS = [750, 1500, 3000, 6000, 12000]
 
+// Bound the IPC round trip, including dispatch before the native HTTP deadline.
+async function requestCode(request: () => Promise<ConnectionInvite>) {
+  let timer!: ReturnType<typeof setTimeout>
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject('centerTimeout'), 24_000)
+  })
+  try {
+    return await Promise.race([request(), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function grantRetryDelay(error: unknown, attempt: number) {
   if (error === 'rate') return 30_000
   if (error === 'busy' || error === 'centerConnect' || error === 'centerTimeout' || error === 'centerOffline') {
@@ -18,6 +31,7 @@ export function activeCenter(center?: Center) {
 
 interface GrantView {
   center?: Center
+  internet?: boolean
   devices: { id: string; guest?: boolean }[]
 }
 
@@ -35,7 +49,7 @@ export function useDesktopGrants(view: () => GrantView | undefined, request: () 
   }
 
   const center = () => activeCenter(view()?.center)
-  watch([() => center()?.url, () => center()?.account, () => center()?.temporary], clear, { flush: 'sync' })
+  watch([() => center()?.url, () => center()?.account, () => center()?.temporary, () => view()?.internet], clear, { flush: 'sync' })
   watch(() => view()?.devices, (devices, previous) => {
     if (!cached || !previous || !devices) return
     // A newly registered device may have redeemed the code.
@@ -53,7 +67,7 @@ export function useDesktopGrants(view: () => GrantView | undefined, request: () 
     const previous = cached
     cached = undefined
     const version = generation
-    pending = request().then(next => {
+    pending = requestCode(request).then(next => {
       if (version !== generation) throw 'removed'
       if (!/^[0-9]{9}$/.test(next?.code) || !Number.isFinite(next.expires)) throw 'invalid'
       if (next.expires <= Date.now() / 1000) throw 'expired'

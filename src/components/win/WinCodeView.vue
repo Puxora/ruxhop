@@ -214,6 +214,7 @@ onMounted(() => {
     if (!unmounted && !isLoggedIn.value && !document.hidden) void refreshLanCode(false, true)
   }, 120_000)
   document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('online', handleVisibilityChange)
 })
 
 onBeforeUnmount(() => {
@@ -222,6 +223,7 @@ onBeforeUnmount(() => {
   window.clearInterval(keepAliveTimer)
   clearGrantTimer()
   document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('online', handleVisibilityChange)
 })
 
 async function handleCopy() {

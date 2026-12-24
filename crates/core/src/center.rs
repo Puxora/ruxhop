@@ -11,7 +11,9 @@ pub(crate) use http::Http;
 pub use http::{CenterProxy, CenterRoute, center_client_builder};
 pub(crate) use registration::RegistrationConflict;
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const ISSUE_TIMEOUT: Duration =
+    http::AUTHORIZATION_REQUEST_TIMEOUT.saturating_add(Duration::from_secs(2));
 const PEER_DIRECTORY_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 const PEER_DIRECTORY_WAIT: Duration = Duration::from_millis(800);
 
@@ -98,6 +100,16 @@ async fn redeem(client: &Client, url: &str, packet: &Value) -> Result<Value> {
 }
 
 impl Engine {
+    async fn issuance_guard(&self) -> Result<tokio::sync::MutexGuard<'_, ()>> {
+        // The HTTP deadline starts after serialization. Bound the queue separately.
+        tokio::time::timeout(
+            ISSUE_TIMEOUT - http::AUTHORIZATION_REQUEST_TIMEOUT,
+            self.http.issuing.lock(),
+        )
+        .await
+        .context("busy")
+    }
+
     pub async fn directory_action(&self, args: Value) -> Result<Value> {
         if args["op"] == "grant" {
             return self.issue_grant().await;
@@ -134,7 +146,7 @@ impl Engine {
                 .map(|c| (c.url.clone(), c.registration.clone()))
         };
         let identity = session().context("removed")?;
-        let _guard = self.http.issuing.lock().await;
+        let _guard = self.issuance_guard().await?;
         let current = || !self.ep().is_closed() && session().as_ref() == Some(&identity);
         ensure!(current(), "removed");
         let result = self

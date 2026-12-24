@@ -88,6 +88,8 @@ import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.Transfer
 import app.ruxhop.android.data.DeviceController
 import app.ruxhop.android.data.MainTab
+import app.ruxhop.android.platform.PickClipboardImage
+import app.ruxhop.android.platform.PickTransferMedia
 import app.ruxhop.android.ui.screen.ClipboardScreen
 import app.ruxhop.android.ui.screen.ConnectScreen
 import app.ruxhop.android.ui.screen.DeviceDetailSheet
@@ -132,7 +134,7 @@ internal fun RuxHopApp(model: DeviceController) {
     val busy by model.busy.collectAsStateWithLifecycle()
     val sendingPeers by model.sendingPeers.collectAsStateWithLifecycle()
     val sending = sendingPeers.isNotEmpty()
-    val providers by model.loginProviders.collectAsStateWithLifecycle()
+    val providersByOrigin by model.loginProviders.collectAsStateWithLifecycle()
     val shared by model.shared.collectAsStateWithLifecycle()
     val grant by model.grant.collectAsStateWithLifecycle()
     val grantInvite by model.grantInvite.collectAsStateWithLifecycle()
@@ -156,12 +158,24 @@ internal fun RuxHopApp(model: DeviceController) {
     var exportTransferId by rememberSaveable { mutableStateOf<String?>(null) }
     var exportInboxFilePath by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var requestingNotificationPermission by rememberSaveable { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        requestingNotificationPermission = false
+    }
+    fun needsNotificationPermission() = Build.VERSION.SDK_INT >= 33 &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
     fun notifyForTransfer() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (needsNotificationPermission() && !requestingNotificationPermission) {
+            requestingNotificationPermission = true
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val canReceive = state?.let { it.center?.blocked != true && (it.center != null || it.devices.isNotEmpty()) } == true
+    LaunchedEffect(canReceive) {
+        if (canReceive && needsNotificationPermission() && model.claimIncomingNotificationPrompt()) {
+            notifyForTransfer()
         }
     }
 
@@ -181,7 +195,7 @@ internal fun RuxHopApp(model: DeviceController) {
         )
     }
 
-    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+    val mediaPicker = rememberLauncherForActivityResult(remember { PickTransferMedia() }) { uris ->
         val peer = destinationPeerId
         destinationPeerId = null
         if (peer != null && uris.isNotEmpty()) {
@@ -199,7 +213,7 @@ internal fun RuxHopApp(model: DeviceController) {
         }
     }
 
-    val clipImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val clipImagePicker = rememberLauncherForActivityResult(remember { PickClipboardImage() }) { uri ->
         uri?.let(model::sendImage)
     }
 
@@ -267,7 +281,7 @@ internal fun RuxHopApp(model: DeviceController) {
                 LoginScreen(
                     serviceMode = serviceMode,
                     activeCenterUrl = model.activeCenterUrl,
-                    providers = providers,
+                    providersByOrigin = providersByOrigin,
                     busy = busy,
                     oauthLoadingProvider = oauthLoadingProvider,
                     errorRes = authError,
@@ -349,7 +363,7 @@ internal fun RuxHopApp(model: DeviceController) {
                 LoginScreen(
                     serviceMode = serviceMode,
                     activeCenterUrl = model.activeCenterUrl,
-                    providers = providers,
+                    providersByOrigin = providersByOrigin,
                     busy = busy,
                     oauthLoadingProvider = oauthLoadingProvider,
                     errorRes = authError,
@@ -421,11 +435,9 @@ internal fun RuxHopApp(model: DeviceController) {
                     onManualRefresh = model::manualRefresh,
                     onGoHome = { model.selectTab(MainTab.Home) },
                     onGoTransfers = { model.selectTab(MainTab.Transfers) },
-                    onSendMedia = { device ->
+                    onSendMedia = { device, media ->
                         destinationPeerId = device.id
-                        mediaPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                        )
+                        mediaPicker.launch(PickVisualMediaRequest(media.type))
                     },
                     onSendFiles = { device ->
                         destinationPeerId = device.id
