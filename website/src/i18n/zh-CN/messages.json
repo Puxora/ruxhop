@@ -27,7 +27,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.10 预览版",
+    "previewBadge": "0.5.11 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -35,7 +35,7 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.10 预览版 · 设备状态与二维码刷新修复",
+    "announcement": "v0.5.11 预览版 · 截图粘贴与剪贴板同步优化",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "在电脑、手机与 Linux 之间直传文件与剪贴板，由 Rust 与 Iroh QUIC 驱动。",
@@ -395,6 +395,16 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v0511": {
+        "date": "2026-12-24",
+        "title": "截图粘贴与剪贴板同步",
+        "summary": "缩短 Windows 同步截图时占用剪贴板的时间，减少截图后第一次粘贴失败的情况。",
+        "items": [
+          "Windows 复制图片数据后立即释放剪贴板，再处理图片，让前台应用更容易直接粘贴。",
+          "连续复制或切换自动同步开关时，丢弃已过期的处理结果。关闭自动同步后仍可手动复制。",
+          "macOS 仅在剪贴板内容变化后读取，避免反复处理同一张截图。"
+        ]
+      },
       "v0510": {
         "date": "2026-12-24",
         "title": "设备状态与二维码刷新",

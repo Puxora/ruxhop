@@ -27,7 +27,7 @@
   "common": {
     "copy": "Copy",
     "copied": "Copied",
-    "previewBadge": "0.5.10 Preview",
+    "previewBadge": "0.5.11 Preview",
     "releaseNotes": "Release Notes",
     "allPlatforms": "All Platforms",
     "openWeb": "Open Web App",
@@ -35,7 +35,7 @@
     "backHome": "Back Home"
   },
   "hero": {
-    "announcement": "v0.5.10 Preview · Device status and QR code fixes",
+    "announcement": "v0.5.11 Preview · Screenshot pasting and clipboard sync",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "Direct file, folder, and clipboard transfer across devices, powered by Rust and Iroh QUIC.",
@@ -395,6 +395,16 @@
     },
     "viewRelease": "View release on GitHub",
     "entries": {
+      "v0511": {
+        "date": "2026-12-24",
+        "title": "Screenshot pasting and clipboard sync",
+        "summary": "Windows spends less time holding the clipboard during sync, reducing first-paste failures after taking a screenshot.",
+        "items": [
+          "Windows now releases the clipboard before processing images so other apps can paste sooner.",
+          "Rapid copies and changes to automatic sync discard stale results. Manual copying remains available with sync off.",
+          "macOS checks for clipboard changes to avoid processing the same screenshot repeatedly."
+        ]
+      },
       "v0510": {
         "date": "2026-12-24",
         "title": "Device status and QR code refresh",
