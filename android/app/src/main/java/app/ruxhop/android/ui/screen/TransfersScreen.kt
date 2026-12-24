@@ -61,6 +61,7 @@ import app.ruxhop.android.R
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.Transfer
 import app.ruxhop.android.core.TransferTelemetry
+import app.ruxhop.android.data.SendProgress
 import app.ruxhop.android.ui.CircularIconButton
 import app.ruxhop.android.ui.ConfirmDialog
 import app.ruxhop.android.ui.DirectionBadge
@@ -98,7 +99,8 @@ internal fun TransfersScreen(
     recent: List<Transfer>,
     devices: List<Device>,
     speeds: Map<String, TransferTelemetry>,
-    sending: Boolean,
+    sendingPeers: Map<String, SendProgress>,
+    onCancelPreparation: (String) -> Unit,
     inboxFiles: List<File>,
     resolveLocalFile: (Transfer) -> File?,
     isMediaFile: (File) -> Boolean,
@@ -123,6 +125,13 @@ internal fun TransfersScreen(
         TransferFilter.Sent -> !job.incoming
     }
 
+    LaunchedEffect(sendingPeers.keys) {
+        if (sendingPeers.isNotEmpty() && filter == TransferFilter.Received) filter = TransferFilter.All
+    }
+    val preparing = sendingPeers.filter { (peer, progress) ->
+        filter != TransferFilter.Received && progress.saved < progress.count &&
+            (progress.preparation != null || jobs.none { !it.incoming && it.peer == peer })
+    }
     val filteredActive = remember(jobs, filter) { jobs.filter(::matchesFilter) }
     val filteredRecent = remember(recent, filter) { recent.filter(::matchesFilter) }
 
@@ -195,24 +204,11 @@ internal fun TransfersScreen(
                 )
             }
 
-            if (sending && filteredActive.isEmpty() && filter != TransferFilter.Received) {
-                item(key = "preparing") {
+            preparing.forEach { (peer, progress) ->
+                item(key = "preparing-$peer") {
                     GroupedCard {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.preparing),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                strokeCap = StrokeCap.Round,
-                            )
+                        PreparingTransferRow(progress, devices.find { it.id == peer }?.name) {
+                            onCancelPreparation(peer)
                         }
                     }
                 }
@@ -287,7 +283,7 @@ internal fun TransfersScreen(
                 }
             }
 
-            if (filteredActive.isEmpty() && groupedRecent.isEmpty() && unmatchedInboxFiles.isEmpty() && !sending) {
+            if (filteredActive.isEmpty() && groupedRecent.isEmpty() && unmatchedInboxFiles.isEmpty() && preparing.isEmpty()) {
                 item(key = "empty-transfers") {
                     GroupedCard {
                         EmptyStateCard(
@@ -359,6 +355,54 @@ private fun SwipeToDeleteHistoryRow(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PreparingTransferRow(progress: SendProgress, peer: String?, cancel: () -> Unit) {
+    val current = progress.preparation
+    val fraction = current?.fraction
+    val phase = when {
+        current == null -> stringResource(R.string.connecting)
+        current.name == null -> stringResource(R.string.reading_file)
+        else -> stringResource(R.string.preparing)
+    }
+    val title = if (current != null && progress.count > 1) {
+        stringResource(R.string.preparing_position, phase, current.index, progress.count)
+    } else phase
+
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(current?.name ?: title, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val details = listOfNotNull(
+                    title.takeIf { current?.name != null },
+                    peer?.let { stringResource(R.string.to_peer, it) },
+                )
+                if (details.isNotEmpty()) Text(
+                    details.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (current != null) {
+                IconButton(onClick = cancel) {
+                    Icon(Icons.Rounded.Cancel, contentDescription = stringResource(R.string.stop_transfer))
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (fraction == null) {
+                LinearProgressIndicator(modifier = Modifier.weight(1f), strokeCap = StrokeCap.Round)
+                if (current != null && current.copied > 0) {
+                    Text(sizeLabel(current.copied), style = MaterialTheme.typography.labelSmall)
+                }
+            } else {
+                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.weight(1f), strokeCap = StrokeCap.Round)
+                Text(stringResource(R.string.preparation_percent, (fraction * 100).toInt()),
+                    style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ActiveTransferRow(
     job: Transfer,

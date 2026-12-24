@@ -184,7 +184,15 @@ impl Engine {
                     continue;
                 }
                 let fresh = previous.entry(id).is_none_or(|old| old.last != entry.last);
-                if signal || (fresh && self.warm_conn(id).is_none()) {
+                // A routine heartbeat can arrive more often than the connection
+                // timeout. Do not keep restarting a slow but viable handshake.
+                let returned = previous
+                    .entry(id)
+                    .is_none_or(|old| !old.recently_seen_at(now()));
+                if signal
+                    || returned
+                    || (fresh && !s.probing.contains_key(id) && self.warm_conn(id).is_none())
+                {
                     retry.push(id.clone());
                 }
             }

@@ -1071,15 +1071,15 @@ function onScanned(value: string) {
     font-size: 14.5px;
   }
 
-  :global(.web-keyboard-open) .web-connect-page.is-guest .web-connect-stage {
+  :global(.web-keyboard-open .web-connect-page.is-guest .web-connect-stage) {
     padding-bottom: 0;
   }
 
-  :global(.web-keyboard-open) .web-guest-hero {
+  :global(.web-keyboard-open .web-guest-hero) {
     display: none;
   }
 
-  :global(.web-keyboard-open) .web-hero-card.is-guest-only {
+  :global(.web-keyboard-open .web-hero-card.is-guest-only) {
     justify-content: center;
   }
 }

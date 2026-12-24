@@ -149,6 +149,11 @@
 "statusDenied" = "Declined";
 "statusCancelled" = "Cancelled";
 "statusDone" = "Complete";
+"readingFile" = "Reading file…";
+"preparingFile" = "Preparing file…";
+"preparingPosition" = "%d/%d";
+"preparationSpace" = "Not enough storage to prepare the files.";
+"preparationFailed" = "Could not read the selected files. Check that they are available.";
 "sentCount" = "Sent %d/%d";
 "statusSending" = "Sending";
 "statusReceiving" = "Receiving";

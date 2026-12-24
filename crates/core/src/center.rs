@@ -221,7 +221,7 @@ impl Engine {
                 current.as_ref().is_none_or(|c| c.blocked) && !joining && !self.busy(),
                 "busy"
             );
-            payload["kind"] = json!(if cfg!(target_os = "ios") {
+            payload["kind"] = json!(if cfg!(any(target_os = "ios", target_os = "android")) {
                 "phone"
             } else {
                 "desktop"

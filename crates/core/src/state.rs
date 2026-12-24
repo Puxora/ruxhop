@@ -262,15 +262,26 @@ impl Engine {
                 "guest":i.guest_only, "port":self.port(), "url":i.center_url
             })
         });
+        #[cfg(target_os = "ios")]
+        let discovery = self
+            .peer_service(&s)
+            .map(|(tag, port)| json!({"tag":tag,"port":port}));
         let mut jobs: Vec<_> = s.jobs.values().collect();
         jobs.sort_by_key(|j| std::cmp::Reverse(j.time));
-        json!({"id":me,"me":s.member(&me).map(|m|&m.name),"owner":group.map(|g|&g.owner),"revoked":revoked,
+        let view = json!({"id":me,"me":s.member(&me).map(|m|&m.name),"owner":group.map(|g|&g.owner),"revoked":revoked,
             "center":center.map(|c|json!({"url":c.url,"account":c.account,"relay":c.relay,"pool":c.pool,"watchEnabled":c.presence.is_some(),"providers":c.providers,"identities":c.identities,"blocked":c.blocked,"temporary":c.temporary,"expires":c.expires,"disconnected":s.disconnected})),
             "internet":self.internet,"autoAll":s.disk.auto_all,"devices":devices,"invite":invite,"joining":s.joining,
             "requests":s.pending.values().map(|p|&p.details).collect::<Vec<_>>(),
             "jobs":jobs,"recent":s.disk.recent,"error":s.error,"inbox":self.inbox,
             "clipboard":s.clipboard.iter().map(crate::clipboard::ClipboardEntry::to_view_json).collect::<Vec<_>>(),
-            "clipboardSeq":s.clipboard_seq})
+            "clipboardSeq":s.clipboard_seq});
+        #[cfg(target_os = "ios")]
+        let view = {
+            let mut result = view;
+            result["peerService"] = json!(discovery);
+            result
+        };
+        view
     }
     pub fn create(&self, name: &str, kind: &str) -> Result<()> {
         let mut s = self.lock();

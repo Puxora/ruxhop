@@ -149,6 +149,11 @@
 "statusDenied" = "已拒绝";
 "statusCancelled" = "已取消";
 "statusDone" = "已完成";
+"readingFile" = "正在读取文件…";
+"preparingFile" = "正在准备文件…";
+"preparingPosition" = "%d/%d";
+"preparationSpace" = "存储空间不足，无法准备文件。";
+"preparationFailed" = "无法读取所选文件，请检查文件是否可用。";
 "sentCount" = "已发 %d/%d";
 "statusSending" = "发送中";
 "statusReceiving" = "接收中";

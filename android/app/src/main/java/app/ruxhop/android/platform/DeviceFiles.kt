@@ -40,43 +40,50 @@ internal class DeviceFiles(private val context: Context, private val inbox: File
         return kotlin.io.path.createTempDirectory(stagingRoot.toPath(), "batch-").toFile()
     }
 
-    suspend fun stage(files: List<Uri>, batch: File): List<StagedFile> = withContext(Dispatchers.IO) {
+    suspend fun stage(
+        files: List<Uri>,
+        batch: File,
+        onProgress: suspend (FilePreparation) -> Unit,
+    ): List<StagedFile> = withContext(Dispatchers.IO) {
         if (files.isEmpty() || files.size > 500) throw RuxHopFailure("limit")
         files.mapIndexed { index, uri ->
             currentCoroutineContext().ensureActive()
             if (uri.scheme != "content" || uri.authority == AUTHORITY) throw RuxHopFailure("file")
-            val name = filename(uri)
+            onProgress(FilePreparation(index + 1))
             val mime = content.getType(uri)
+            val (name, total) = metadata(uri, mime)
+            val progress = FilePreparation(index + 1, name, total = total)
+            onProgress(progress)
             val file = File(batch, index.toString())
             val stream = content.openInputStream(uri) ?: throw RuxHopFailure("file")
-            stream.use { input ->
+            val size = stream.use { input ->
                 file.outputStream().use { output ->
-                    val buffer = ByteArray(128 * 1024)
-                    var size = 0L
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        size += read
-                        if (size > MAX_FILE) throw RuxHopFailure("limit")
-                        output.write(buffer, 0, read)
+                    copyForSend(input, output, MAX_FILE) { copied ->
+                        onProgress(progress.copy(copied = copied))
                     }
                 }
             }
-            StagedFile(
-                file = file,
-                name = name,
-                size = file.length(),
-                isImage = mime?.startsWith("image/") == true,
-            )
+            StagedFile(file, name, size, mime?.startsWith("image/") == true)
         }
     }
 
-    private fun filename(uri: Uri): String {
-        val cursor = content.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+    private fun metadata(uri: Uri, mime: String?): Pair<String, Long?> {
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val cursor = try {
+            content.query(uri, columns, null, null, null)
+        } catch (_: IllegalArgumentException) {
+            content.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        }
+        var total: Long? = null
+        val raw = cursor?.use {
+            if (!it.moveToFirst()) return@use null
+            val size = it.getColumnIndex(OpenableColumns.SIZE)
+            if (size >= 0 && !it.isNull(size)) total = it.getLong(size).takeIf { value -> value > 0 }
+            val display = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (display >= 0) it.getString(display) else null
+        }
         val fallback = context.getString(app.ruxhop.android.R.string.shared_file) +
-            (MimeTypeMap.getSingleton().getExtensionFromMimeType(content.getType(uri))?.let { ".$it" } ?: "")
-        val raw = cursor?.use { if (it.moveToFirst()) it.getString(0) else null }
+            (MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { ".$it" } ?: "")
         val safe = (raw ?: fallback).substringAfterLast('/').substringAfterLast('\\')
             .filterNot { it.isISOControl() }.trim()
         if (safe.isEmpty() || safe == "." || safe == ".." ||
@@ -84,7 +91,7 @@ internal class DeviceFiles(private val context: Context, private val inbox: File
         ) {
             throw RuxHopFailure("name")
         }
-        return safe
+        return safe to total
     }
 
     fun listInboxFiles(inboxPath: String? = null): List<File> {

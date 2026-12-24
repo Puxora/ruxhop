@@ -116,6 +116,19 @@ impl Mobile {
     fn call(&self, input: &[u8]) -> Result<Value> {
         let args: Value = serde_json::from_slice(input)?;
         match args["op"].as_str() {
+            #[cfg(target_os = "ios")]
+            Some("localPeer") => {
+                if let (Some(tag), Some(hints)) = (args["tag"].as_str(), args["hints"].as_array()) {
+                    self.engine.observe_peer(
+                        tag,
+                        hints
+                            .iter()
+                            .take(16)
+                            .filter_map(|v| v.as_str()?.parse().ok()),
+                    );
+                }
+                Ok(json!({}))
+            }
             Some("center") => {
                 let request = args["request"].clone();
                 let engine = self.engine.clone();

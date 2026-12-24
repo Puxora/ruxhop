@@ -1,12 +1,13 @@
 import UIKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 @MainActor
 final class ShareViewController: UIViewController {
     private let client = DeviceClient()
     private let model = ShareModel()
     private var files: [URL] = []
+    private var prepareTask: Task<Void, Never>?
+    private var finishing = false
     private var pollTask: Task<Void, Never>?
     private let folder = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -28,12 +29,13 @@ final class ShareViewController: UIViewController {
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.didMove(toParent: self)
-        Task { await prepare() }
+        prepareTask = Task { await prepare() }
     }
 
     private func prepare() async {
         do {
             let state = try await client.start(share: true)
+            try Task.checkCancellation()
             guard !state.devices.isEmpty else { throw ClientFailure("notpaired") }
             model.devices = DeviceOrderStore.shared.ordered(state.devices, center: state.center, owner: state.owner)
             model.center = state.center
@@ -42,21 +44,20 @@ final class ShareViewController: UIViewController {
 
             let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
             let providers = items.flatMap { $0.attachments ?? [] }
-            guard (1...30).contains(providers.count) else { throw ClientFailure("unsupported") }
-            var totalSize: Int64 = 0
-            for provider in providers {
-                guard let type = provider.registeredTypeIdentifiers.first(where: {
-                    UTType($0)?.conforms(to: .data) == true && $0 != UTType.fileURL.identifier
-                }) else { throw ClientFailure("unsupported") }
-                let file = try await Self.stage(provider, type, folder)
-                files.append(file)
-                totalSize += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            let staged = try await ProviderFiles.prepare(providers, media: false, in: folder) { [weak self] progress in
+                guard let self, self.model.loading, !self.finishing,
+                      progress.index >= (self.model.preparation?.index ?? 0) else { return }
+                self.model.preparation = progress
             }
+            let batch = try await FileBatch(staged)
+            try Task.checkCancellation()
+            files = staged
             model.totalCount = files.count
-            model.totalBytes = totalSize
+            model.totalBytes = batch.sizes.reduce(0, +)
             model.loading = false
         } catch {
-            model.message = (error as? ClientFailure)?.localizedDescription ?? t("failed")
+            guard !Task.isCancelled else { return }
+            model.message = FilePreparation.message(for: error)
             model.loading = false
         }
     }
@@ -72,47 +73,21 @@ final class ShareViewController: UIViewController {
                     self.model.center = next.center
                     self.model.owner = next.owner
                     if let job = next.jobs.first(where: { !$0.incoming }) {
+                        self.model.activeStatus = job.status
                         self.model.activeFileName = job.name
                         self.model.activeDone = job.processed
                         self.model.activeSize = job.size
+                    } else {
+                        self.model.resetProgress()
                     }
-                }
-            }
-        }
-    }
-
-    // Providers can revoke their temporary URL immediately after the completion block returns.
-    private static func stage(_ provider: NSItemProvider, _ type: String, _ base: URL) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            let suggested = provider.suggestedName
-            provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
-                do {
-                    guard let url else { throw ClientFailure("unsupported") }
-                    let dir = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
-                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                    let candidate = (suggested ?? url.lastPathComponent) as NSString
-                    var name = candidate.lastPathComponent
-                    if name.isEmpty || name.hasPrefix(".") || name.contains("/") { name = UUID().uuidString }
-                    if (name as NSString).pathExtension.isEmpty {
-                        let ext = UTType(type)?.preferredFilenameExtension ?? url.pathExtension
-                        if !ext.isEmpty { name += "." + ext }
-                    }
-                    if name.utf8.count > 220 {
-                        let ext = (name as NSString).pathExtension
-                        name = String(name.prefix(44)) + (ext.isEmpty || ext.utf8.count > 32 ? "" : "." + ext)
-                    }
-                    let target = dir.appendingPathComponent(name)
-                    try FileManager.default.copyItem(at: url, to: target)
-                    continuation.resume(returning: target)
-                } catch {
-                    continuation.resume(throwing: error)
                 }
             }
         }
     }
 
     private func send(_ device: Device) {
-        guard !model.sending, !files.isEmpty else { return }
+        guard !model.sending, !model.loading, !finishing, !files.isEmpty else { return }
+        model.resetProgress()
         model.sending = true
         model.targetName = device.name
         model.sentCount = 0
@@ -122,10 +97,10 @@ final class ShareViewController: UIViewController {
                 let selection = files
                 var saved = Set<Int>()
                 defer { files = selection.indices.filter { !saved.contains($0) }.map { selection[$0] } }
-                try await client.sendFiles(selection, to: device.id, browser: device.kind == "web") { index in
+                try await client.sendFiles(selection, to: device.id, browser: device.kind == "web", saved: { index in
                     saved.insert(index)
                     model.sentCount = saved.count
-                }
+                })
                 finish(cancel: false)
             } catch {
                 model.sending = false
@@ -136,9 +111,13 @@ final class ShareViewController: UIViewController {
     }
 
     private func finish(cancel: Bool) {
+        guard !finishing else { return }
+        finishing = true
+        prepareTask?.cancel()
         pollTask?.cancel()
         pollTask = nil
         Task {
+            await prepareTask?.value
             await client.close()
             try? FileManager.default.removeItem(at: folder)
             if cancel {
@@ -164,6 +143,25 @@ final class ShareViewController: UIViewController {
     @Published var activeFileName: String?
     @Published var activeDone: Int64 = 0
     @Published var activeSize: Int64 = 0
+    @Published var preparation: FilePreparation?
+    @Published var activeStatus = "connecting"
+
+    func resetProgress() {
+        activeSize = 0
+        activeDone = 0
+        activeFileName = nil
+        activeStatus = "connecting"
+    }
+
+    var phase: String {
+        switch activeStatus {
+        case "hashing": return t("statusHashing")
+        case "verifying": return t("statusVerifying")
+        case "waiting", "offered": return t("statusWaiting")
+        case "sending": return t("statusSending")
+        default: return t("connecting")
+        }
+    }
 }
 
 private struct ShareList: View {
@@ -219,7 +217,15 @@ private struct ShareList: View {
                     .truncationMode(.middle)
                     .padding(.horizontal, 28)
             }
-            if model.activeSize > 0 {
+            HStack {
+                Text(model.phase)
+                if model.activeSize > 0 && (model.activeStatus == "hashing" || model.activeStatus == "sending") {
+                    let fraction = Double(min(model.activeDone, model.activeSize)) / Double(model.activeSize)
+                    Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                }
+            }
+            .font(.subheadline)
+            if model.activeSize > 0 && (model.activeStatus == "hashing" || model.activeStatus == "sending") {
                 ProgressView(
                     value: Double(min(model.activeDone, model.activeSize)),
                     total: Double(model.activeSize)
@@ -248,11 +254,10 @@ private struct ShareList: View {
 
             if model.loading {
                 Section {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(t("loading"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    if let progress = model.preparation {
+                        PreparationRow(progress: progress)
+                    } else {
+                        ProgressView(t("loading"))
                     }
                 }
             } else if model.totalCount > 0 {

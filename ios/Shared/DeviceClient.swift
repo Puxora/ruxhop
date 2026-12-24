@@ -185,7 +185,13 @@ struct Transfer: Decodable, Identifiable {
     let path: String?
 }
 
+struct PeerService: Decodable, Equatable {
+    let tag: String
+    let port: Int32
+}
+
 struct DeviceState: Decodable {
+    let peerService: PeerService?
     let id, inbox: String
     let me, owner, joining, error: String?
     let revoked, internet: Bool
@@ -392,6 +398,12 @@ final class DeviceClient: @unchecked Sendable {
         }
     }
 
+    func observePeer(tag: String, hints: [String]) {
+        queue.async { [weak self] in
+            _ = try? self?.rawLocked("localPeer", ["tag": tag, "hints": Array(hints.prefix(16))])
+        }
+    }
+
     func account(_ request: [String: Any]) async throws -> DeviceState {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
@@ -493,9 +505,12 @@ final class DeviceClient: @unchecked Sendable {
     // Limit each destination separately. The shared native bridge caps the total at three.
     @MainActor
     func sendFiles(_ files: [URL], to peer: String, browser: Bool,
-                   saved: (Int) -> Void = { _ in }) async throws {
+                   inspecting: @MainActor (Int) -> Void = { _ in },
+                   prepared: () -> Void = {}, saved: (Int) -> Void = { _ in }) async throws {
         guard !files.isEmpty, files.count <= 500 else { throw ClientFailure("limit") }
-        let batch = FileBatch(files)
+        let batch = try await FileBatch(files, inspecting: inspecting)
+        try Task.checkCancellation()
+        prepared()
         let width = browser ? 1 : 2
         var failure: String?
         await withTaskGroup(of: (Int, String?).self) { group in
@@ -551,12 +566,16 @@ struct FileBatch: Sendable {
     private let id = UUID().uuidString
     let sizes: [Int64]
     private let kind: String
-    init(_ urls: [URL]) {
-        sizes = urls.map { url in
+    init(_ urls: [URL], inspecting: @MainActor (Int) -> Void = { _ in }) async throws {
+        var lengths = [Int64]()
+        for (index, url) in urls.enumerated() {
+            try Task.checkCancellation()
+            await inspecting(index)
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            return Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            lengths.append(Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
         }
+        sizes = lengths
         kind = urls.allSatisfy { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true } ? "image" : "file"
     }
     func info(_ index: Int, offset: Int64) -> [String: Any] {

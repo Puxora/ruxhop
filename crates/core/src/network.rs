@@ -112,7 +112,10 @@ impl Engine {
         });
         self.discovery();
         #[cfg(not(any(test, target_os = "ios")))]
-        self.advertise_connection();
+        {
+            self.advertise_connection();
+            self.discover_peers();
+        }
     }
     fn pending_presence(&self) -> bool {
         let s = self.lock();

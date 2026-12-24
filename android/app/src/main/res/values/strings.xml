@@ -156,6 +156,10 @@
     <string name="date_yesterday">Yesterday</string>
     <string name="date_earlier">Earlier</string>
     <string name="transfer_in_progress">In progress</string>
+    <string name="reading_file">Reading file…</string>
+    <string name="preparing_position">%1$s %2$d/%3$d</string>
+    <string name="preparation_percent">%1$d%%</string>
+    <string name="error_space">Not enough storage to prepare the files.</string>
     <string name="preparing">Preparing files…</string>
     <string name="other_inbox_files">Local files</string>
     <string name="received">Received</string>

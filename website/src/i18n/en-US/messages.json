@@ -27,7 +27,7 @@
   "common": {
     "copy": "Copy",
     "copied": "Copied",
-    "previewBadge": "0.5.11 Preview",
+    "previewBadge": "0.5.12 Preview",
     "releaseNotes": "Release Notes",
     "allPlatforms": "All Platforms",
     "openWeb": "Open Web App",
@@ -35,7 +35,7 @@
     "backHome": "Back Home"
   },
   "hero": {
-    "announcement": "v0.5.11 Preview · Screenshot pasting and clipboard sync",
+    "announcement": "v0.5.12 Preview · Mobile discovery and large file progress",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "Direct file, folder, and clipboard transfer across devices, powered by Rust and Iroh QUIC.",
@@ -395,6 +395,16 @@
     },
     "viewRelease": "View release on GitHub",
     "entries": {
+      "v0512": {
+        "date": "2026-12-24",
+        "title": "Mobile discovery and large file progress",
+        "summary": "Improvements to device discovery on Wi-Fi, file preparation on phones, and keyboard input in the iPhone Home Screen web app.",
+        "items": [
+          "Android and iPhone can find paired devices on the same LAN through Bonjour. A device only appears online after it responds to an authenticated connection.",
+          "See the current file and preparation progress before sending. Cancel preparation for one device without interrupting other transfers.",
+          "The connection code field keeps focus when the keyboard opens in the iPhone Home Screen web app."
+        ]
+      },
       "v0511": {
         "date": "2026-12-24",
         "title": "Screenshot pasting and clipboard sync",

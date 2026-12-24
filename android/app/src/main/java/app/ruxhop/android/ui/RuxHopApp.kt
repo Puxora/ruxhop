@@ -397,7 +397,7 @@ internal fun RuxHopApp(model: DeviceController) {
                         IosBottomTabBar(
                             activeTab = activeTab,
                             clipboardUnread = clipboardUnread,
-                            activeJobCount = current.jobs.size,
+                            activeJobCount = current.jobs.size + sendingPeers.count { it.value.preparation != null },
                             onSelect = model::selectTab,
                         )
                     },
@@ -472,7 +472,8 @@ internal fun RuxHopApp(model: DeviceController) {
                     recent = current.recent,
                     devices = current.devices,
                     speeds = speeds,
-                    sending = sending,
+                    sendingPeers = sendingPeers,
+                    onCancelPreparation = model::cancelPreparation,
                     inboxFiles = remember(current.recent, current.inbox) { model.listInboxFiles() },
                     resolveLocalFile = model::resolveInboxFile,
                     isMediaFile = model::isMediaFile,

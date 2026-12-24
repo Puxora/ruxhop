@@ -208,3 +208,57 @@ async fn slow_preparation_and_sync_leave_no_idle_file_stream() {
     a.close().await;
     b.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn bonjour_candidates_are_private_authorized_and_require_a_handshake() {
+    let root = TempDir::new().unwrap();
+    let a = app(&root.path().join("android"), new_secret()).await;
+    let b = app(&root.path().join("ios"), new_secret()).await;
+    assert!(b.peer_service(&b.lock()).is_none());
+    roster(&a, &b, now() - 100);
+    roster(&b, &a, now() - 100);
+    let (tag, port) = b.peer_service(&b.lock()).unwrap();
+    assert_eq!(tag.len(), 32);
+    assert_eq!(port, b.port());
+    let private = SocketAddr::from(([192, 168, 50, 4], port));
+    let invalid = SocketAddr::from(([203, 0, 113, 9], port));
+    a.observe_peer(&tag, [invalid, SocketAddr::from((private.ip(), 80))]);
+    a.observe_peer(&b.id(), [private]);
+    a.observe_peer("00000000000000000000000000000000", [private]);
+    let (own, _) = a.peer_service(&a.lock()).unwrap();
+    a.observe_peer(&own, [private]);
+    assert!(a.hint(&b.id()).is_none());
+    assert!(a.hint(&a.id()).is_none());
+    a.observe_peer(&tag, [invalid, private]);
+    assert_eq!(a.hint(&b.id()), Some(private));
+    assert_eq!(a.view()["devices"][0]["online"], false);
+    a.block_directory();
+    assert!(a.peer_service(&a.lock()).is_none());
+    a.observe_peer(&tag, [SocketAddr::from(([192, 168, 50, 5], port))]);
+    assert_ne!(
+        a.hint(&b.id()).map(|addr| addr.ip()),
+        Some([192, 168, 50, 5].into())
+    );
+    a.close().await;
+    b.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn one_sided_bonjour_wakes_both_center_devices_without_a_relay() {
+    let root = TempDir::new().unwrap();
+    let a = app(&root.path().join("android"), new_secret()).await;
+    let b = app(&root.path().join("ios"), new_secret()).await;
+    roster(&a, &b, now());
+    roster(&b, &a, now());
+    // A host with no private IPv4 adapter cannot exercise an actual on-link path.
+    let hints = b.local_hints();
+    if !hints.is_empty() {
+        let (tag, _) = b.peer_service(&b.lock()).unwrap();
+        a.observe_peer(&tag, hints);
+        for peer in [&a, &b] {
+            wait(peer, |v| v["devices"][0]["online"] == true).await;
+        }
+    }
+    a.close().await;
+    b.close().await;
+}

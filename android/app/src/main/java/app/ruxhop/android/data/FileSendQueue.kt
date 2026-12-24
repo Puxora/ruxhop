@@ -2,6 +2,7 @@ package app.ruxhop.android.data
 
 import app.ruxhop.android.core.Device
 import app.ruxhop.android.core.RuxHopFailure
+import app.ruxhop.android.platform.FilePreparation
 import app.ruxhop.android.platform.StagedFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -10,7 +11,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
 
-internal data class SendProgress(val count: Int, val saved: Int = 0)
+internal data class SendProgress(
+    val count: Int,
+    val saved: Int = 0,
+    val preparation: FilePreparation? = FilePreparation(),
+)
 
 /** Runs on the controller's main dispatcher. The bridge switches to IO for each send. */
 internal class FileSendQueue(private val repository: DeviceRepository) {

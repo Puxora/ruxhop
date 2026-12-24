@@ -583,6 +583,7 @@ private fun DeviceActionRow(
         Box(modifier = Modifier.weight(1f)) {
             val activity = when {
                 progress == null -> null
+                progress.preparation != null -> stringResource(R.string.preparing)
                 progress.count == 1 -> stringResource(R.string.status_sending)
                 else -> stringResource(R.string.sent_count, progress.saved, progress.count)
             }

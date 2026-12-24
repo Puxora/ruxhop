@@ -99,18 +99,57 @@ impl Engine {
                 self.id(),
                 inv.locator
             ))
-        } else if !invite
-            && s.authorized()
-            && s.members().count() > 1
-            && s.member(&self.id()).is_some()
-        {
-            Some(format!(
-                "{BEACON} {} {}",
-                self.port(),
-                mark(&self.id(), now() / 300)
-            ))
+        } else if !invite {
+            self.peer_service(&s)
+                .map(|(tag, port)| format!("{BEACON} {port} {tag}"))
         } else {
             None
+        }
+    }
+
+    // DNS-SD uses the same rotating pseudonym as the UDP beacon. Never publish
+    // a roster, a user-facing name, a connection code or a permanent device ID.
+    pub(crate) fn peer_service(&self, s: &State) -> Option<(String, u16)> {
+        let me = self.id();
+        (s.authorized()
+            && s.member(&me).is_some()
+            && s.members().any(|m| m.id != me && m.kind != "web"))
+        .then(|| (mark(&me, now() / 300), self.port()))
+    }
+
+    fn known_peer(&self, tag: &str) -> Option<String> {
+        if tag.len() != 32 || !tag.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let s = self.lock();
+        let me = self.id();
+        if !s.authorized() || s.member(&me).is_none() {
+            return None;
+        }
+        let slot = now() / 300;
+        s.members()
+            .find(|m| {
+                m.id != me
+                    && m.kind != "web"
+                    && (slot.saturating_sub(1)..=slot + 1)
+                        .any(|t| mark(&m.id, t).eq_ignore_ascii_case(tag))
+            })
+            .map(|m| m.id.clone())
+    }
+
+    // A candidate can only wake a probe. The authenticated Sync exchange
+    // alone confirms that the expected device is reachable at this address.
+    pub(crate) fn observe_peer(&self, tag: &str, addresses: impl IntoIterator<Item = SocketAddr>) {
+        let Some(id) = self.known_peer(tag) else {
+            return;
+        };
+        let address = addresses
+            .into_iter()
+            .take(16)
+            .filter(local)
+            .min_by_key(|a| (crate::route_scope::classify(a.ip(), None) != "lan", *a));
+        if let Some(addr) = address {
+            self.remember_hint(id, addr);
         }
     }
     fn observe(&self, buf: &[u8], src: SocketAddr) -> Option<bool> {
@@ -132,17 +171,18 @@ impl Engine {
             let id = tag.parse::<iroh::EndpointId>().ok()?;
             format!("{code}:{id}")
         } else {
-            let s = self.lock();
-            let slot = now() / 300;
-            let m = s.members().find(|m| {
-                m.id != self.id()
-                    && (slot.saturating_sub(1)..=slot + 1).any(|t| mark(&m.id, t) == tag)
-            })?;
-            m.id.clone()
+            self.known_peer(tag)?
         };
-        let mut hints = self.hints.lock().ok()?;
+        self.remember_hint(key, a);
+        Some(request)
+    }
+
+    fn remember_hint(&self, key: String, a: SocketAddr) {
+        let Ok(mut hints) = self.hints.lock() else {
+            return;
+        };
         hints.retain(|_, (_, t)| now().saturating_sub(*t) < 60);
-        if hints.len() < 128 {
+        if hints.len() < 128 || hints.contains_key(&key) {
             let prev = hints.insert(key.clone(), (a, now()));
             if key.len() == 64 && prev.map(|v| v.0) != Some(a) {
                 drop(hints);
@@ -150,7 +190,6 @@ impl Engine {
                 self.wake.notify_one();
             }
         }
-        Some(request)
     }
     pub(crate) fn discovery(self: &Arc<Self>) {
         if cfg!(any(test, target_os = "ios")) {

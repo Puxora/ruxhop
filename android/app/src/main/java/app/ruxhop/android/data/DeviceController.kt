@@ -45,7 +45,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,6 +81,7 @@ internal class DeviceController(private val context: Context) {
     private val snapshot = MutableStateFlow<DeviceState?>(null)
     private val notices = MutableSharedFlow<Int>(extraBufferCapacity = 16)
     private val foreground = MutableStateFlow(false)
+    private val preparing = mutableMapOf<String, Job>()
     private val outgoing = MutableStateFlow<Map<String, SendProgress>>(emptyMap())
     private val changing = MutableStateFlow(false)
     private val providersByOrigin = MutableStateFlow<Map<String, List<String>>>(emptyMap())
@@ -875,10 +878,17 @@ internal class DeviceController(private val context: Context) {
         scope.launch {
             var batch: File? = null
             try {
+                preparing[peer] = coroutineContext.job
                 ensureStarted()
-                val stage = withContext(Dispatchers.IO) { files.newBatch() }
-                batch = stage
-                val staged = files.stage(selection, stage)
+                val stage = withContext(Dispatchers.IO) { files.newBatch().also { batch = it } }
+                val staged = files.stage(selection, stage) { progress ->
+                    withContext(Dispatchers.Main.immediate) {
+                        outgoing.value += peer to outgoing.value.getValue(peer).copy(preparation = progress)
+                    }
+                }
+                coroutineContext.ensureActive()
+                preparing.remove(peer)
+                outgoing.value += peer to outgoing.value.getValue(peer).copy(preparation = null)
                 fileQueue.send(peer, snapshot.value?.devices?.find { it.id == peer }, staged) {
                     val previous = outgoing.value.getValue(peer)
                     outgoing.value += peer to previous.copy(saved = previous.saved + 1)
@@ -887,8 +897,13 @@ internal class DeviceController(private val context: Context) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                report(failure)
+                val outOfSpace = generateSequence<Throwable>(failure) { it.cause }.any {
+                    it is android.system.ErrnoException && it.errno == android.system.OsConstants.ENOSPC
+                }
+                if (outOfSpace) notices.tryEmit(R.string.error_space)
+                else report(failure, R.string.error_file)
             } finally {
+                preparing.remove(peer)
                 withContext(NonCancellable + Dispatchers.IO) { batch?.deleteRecursively() }
                 outgoing.value -= peer
                 runCatching { refreshSnapshot() }
@@ -896,6 +911,10 @@ internal class DeviceController(private val context: Context) {
                 closeWhenIdle()
             }
         }
+    }
+
+    fun cancelPreparation(peer: String) {
+        preparing[peer]?.cancel()
     }
 
     fun cancelTransfer(job: Transfer) = action("cancel") {

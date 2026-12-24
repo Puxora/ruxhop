@@ -260,16 +260,11 @@ struct DevicesScreen: View {
             }
             .sheet(item: $editing) { DeviceDetails(device: $0, model: model) }
             .sheet(isPresented: $pickingMedia) {
-                MediaPicker { urls, folder in
+                MediaPicker { providers in
                     pickingMedia = false
-                    if let peer = destination, !urls.isEmpty {
-                        model.send(urls, to: peer.id, cleanupFolder: folder)
-                    } else if let folder {
-                        try? FileManager.default.removeItem(at: folder)
+                    if let peer = destination, !providers.isEmpty {
+                        model.sendMedia(providers, to: peer.id)
                     }
-                } onError: { error in
-                    pickingMedia = false
-                    model.show(error)
                 }
             }
             .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -283,7 +278,7 @@ struct DevicesScreen: View {
     }
 
     private func deviceRow(_ device: Device) -> some View {
-        let activity = model.sendingPeers[device.id].map { progress in
+        let activity = model.pendingPreparation(for: device.id)?.title ?? model.sendingPeers[device.id].map { progress in
             progress.count == 1 ? t("statusSending") : String(format: t("sentCount"), progress.saved, progress.count)
         }
         return HStack(spacing: 8) {

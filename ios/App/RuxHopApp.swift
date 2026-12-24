@@ -19,6 +19,7 @@ struct RuxHopApp: App {
 final class DeviceModel: ObservableObject {
     let client = DeviceClient()
     private let localDiscovery = LocalConnectionDiscovery()
+    private lazy var peerDiscovery = PeerDiscovery(client: client)
     @Published var state: DeviceState?
     @Published private(set) var startupError: String?
     @Published var message: String? {
@@ -30,6 +31,9 @@ final class DeviceModel: ObservableObject {
     }
     @Published private(set) var toastSeq: Int = 0
     @Published private(set) var sendingPeers: [String: (saved: Int, count: Int)] = [:]
+    @Published private(set) var preparations: [String: FilePreparation] = [:]
+    private var preparing: [String: Task<Void, Never>] = [:]
+    private var batchIDs: [String: UUID] = [:]
     var sending: Bool { !sendingPeers.isEmpty }
     @Published var reconnecting = false
     @Published var activeTab: MainTab = .home
@@ -98,6 +102,7 @@ final class DeviceModel: ObservableObject {
             initializedJobs = true
         }
         seenIncomingJobIDs = incomingIDs
+        if pollTask != nil { peerDiscovery.update(next.peerService) }
         localDiscovery.publish(next.center == nil ? next.invite : nil, id: next.id)
         state = next
     }
@@ -201,6 +206,8 @@ final class DeviceModel: ObservableObject {
     }
 
     func manualRefresh() async {
+        peerDiscovery.stop()
+        if let current = state?.peerService { peerDiscovery.update(current) }
         if state?.center?.blocked == false {
             do { apply(try await client.account(["op": "list"])) }
             catch { show(error) }
@@ -236,6 +243,7 @@ final class DeviceModel: ObservableObject {
                     let old = self.previousPath
                     self.previousPath = path
                     guard let old, old != path, path.status == .satisfied, self.client.isOpen else { return }
+                    self.peerDiscovery.stop()
                     _ = try? await self.client.call("resume")
                 }
             }
@@ -248,6 +256,7 @@ final class DeviceModel: ObservableObject {
     }
 
     func handleBackground() {
+        peerDiscovery.stop()
         pathMonitor?.cancel()
         pathMonitor = nil
         previousPath = nil
@@ -322,14 +331,23 @@ final class DeviceModel: ObservableObject {
                 if alreadyOpen { _ = try? await client.call("resume") }
             }
 
+            var retrying = false
             while !Task.isCancelled {
                 try await Task.sleep(nanoseconds: sending || state?.jobs.isEmpty == false ? 300_000_000 : 550_000_000)
-                let next = try await client.call("view")
-                guard !Task.isCancelled else { return }
-                apply(next)
-                if let code = next.error {
-                    message = ClientFailure(code).localizedDescription
-                    _ = try await client.call("dismiss")
+                do {
+                    let next = try await client.call("view")
+                    guard !Task.isCancelled else { return }
+                    apply(next)
+                    retrying = false
+                    if let code = next.error {
+                        message = ClientFailure(code).localizedDescription
+                        _ = try? await client.call("dismiss")
+                    }
+                } catch {
+                    guard !Task.isCancelled, client.isOpen else { return }
+                    if !retrying { show(error) }
+                    retrying = true
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
                 }
             }
         } catch is CancellationError {
@@ -338,27 +356,82 @@ final class DeviceModel: ObservableObject {
         }
     }
 
-    func send(_ urls: [URL], to peer: String, cleanupFolder: URL? = nil) {
-        guard !urls.isEmpty, sendingPeers[peer] == nil else {
-            if let cleanupFolder { try? FileManager.default.removeItem(at: cleanupFolder) }
-            return
+    var pendingPeers: [String] {
+        preparations.keys.filter { pendingPreparation(for: $0) != nil }.sorted()
+    }
+
+    func pendingPreparation(for peer: String) -> FilePreparation? {
+        guard let progress = preparations[peer], let batch = sendingPeers[peer],
+              batch.saved < batch.count else { return nil }
+        if progress.phase == .starting && state?.jobs.contains(where: { !$0.incoming && $0.peer == peer }) == true {
+            return nil
         }
-        sendingPeers[peer] = (0, urls.count)
+        return progress
+    }
+
+    func cancelPreparation(for peer: String) {
+        preparing[peer]?.cancel()
+    }
+
+    func sendMedia(_ providers: [NSItemProvider], to peer: String) {
+        enqueue(to: peer, providers: providers)
+    }
+
+    func send(_ urls: [URL], to peer: String) {
+        enqueue(to: peer, files: urls)
+    }
+
+    private func enqueue(to peer: String, files: [URL] = [], providers: [NSItemProvider] = []) {
+        let count = providers.isEmpty ? files.count : providers.count
+        guard count > 0, sendingPeers[peer] == nil else { return }
+        let name = files.first?.lastPathComponent ?? providers.first?.suggestedName
+        let folder = providers.isEmpty ? nil : FileManager.default.temporaryDirectory
+            .appendingPathComponent("ruxhop-media-\(UUID().uuidString)", isDirectory: true)
+        let id = UUID()
+        batchIDs[peer] = id
+        sendingPeers[peer] = (0, count)
+        preparations[peer] = FilePreparation(count: count, name: name)
         activeTab = .transfers
-        Task {
+        preparing[peer] = Task {
             defer {
+                batchIDs[peer] = nil
+                preparing[peer] = nil
+                preparations[peer] = nil
                 sendingPeers[peer] = nil
-                if let cleanupFolder { try? FileManager.default.removeItem(at: cleanupFolder) }
+                if let folder {
+                    DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: folder) }
+                }
             }
             do {
-                let browser = state?.devices.first { $0.id == peer }?.kind == "web"
-                try await client.sendFiles(urls, to: peer, browser: browser) { _ in
-                    sendingPeers[peer]?.saved += 1
+                var urls = files
+                if let folder {
+                    urls = try await ProviderFiles.prepare(providers, media: true, in: folder) { [weak self] progress in
+                        guard let self, self.batchIDs[peer] == id, self.preparing[peer] != nil,
+                              let previous = self.preparations[peer], progress.index >= previous.index else { return }
+                        self.preparations[peer] = progress
+                    }
                 }
+                try Task.checkCancellation()
+                let browser = state?.devices.first { $0.id == peer }?.kind == "web"
+                try await client.sendFiles(urls, to: peer, browser: browser, inspecting: { index in
+                    if folder == nil {
+                        preparations[peer] = FilePreparation(count: count, index: index + 1,
+                                                             name: files[index].lastPathComponent)
+                    }
+                }, prepared: {
+                    preparing[peer] = nil
+                    preparations[peer] = FilePreparation(count: count, phase: .starting)
+                }, saved: { _ in
+                    sendingPeers[peer]?.saved += 1
+                })
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 message = t("done")
+            } catch is CancellationError {
+                message = t("cancelled")
             } catch {
-                message = t("senderror")
+                if Task.isCancelled { message = t("cancelled") }
+                else if preparing[peer] != nil { message = FilePreparation.message(for: error) }
+                else { message = t("senderror") }
             }
         }
     }
@@ -492,7 +565,7 @@ struct DeviceHome: View {
                 .tabItem {
                     Label(t("tabTransfers"), systemImage: "arrow.left.arrow.right")
                 }
-                .badge(s.jobs.count)
+                .badge(s.jobs.count + model.pendingPeers.count)
                 .tag(MainTab.transfers)
 
             SettingsScreen(model: model)

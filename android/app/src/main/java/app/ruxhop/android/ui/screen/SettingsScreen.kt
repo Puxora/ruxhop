@@ -108,7 +108,7 @@ internal fun SettingsScreen(
     val versionName = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.5.11" }
+        }.getOrNull().orEmpty().ifBlank { "0.5.12" }
     }
 
     var confirmClear by remember { mutableStateOf(false) }

@@ -40,6 +40,18 @@ struct TransfersScreen: View {
     @State private var copiedID: String?
     @StateObject private var speedTracker = TransferSpeedStore()
 
+    private var pendingPeers: [String] {
+        filter == .received ? [] : model.pendingPeers
+    }
+
+    private func preparationRow(_ peer: String) -> some View {
+        let progress = model.preparations[peer] ?? FilePreparation(count: 1)
+        let name = state.devices.first(where: { $0.id == peer })?.name
+        return PreparationRow(progress: progress, peer: name) {
+            model.cancelPreparation(for: peer)
+        }
+    }
+
     private var filteredActive: [Transfer] {
         state.jobs.filter(matchesFilter)
     }
@@ -125,8 +137,11 @@ struct TransfersScreen: View {
                 }
 
                 // Active jobs
-                if !filteredActive.isEmpty {
+                if !filteredActive.isEmpty || !pendingPeers.isEmpty {
                     Section(t("activeTransfers")) {
+                        ForEach(pendingPeers, id: \.self) { peer in
+                            preparationRow(peer)
+                        }
                         ForEach(filteredActive) { job in
                             activeJobRow(job)
                         }
@@ -156,7 +171,7 @@ struct TransfersScreen: View {
                     }
                 }
 
-                if filteredActive.isEmpty && groupedRecent.isEmpty && unmatchedInboxFiles.isEmpty {
+                if pendingPeers.isEmpty && filteredActive.isEmpty && groupedRecent.isEmpty && unmatchedInboxFiles.isEmpty {
                     Section {
                         EmptyStateCard(
                             icon: "arrow.left.arrow.right.circle",
@@ -167,6 +182,12 @@ struct TransfersScreen: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .onChange(of: model.sendingPeers.count) { count in
+                if count > 0 && filter == .received { filter = .all }
+            }
+            .onAppear {
+                if model.sending && filter == .received { filter = .all }
+            }
             .scrollIndicators(.hidden)
             .navigationTitle(t("tabTransfers"))
             .navigationBarTitleDisplayMode(.inline)
@@ -527,12 +548,13 @@ private final class TransferSpeedStore: ObservableObject {
 
     func update(jobs: [Transfer]) {
         let now = Date().timeIntervalSinceReferenceDate
-        let activeIDs = Set(jobs.map(\.id))
+        let transferring = jobs.filter { $0.status == "sending" || $0.status == "receiving" }
+        let activeIDs = Set(transferring.map(\.id))
         samples = samples.filter { activeIDs.contains($0.key) }
 
         var next: [String: TransferTelemetry] = [:]
-        for job in jobs {
-            let processed = job.processed
+        for job in transferring {
+            let processed = job.done
             if var prev = samples[job.id] {
                 let dt = now - prev.time
                 if dt >= 0.25 && processed >= prev.bytes {

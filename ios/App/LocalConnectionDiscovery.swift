@@ -67,17 +67,7 @@ final class LocalConnectionDiscovery: NSObject, NetServiceBrowserDelegate, NetSe
         guard let rawCode = record["code"], String(data: rawCode, encoding: .utf8) == code,
               let rawId = record["id"], let id = String(data: rawId, encoding: .utf8),
               id.count == 64, sender.port > 0, sender.port <= 65535 else { return }
-        let hints = (sender.addresses ?? []).compactMap { address -> String? in
-            address.withUnsafeBytes { bytes in
-                guard bytes.count >= MemoryLayout<sockaddr_in>.size,
-                      let socket = bytes.bindMemory(to: sockaddr.self).baseAddress,
-                      socket.pointee.sa_family == sa_family_t(AF_INET) else { return nil }
-                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                guard getnameinfo(socket, socklen_t(bytes.count), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0
-                else { return nil }
-                return "\(String(cString: host)):\(sender.port)"
-            }
-        }
+        let hints = sender.ruxhopIPv4Hints
         if !hints.isEmpty { finish(LocalConnectionPeer(id: id, hints: hints)) }
     }
 
@@ -92,5 +82,22 @@ final class LocalConnectionDiscovery: NSObject, NetServiceBrowserDelegate, NetSe
         let callback = continuation
         continuation = nil
         callback?.resume(returning: result)
+    }
+}
+
+extension NetService {
+    var ruxhopIPv4Hints: [String] {
+        guard (1024...65535).contains(port) else { return [] }
+        return (addresses ?? []).compactMap { address -> String? in
+            address.withUnsafeBytes { bytes in
+                guard bytes.count >= MemoryLayout<sockaddr_in>.size,
+                      let socket = bytes.bindMemory(to: sockaddr.self).baseAddress,
+                      socket.pointee.sa_family == sa_family_t(AF_INET) else { return nil }
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                guard getnameinfo(socket, socklen_t(bytes.count), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0
+                else { return nil }
+                return "\(String(cString: host)):\(self.port)"
+            }
+        }
     }
 }

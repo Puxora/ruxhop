@@ -27,7 +27,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.11 预览版",
+    "previewBadge": "0.5.12 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -35,7 +35,7 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.11 预览版 · 截图粘贴与剪贴板同步优化",
+    "announcement": "v0.5.12 预览版 · 手机互相发现与大文件进度",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "在电脑、手机与 Linux 之间直传文件与剪贴板，由 Rust 与 Iroh QUIC 驱动。",
@@ -395,6 +395,16 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v0512": {
+        "date": "2026-12-24",
+        "title": "手机互相发现与大文件进度",
+        "summary": "改善同一 Wi-Fi 下手机互相发现的体验，补上大文件发送前的进度提示，修复 iPhone 主屏幕网页应用的输入问题。",
+        "items": [
+          "安卓和 iPhone 可通过 Bonjour 在局域网查找已关联设备。对方通过连接验证后才会显示在线。",
+          "发送前即可看到正在准备的文件和进度。可以单独取消某台设备的准备任务，其他设备的传输不受影响。",
+          "修复 iPhone 从 Safari 添加到主屏幕后，点击连接码输入框时键盘一闪就收起的问题。"
+        ]
+      },
       "v0511": {
         "date": "2026-12-24",
         "title": "截图粘贴与剪贴板同步",
