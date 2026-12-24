@@ -2,7 +2,9 @@
 
 The iOS project builds the **RuxHop** app and its **RuxHopShare** extension. Both use the same Keychain access group. Build and sign the app for your own device with Xcode. See the [full iPhone build guide](https://github.com/Puxora/ruxhop/blob/main/ios/README.en-US.md).
 
-## Generate the Xcode Project on macOS
+On a Mac, select iPhone on the [download page](/download), extract the Xcode project and open `ios/RuxHop.xcodeproj`. The archive includes the device library. Continue with the signing checklist below.
+
+## Generate the Xcode Project from Source
 
 Requires full Xcode, Command Line Tools, Homebrew, and stable Rust:
 

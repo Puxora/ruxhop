@@ -1,4 +1,4 @@
-# RuxHop 设备中心 0.5.9
+# RuxHop 设备中心 0.5.10
 
 [English](README.en-US.md) · [预览使用条款](../LICENSE.zh-CN.md)
 

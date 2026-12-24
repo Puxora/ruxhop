@@ -177,7 +177,7 @@ const activeSnippet = computed(() => platformCommandMap[selectedId.value] ?? nul
         </div>
 
         <a
-          v-if="selectedItem.secondaryActionKey"
+          v-if="selectedItem.secondaryActionKey && secondaryHref"
           :href="release.releasePageUrl"
           target="_blank"
           rel="noopener noreferrer"

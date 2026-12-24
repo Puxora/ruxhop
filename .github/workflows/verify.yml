@@ -252,9 +252,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: bash ios/build.sh simulator
+      - name: Package and verify the iPhone Xcode project for self-signing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: bash scripts/package-ios.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: ruxhop-ios-xcode
+          path: target/release-assets/*-iOS-Xcode.zip
+          if-no-files-found: error
   publish-release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-cli, core-and-desktop, android-sign]
+    needs: [linux-cli, core-and-desktop, android-sign, apple]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

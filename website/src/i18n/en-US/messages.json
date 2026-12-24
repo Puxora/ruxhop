@@ -27,7 +27,7 @@
   "common": {
     "copy": "Copy",
     "copied": "Copied",
-    "previewBadge": "0.5.9 Preview",
+    "previewBadge": "0.5.10 Preview",
     "releaseNotes": "Release Notes",
     "allPlatforms": "All Platforms",
     "openWeb": "Open Web App",
@@ -35,7 +35,7 @@
     "backHome": "Back Home"
   },
   "hero": {
-    "announcement": "v0.5.9 Preview · Device authorization on slow networks",
+    "announcement": "v0.5.10 Preview · Device status and QR code fixes",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "Direct file, folder, and clipboard transfer across devices, powered by Rust and Iroh QUIC.",
@@ -339,7 +339,8 @@
         "arch": "iOS 16+",
         "status": "Self-Sign",
         "summary": "SwiftUI app with iOS Share Extension to send directly from Photos and Files.",
-        "requirement": "Generate Xcode project via XcodeGen on macOS",
+        "requirement": "Sign in Xcode on a Mac with your own Apple account",
+        "secondaryAction": "Download Xcode project",
         "action": "Read iPhone Guide"
       },
       "web": {
@@ -394,6 +395,16 @@
     },
     "viewRelease": "View release on GitHub",
     "entries": {
+      "v0510": {
+        "date": "2026-12-24",
+        "title": "Device status and QR code refresh",
+        "summary": "Improved connection recovery at startup, after network changes and when returning to the app.",
+        "items": [
+          "Connection code requests time out and can be retried after network failures so the QR code stops spinning.",
+          "Clients reconnect to the device center after network changes. Pulling to refresh on Android now fetches the latest device status.",
+          "Improved Android transfer notifications and media selection. The iPhone Xcode project includes a prebuilt device library for self-signing."
+        ]
+      },
       "v059": {
         "date": "2026-12-23",
         "title": "Device authorization on slow networks",

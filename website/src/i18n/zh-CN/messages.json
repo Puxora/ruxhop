@@ -27,7 +27,7 @@
   "common": {
     "copy": "复制",
     "copied": "已复制",
-    "previewBadge": "0.5.9 预览版",
+    "previewBadge": "0.5.10 预览版",
     "releaseNotes": "查看更新日志",
     "allPlatforms": "全部平台",
     "openWeb": "打开网页版",
@@ -35,7 +35,7 @@
     "backHome": "返回首页"
   },
   "hero": {
-    "announcement": "v0.5.9 预览版 · 弱网授权优化",
+    "announcement": "v0.5.10 预览版 · 设备状态与二维码刷新修复",
     "titleLead": "Files in a ",
     "titleAccent": "hop.",
     "subtitle": "在电脑、手机与 Linux 之间直传文件与剪贴板，由 Rust 与 Iroh QUIC 驱动。",
@@ -339,7 +339,8 @@
         "arch": "iOS 16+",
         "status": "自签构建",
         "summary": "SwiftUI 主应用配合系统分享扩展，直接从「照片」和「文件」发送给电脑或服务器。",
-        "requirement": "需在 Mac 上使用 XcodeGen 构建并签名",
+        "requirement": "需在 Mac 上用 Xcode 和自己的 Apple 账号签名",
+        "secondaryAction": "下载 Xcode 自签工程",
         "action": "阅读 iPhone 构建指南"
       },
       "web": {
@@ -394,6 +395,16 @@
     },
     "viewRelease": "在 GitHub 查看此版本",
     "entries": {
+      "v0510": {
+        "date": "2026-12-24",
+        "title": "设备状态与二维码刷新",
+        "summary": "改善启动、切换网络和返回前台时的连接恢复。",
+        "items": [
+          "为首页连接码请求设置等待上限，网络异常时可重试，避免二维码持续转圈。",
+          "切换网络后重新连接设备中心，Android 下拉刷新会主动获取最新的设备状态。",
+          "改进 Android 收件通知和媒体选择，提供包含真机核心库的 iPhone 自签工程。"
+        ]
+      },
       "v059": {
         "date": "2026-12-23",
         "title": "弱网下的设备授权",

@@ -2,7 +2,9 @@
 
 工程包含主应用 **RuxHop** 与系统分享扩展 **RuxHopShare**，两者共享系统钥匙串访问组。请用 Xcode 为自己的设备构建和签名，详见 [iPhone 实机构建指南](https://github.com/Puxora/ruxhop/blob/main/ios/README.md)。
 
-## 在 Mac 上生成 Xcode 工程
+在 Mac 上从[下载页](/download)选择 iPhone，下载并解压 Xcode 自签工程，打开 `ios/RuxHop.xcodeproj`。压缩包已包含真机核心库，可直接按下方步骤设置签名。
+
+## 从源码生成 Xcode 工程
 
 需要完整版 Xcode、Command Line Tools、Homebrew 与稳定版 Rust。在仓库根目录运行：
 

@@ -84,6 +84,8 @@ export const PLATFORM_DOWNLOADS: PlatformDownloadItem[] = [
     summaryKey: 'download.platforms.ios.summary',
     requirementKey: 'download.platforms.ios.requirement',
     actionKey: 'download.platforms.ios.action',
+    secondaryActionKey: 'download.platforms.ios.secondaryAction',
+    secondaryAssetKey: 'iosProject',
     to: '/docs/iphone',
   },
   {
