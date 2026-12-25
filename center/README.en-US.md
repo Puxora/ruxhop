@@ -1,6 +1,6 @@
 # RuxHop Device Center 0.5.12
 
-[简体中文](README.md) · [Preview terms](../LICENSE)
+[简体中文](README.md) · [AGPL-3.0 license](../LICENSE)
 
 A device center serves the web app and manages accounts, one-time authorizations, device lists, and revocation. Files transfer while both peers are online. A relay forwards encrypted data. For a new deployment or upgrade, use matching versions of the desktop client, device center, and web app.
 

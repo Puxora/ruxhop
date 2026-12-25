@@ -1,6 +1,6 @@
 # RuxHop for Android
 
-[简体中文](README.md) · [Preview terms](../LICENSE)
+[简体中文](README.md) · [AGPL-3.0 license](../LICENSE)
 
 The native Android app uses Kotlin and Jetpack Compose. Its home, devices, clipboard, transfers, and settings screens follow the same workflows as the iPhone app.
 

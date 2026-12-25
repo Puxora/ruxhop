@@ -10,7 +10,7 @@
     <a href="website/src/content/docs/zh-CN/getting-started.md">快速入门</a> ·
     <a href="README.md">English</a>
   </p>
-  <p><a href="#预览条款">免费公开预览</a></p>
+  <p><a href="LICENSE.zh-CN.md">AGPL-3.0 许可证</a></p>
 </div>
 
 <p align="center">
@@ -28,7 +28,7 @@
 - **网页访客。** 打开支持网页加入的邀请，即可在浏览器里与发出邀请的设备一对一收发文件。
 - **收件确认与自动收件。** 桌面端默认由接收方确认收件，也可以对自己控制的设备逐台开启自动收件。
 - **命令行和 Agent Skill。** 在 Linux 终端发送文件，让服务器在后台接收。Windows 和 macOS 桌面端也提供本机 CLI，兼容的 Agent 可以通过 Skill 调用传输命令。[命令行与 Agent 指南](website/src/content/docs/zh-CN/cli-and-agent.md)
-- **私有自建。** 可为个人使用或组织内部评估部署自己的设备中心与中继。[自建部署指南](center/README.md)
+- **私有自建。** 可部署自己的设备中心与中继。[自建部署指南](center/README.md)
 
 ## 下载
 
@@ -76,9 +76,9 @@ curl -fsSL https://app.ruxhop.com/install.sh -o ruxhop-install.sh && sh ruxhop-i
 
 欢迎通过 [GitHub Issues](https://github.com/Puxora/ruxhop/issues) 报告问题或反馈建议。
 
-## 预览条款
+## 许可证
 
-RuxHop 目前是免费公开预览版，源码可查。[预览使用条款](LICENSE.zh-CN.md)涵盖个人使用、内部评估与私有自建。商业中继托管、收费会员服务和付费分发改版需另行授权。
+RuxHop 自有的软件和文档按 [AGPL-3.0-only](LICENSE) 授权，详见[中文许可说明](LICENSE.zh-CN.md)。已发布的安装包适用对应版本的许可条款，例如 [v0.5.12](https://github.com/Puxora/ruxhop/blob/v0.5.12/LICENSE.zh-CN.md)。
 
 ## 致谢
 

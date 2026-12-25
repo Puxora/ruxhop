@@ -1,6 +1,6 @@
 # RuxHop Android
 
-[English](README.en-US.md) · [预览使用条款](../LICENSE.zh-CN.md)
+[English](README.en-US.md) · [AGPL-3.0 许可证](../LICENSE.zh-CN.md)
 
 原生 Android 客户端使用 Kotlin 和 Jetpack Compose。首页、设备、剪贴板、传输及设置沿用 iOS 的视觉和操作流程。
 

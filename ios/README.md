@@ -1,6 +1,6 @@
 # iPhone 自签与实机验证
 
-[English](README.en-US.md) · [预览使用条款](../LICENSE.zh-CN.md)
+[English](README.en-US.md) · [AGPL-3.0 许可证](../LICENSE.zh-CN.md)
 
 工程包含主应用 RuxHop 和系统分享扩展 RuxHopShare。主应用负责设备组、扫码和接收，扩展允许从「照片」或「文件」选择接收设备。两个目标共享同一个钥匙串访问组，不需要额外的 App Groups 容器。
 

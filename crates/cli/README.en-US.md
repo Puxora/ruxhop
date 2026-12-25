@@ -1,6 +1,6 @@
 # RuxHop Linux CLI
 
-[简体中文](README.md) · [Preview terms](../../LICENSE)
+[简体中文](README.md) · [AGPL-3.0 license](../../LICENSE)
 
 The CLI sends and receives files from a local shell or an SSH session. The release archives contain a static `ruxhop` binary for x86_64 or ARM64, suitable for servers without a graphical environment.
 

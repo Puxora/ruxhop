@@ -1,6 +1,6 @@
 # RuxHop Linux CLI
 
-[English](https://github.com/Puxora/ruxhop/blob/main/crates/cli/README.en-US.md) · [预览使用条款](https://github.com/Puxora/ruxhop/blob/main/LICENSE.zh-CN.md)
+[English](https://github.com/Puxora/ruxhop/blob/main/crates/cli/README.en-US.md) · [AGPL-3.0 许可证](https://github.com/Puxora/ruxhop/blob/main/LICENSE.zh-CN.md)
 
 在 SSH 终端或本地 Shell 中收发文件。支持 x86_64 与 ARM64，发布包里的 `ruxhop` 为静态可执行文件，可在没有图形界面的 Linux 上运行。
 

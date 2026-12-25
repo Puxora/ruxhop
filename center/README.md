@@ -1,6 +1,6 @@
 # RuxHop 设备中心 0.5.12
 
-[English](README.en-US.md) · [预览使用条款](../LICENSE.zh-CN.md)
+[English](README.en-US.md) · [AGPL-3.0 许可证](../LICENSE.zh-CN.md)
 
 设备中心提供 Web、账号、一次性授权、设备名单和撤销。收发两端需要同时在线。中继转发加密数据，设备中心不暂存文件。首次部署或升级时请同步更新桌面端、设备中心和 Web。旧客户端可能继续连接公共中继，与私有端点无法互通。
 

@@ -10,7 +10,7 @@
     <a href="website/src/content/docs/en-US/getting-started.md">Quick start</a> ·
     <a href="README.zh-CN.md">简体中文</a>
   </p>
-  <p><a href="#preview-terms">Free public preview</a></p>
+  <p><a href="LICENSE">AGPL-3.0 license</a></p>
 </div>
 
 <p align="center">
@@ -28,7 +28,7 @@
 - **Browser guest transfers.** Open an invitation that supports web guests to send and receive files with the device that invited you.
 - **Receive controls.** The desktop app asks for your approval before receiving a file by default. You can enable auto-receive for individual devices you control.
 - **CLI and Agent Skill.** Send files from a Linux terminal and receive them in the background on a server. The Windows and macOS desktop apps also include a local CLI. The Agent Skill lets supported agents use these commands. [CLI and Agent guide](website/src/content/docs/en-US/cli-and-agent.md)
-- **Private self-hosting.** Run your own device center and relay for personal use or internal evaluation. [Deployment guide](center/README.en-US.md)
+- **Private self-hosting.** Run your own device center and relay. [Deployment guide](center/README.en-US.md)
 
 ## Download
 
@@ -76,9 +76,9 @@ For devices you use across networks, sign in to the same device center and enabl
 
 Report bugs and share feedback through [GitHub Issues](https://github.com/Puxora/ruxhop/issues).
 
-## Preview terms
+## License
 
-RuxHop is a free public preview. The source is available for review, and the [preview terms](LICENSE) cover personal use, internal evaluation, and private self-hosting. Commercial relay hosting, paid membership services, and paid distribution of modified builds require separate authorization.
+The original RuxHop software and documentation are licensed under [AGPL-3.0-only](LICENSE). For a released build, see the license at its Git tag, such as [v0.5.12](https://github.com/Puxora/ruxhop/blob/v0.5.12/LICENSE).
 
 ## Acknowledgments
 

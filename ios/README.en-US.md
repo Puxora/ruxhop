@@ -1,6 +1,6 @@
 # Build and sign RuxHop for iPhone
 
-[简体中文](README.md) · [Preview terms](../LICENSE)
+[简体中文](README.md) · [AGPL-3.0 license](../LICENSE)
 
 The project builds the RuxHop app and its RuxHopShare extension. The app manages devices, scans invitations, and receives files. The extension sends items from Photos and Files to a selected device. Both targets use the same Keychain access group.
 
