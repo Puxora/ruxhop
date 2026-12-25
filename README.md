@@ -85,3 +85,5 @@ For a released build, see the license at its Git tag, such as [v0.5.12](https://
 ## Acknowledgments
 
 RuxHop uses Iroh for peer-to-peer connections and relay transport. Thanks to N0 and the Iroh contributors. Iroh is available under either the MIT or Apache 2.0 license. [Iroh project and licenses](https://github.com/n0-computer/iroh#license)
+
+Special thanks to the [LINUX DO](https://linux.do/) community and everyone who contributes code, tests RuxHop, reports issues, and shares feedback.

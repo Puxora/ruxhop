@@ -83,3 +83,5 @@ RuxHop 自有的软件和文档按 [AGPL-3.0-only](LICENSE) 授权，详见[中�
 ## 致谢
 
 RuxHop 使用 Iroh 建立设备间的点对点连接，并支持通过中继传输。感谢 N0 团队与 Iroh 贡献者。Iroh 的 MIT 和 Apache 2.0 许可可任选其一。[Iroh 项目与许可](https://github.com/n0-computer/iroh#license)
+
+感谢 [LINUX DO](https://linux.do/) 社区，以及所有为 RuxHop 贡献代码、参与测试、反馈问题和提出建议的朋友。
