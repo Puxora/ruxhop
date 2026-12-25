@@ -78,7 +78,9 @@ Report bugs and share feedback through [GitHub Issues](https://github.com/Puxora
 
 ## License
 
-The original RuxHop software and documentation are licensed under [AGPL-3.0-only](LICENSE). For a released build, see the license at its Git tag, such as [v0.5.12](https://github.com/Puxora/ruxhop/blob/v0.5.12/LICENSE).
+RuxHop's own software and documentation in this revision are licensed under the GNU Affero General Public License, version 3 only ([AGPL-3.0-only](LICENSE)). Third-party materials retain their own licenses.
+
+For a released build, see the license at its Git tag, such as [v0.5.12](https://github.com/Puxora/ruxhop/blob/v0.5.12/LICENSE).
 
 ## Acknowledgments
 
